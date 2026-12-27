@@ -1,0 +1,12 @@
+namespace haven
+
+// Entry: no arguments opens the desktop app; any argument runs the CLI
+// (`haven monitors|search|set|tags`). The lead owns this wiring.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        if std.os.args().len() == 0u64 {
+            return ui.runtime.main()
+        }
+    }
+    core.cli.main()
+}

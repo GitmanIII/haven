@@ -1,0 +1,598 @@
+namespace haven.tests.cards
+
+// Headless Scene tests for cards/grid (masonry), inspector and its per-display rows.
+
+@derive(Copy)
+priv struct Rec {
+    count: u64 = 0u64
+    kind: u8 = 0u8
+    a: u64 = 0u64
+    b: u64 = 0u64
+}
+
+priv fn rec_on(
+    mut r: Rec,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    r.count += 1u64
+    match m {
+        .Select(i) => { r.kind = 1u8; r.a = i; r.b = 0u64 }
+        .Favorite(i) => { r.kind = 2u8; r.a = i; r.b = 0u64 }
+        .Apply(i) => { r.kind = 3u8; r.a = i; r.b = 0u64 }
+        .ApplyTo(i, d) => { r.kind = 4u8; r.a = i; r.b = d }
+        .Download(i) => { r.kind = 5u8; r.a = i; r.b = 0u64 }
+        .OpenPage(i) => { r.kind = 6u8; r.a = i; r.b = 0u64 }
+        .Target(d) => { r.kind = 7u8; r.a = d; r.b = 0u64 }
+        .ClearDisplay(d) => { r.kind = 9u8; r.a = d; r.b = 0u64 }
+        .Refresh => { r.kind = 10u8; r.a = 0u64; r.b = 0u64 }
+        _ => { r.kind = 99u8; r.a = 0u64; r.b = 0u64 }
+    }
+    move cmds
+}
+
+priv fn some_image() -> ui.ImageId {
+    let .Some(slot) = ui.ExternalSlot.new(1u32) else { return ui.ImageId.none() }
+    ui.ImageId.external(slot)
+}
+
+priv fn palette8() -> Vec<str> {
+    ["#cc3333", "#ff9900", "#ffff00", "#77cc33", "#0099cc", "#0066cc", "#663399", "#ea4c88"]
+}
+
+priv fn make_card(
+    index: u64,
+    id: str,
+    favorite: bool,
+    selected: bool,
+    assigned: bool,
+    image: ui.ImageId,
+    w: i64,
+    h: i64,
+    pal: Vec<str>,
+) -> haven.ui.vm.CardVm {
+    haven.ui.vm.CardVm {
+        index: index
+        id: id.clone()
+        resolution: "3840 × 2160"
+        width: w
+        height: h
+        source: "Wallhaven"
+        palette: pal.clone()
+        favorite: favorite
+        selected: selected
+        assigned: assigned
+        image: image
+    }
+}
+
+priv fn grid_cards() -> Vec<haven.ui.vm.CardVm> {
+    let cards: Vec<haven.ui.vm.CardVm> = []
+    cards.push(make_card(10u64, "aaa111", false, true, true, some_image(), 3840i64, 2160i64, palette8()))
+    cards.push(make_card(11u64, "bbb222", true, false, false, some_image(), 1440i64, 2560i64, palette8()))
+    cards.push(make_card(12u64, "ccc333", false, false, false, ui.ImageId.none(), 0i64, 0i64, []))
+    cards.push(make_card(13u64, "ddd444", false, false, false, ui.ImageId.none(), 1920i64, 1080i64, []))
+    cards
+}
+
+priv fn pcard(i: u64) -> ui.Id {
+    // Masonry: card i is dealt to column (i % cols), row slot (i / cols).
+    ui.key("grid").index(i % 3u64).index(i / 3u64)
+}
+
+// Mixed set laid out like the shell does for All displays at Medium size:
+// 3 columns of 324px, shared image long side 308px.
+priv fn grid_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    let cards = grid_cards()
+    haven.ui.cards.grid(mut v, "grid", cards.view_of(), 3u64, 324.0, 308.0)
+}
+
+priv fn card_rect(w: ui.Scene<haven.ui.msg.Msg>, id: ui.Id) -> ui.Rect {
+    let .Some(r) = w.rect_of(id) else {
+        assert false
+        return ui.Rect.zero()
+    }
+    r
+}
+
+test "grid masonry: 16:9 and 9:16 tiles are the same size, just flipped; columns + Select" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 1100.0, 1400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, grid_draw)
+
+    let col0 = card_rect(w, ui.key("grid").index(0u64))
+    let col1 = card_rect(w, ui.key("grid").index(1u64))
+    let col2 = card_rect(w, ui.key("grid").index(2u64))
+    assert (col0.w - 324.0).abs() < 0.6
+    assert (col1.x - col0.x - 338.0).abs() < 0.6
+    assert (col2.x - col1.x - 338.0).abs() < 0.6
+
+    let r0 = card_rect(w, pcard(0u64)) // aaa111 landscape 3840×2160, fills col 0
+    let r1 = card_rect(w, pcard(1u64)) // bbb222 portrait 1440×2560, narrower, centred in col 1
+    let r2 = card_rect(w, pcard(2u64)) // ccc333 unknown dims -> landscape fallback, fills col 2
+    let r3 = card_rect(w, pcard(3u64)) // ddd444 landscape, col 0 slot 1
+    assert (r0.x - col0.x).abs() < 0.6 && (r0.w - 324.0).abs() < 0.6
+    assert (r2.x - col2.x).abs() < 0.6
+    // Portrait card box = image width (173.25) + 16 padding = 189.25, centred.
+    assert (r1.w - 189.25).abs() < 0.8
+    assert (r1.x - (col1.x + (324.0 - r1.w) * 0.5)).abs() < 0.8
+    assert (r0.y - r1.y).abs() < 0.5 && (r1.y - r2.y).abs() < 0.5
+
+    let ib0 = card_rect(w, pcard(0u64).child("image_box"))
+    let ib1 = card_rect(w, pcard(1u64).child("image_box"))
+    // Landscape tile: 308 × 173.25. Portrait tile: 173.25 × 308. Same long
+    // side 308 — identical tile rotated 90°, not a blown-up portrait card.
+    assert (ib0.w - 308.0).abs() < 0.7 && (ib0.h - 308.0 * 0.5625).abs() < 0.8
+    assert (ib1.w - 308.0 * 0.5625).abs() < 0.8 && (ib1.h - 308.0).abs() < 0.7
+    assert (ib0.w - ib1.h).abs() < 0.7 && (ib0.h - ib1.w).abs() < 0.8
+    // Same for the 16:9 image/portrait card heights overall: the portrait card
+    // is taller because its image is 308 tall instead of 173, never wider.
+    assert r1.h > r0.h && r1.w < r0.w
+
+    // 4th card stacks under the first column with a 14px gap (masonry).
+    assert (r3.x - r0.x).abs() < 0.6
+    assert (r3.y - (r0.y + r0.h) - 14.0).abs() < 0.6
+    assert sh.quads > 0u64 && sh.runs > 0u64
+
+    // Card click (footer area, away from the heart) -> Msg.Select(10) only.
+    let x = r0.x + 16.0
+    let y = r0.y + r0.h - 10.0
+    w.input_with(mut rec, .Move { x: x, y: y }, grid_draw, rec_on)
+    w.input_with(mut rec, .Down { x: x, y: y }, grid_draw, rec_on)
+    w.input_with(mut rec, .Up { x: x, y: y }, grid_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 1u8 && rec.a == 10u64
+    // Clicking the 4th card selects its data index (13).
+    let x3 = r3.x + 20.0
+    let y3 = r3.y + 20.0
+    w.input_with(mut rec, .Move { x: x3, y: y3 }, grid_draw, rec_on)
+    w.input_with(mut rec, .Down { x: x3, y: y3 }, grid_draw, rec_on)
+    w.input_with(mut rec, .Up { x: x3, y: y3 }, grid_draw, rec_on)
+    assert rec.count == 2u64 && rec.kind == 1u8 && rec.a == 13u64
+    // Clicking the landscape image area (away from the heart overlay) selects the card.
+    reset(mut rec)
+    let ix = ib0.x + 20.0
+    let iy = ib0.y + ib0.h * 0.5
+    w.input_with(mut rec, .Move { x: ix, y: iy }, grid_draw, rec_on)
+    w.input_with(mut rec, .Down { x: ix, y: iy }, grid_draw, rec_on)
+    w.input_with(mut rec, .Up { x: ix, y: iy }, grid_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 1u8 && rec.a == 10u64
+    // Clicking the narrow portrait card's footer selects its own data index (11).
+    reset(mut rec)
+    let px = r1.x + r1.w * 0.5
+    let py = r1.y + ib1.h + 40.0
+    w.input_with(mut rec, .Move { x: px, y: py }, grid_draw, rec_on)
+    w.input_with(mut rec, .Down { x: px, y: py }, grid_draw, rec_on)
+    w.input_with(mut rec, .Up { x: px, y: py }, grid_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 1u8 && rec.a == 11u64
+}
+
+test "grid heart click emits Favorite only (never Select)" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 1100.0, 1400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, grid_draw)
+    let card = pcard(0u64)
+    let heart = card.child("image_box").child("heart_pos").child("heart")
+    let hr = card_rect(w, heart)
+    assert (hr.w - 28.0).abs() < 0.6 && (hr.h - 28.0).abs() < 0.6
+    let cx = hr.x + hr.w * 0.5
+    let cy = hr.y + hr.h * 0.5
+    w.input_with(mut rec, .Move { x: cx, y: cy }, grid_draw, rec_on)
+    w.input_with(mut rec, .Down { x: cx, y: cy }, grid_draw, rec_on)
+    w.input_with(mut rec, .Up { x: cx, y: cy }, grid_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 2u8 && rec.a == 10u64
+    // Heart is inset 8px from the portrait card's image box top-right too.
+    let pcard1 = pcard(1u64)
+    let pheart = pcard1.child("image_box").child("heart_pos").child("heart")
+    let phr = card_rect(w, pheart)
+    let pib = card_rect(w, pcard1.child("image_box"))
+    assert (phr.x + phr.w - (pib.x + pib.w - 8.0)).abs() < 0.8
+    assert (phr.y - (pib.y + 8.0)).abs() < 0.8
+    // Heart is inset 8px from the image box top-right.
+    let ib = card_rect(w, card.child("image_box"))
+    assert (hr.x + hr.w - (ib.x + ib.w - 8.0)).abs() < 0.8
+    assert (hr.y - (ib.y + 8.0)).abs() < 0.8
+}
+
+priv fn portrait_cards() -> Vec<haven.ui.vm.CardVm> {
+    let cards: Vec<haven.ui.vm.CardVm> = []
+    for i in 0..6u64 {
+        cards.push(make_card(i, "p${i}ort", false, i == 0u64, false, some_image(), 1440i64, 2560i64, palette8()))
+    }
+    cards
+}
+
+// Portrait layout like the shell for DP-4 (Medium): 3 narrow columns of 188.4px,
+// image long side 306.5px → image boxes 172.4 × 306.5 (the 9:16 tile, flipped).
+priv fn grid_portrait_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    let cards = portrait_cards()
+    haven.ui.cards.grid(mut v, "grid", cards.view_of(), 3u64, 188.4, 306.5)
+}
+
+test "portrait masonry: narrow flipped tiles, 3 columns, stacks under columns" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 800.0, 1500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, grid_portrait_draw)
+    let col0 = card_rect(w, ui.key("grid").index(0u64))
+    let col1 = card_rect(w, ui.key("grid").index(1u64))
+    let c0 = card_rect(w, ui.key("grid").index(0u64).index(0u64))
+    let c1 = card_rect(w, ui.key("grid").index(1u64).index(0u64))
+    let c3 = card_rect(w, ui.key("grid").index(0u64).index(1u64))
+    assert (c0.w - 188.4).abs() < 0.8
+    assert (c1.x - c0.x - 202.4).abs() < 0.8
+    assert (c0.x - col0.x).abs() < 0.6 && (col1.x - col0.x - 202.4).abs() < 0.6
+    let ib = card_rect(w, ui.key("grid").index(0u64).index(0u64).child("image_box"))
+    assert (ib.w - (188.4 - 16.0)).abs() < 0.8
+    assert (ib.h - 306.5).abs() < 0.8
+    // Tall narrow portrait card (no longer a 290px-wide giant).
+    assert c0.w < 200.0
+    assert c0.h > 360.0
+    assert (c3.x - c0.x).abs() < 0.6
+    assert (c3.y - (c0.y + c0.h) - 14.0).abs() < 0.6
+    assert w.rect_of(ui.key("grid").index(2u64).index(2u64)) is .None
+    assert sh.quads > 0u64
+}
+
+priv fn skeleton_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.cards.skeleton(mut v, "skeleton", 3u64, 200.0, 176.0, false, 6u64)
+}
+
+priv fn skeleton_portrait_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.cards.skeleton(mut v, "skp", 2u64, 100.0, 300.0, true, 2u64)
+}
+
+test "skeleton renders caption and placeholder cards in the masonry geometry" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 900.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, skeleton_draw)
+    let cap = card_rect(w, ui.key("skeleton").child("caption"))
+    assert cap.h > 0.0
+    let cards = ui.key("skeleton").child("cards")
+    let a = card_rect(w, cards.index(0u64).index(0u64))
+    let b = card_rect(w, cards.index(2u64).index(0u64))
+    let c = card_rect(w, cards.index(0u64).index(1u64))
+    assert (a.w - 200.0).abs() < 0.6
+    assert (b.x - a.x - 428.0).abs() < 0.8
+    assert (c.y - (a.y + a.h) - 14.0).abs() < 0.8
+    assert w.rect_of(cards.index(3u64).index(0u64)) is .None
+    assert w.rect_of(cards.index(0u64).index(2u64)) is .None
+    // Landscape placeholder image = img_long * 0.5625 = 99px tall.
+    let ia = card_rect(w, cards.index(0u64).index(0u64).child("image"))
+    assert (ia.h - 99.0).abs() < 0.8
+    assert sh.quads > 0u64
+
+    // Portrait skeleton: tall placeholder image (img_long = 300), narrow column.
+    let recp = Rec {}
+    let wp = ui.Scene.open<haven.ui.msg.Msg>(256u64, 400.0, 700.0)
+    let shp = ui.FakeShell {}
+    let _ = wp.step_with(recp, mut shp, ui.OutlineText {}, skeleton_portrait_draw)
+    let pcards = ui.key("skp").child("cards")
+    let ip0 = card_rect(wp, pcards.index(0u64).index(0u64).child("image"))
+    let ip1 = card_rect(wp, pcards.index(1u64).index(0u64).child("image"))
+    assert (ip0.h - 300.0).abs() < 0.8
+    assert (ip1.x - ip0.x - 114.0).abs() < 0.8
+}
+
+priv fn empty_state_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.cards.empty_state(
+        mut v,
+        "empty",
+        "◌",
+        "No wallpapers match these filters.",
+        "Try Any resolution or another target display.",
+        "Retry",
+        .Some(haven.ui.msg.Msg.Refresh),
+    )
+}
+
+priv fn empty_state_plain_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.cards.empty_state(
+        mut v,
+        "empty",
+        "♡",
+        "No favorites yet.",
+        "Tap the heart on a wallpaper to keep it here.",
+        "",
+        .None,
+    )
+}
+
+test "empty state renders glyph/title/hint and optional action" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(128u64, 900.0, 500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, empty_state_draw)
+    assert w.rect_of(ui.key("empty").child("glyph")) is .Some(_)
+    assert w.rect_of(ui.key("empty").child("title")) is .Some(_)
+    assert w.rect_of(ui.key("empty").child("hint")) is .Some(_)
+    let action = card_rect(w, ui.key("empty").child("action_row").child("action"))
+    assert (action.x + action.w * 0.5 - 450.0).abs() < 1.5
+    w.input_with(mut rec, .Activate { id: ui.key("empty").child("action_row").child("action") }, empty_state_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 10u8
+    // Without action copy/msg, no action row is emitted.
+    let rec2 = Rec {}
+    let w2 = ui.Scene.open<haven.ui.msg.Msg>(128u64, 900.0, 500.0)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(rec2, mut sh2, ui.OutlineText {}, empty_state_plain_draw)
+    assert w2.rect_of(ui.key("empty").child("action_row")) is .None
+    assert w2.rect_of(ui.key("empty").child("title")) is .Some(_)
+}
+
+// ---------- Inspector fixtures + tests ----------
+
+priv fn make_disp_insp(index: u64, name: str, res: str, orient: str, is_target: bool, shows: bool) -> haven.ui.vm.InspectorDisplayVm {
+    haven.ui.vm.InspectorDisplayVm {
+        index: index
+        name: name.clone()
+        resolution: res.clone()
+        orientation: orient.clone()
+        is_target: is_target
+        shows_this: shows
+        assigned_id: if shows { "abc123".clone() } else { "".clone() }
+        image: if shows { some_image() } else { ui.ImageId.none() }
+    }
+}
+
+/// mode bits: 1 busy_apply, 2 busy_download, 4 is_local, 8 no displays, 16 loading tags,
+/// 32 no tags, 64 long tags, 128 empty palette+image, 256 status good, 512 status bad.
+priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
+    let busy_apply = (mode & 1u64) != 0u64
+    let busy_download = (mode & 2u64) != 0u64
+    let is_local = (mode & 4u64) != 0u64
+    let no_displays = (mode & 8u64) != 0u64
+    let loading_tags = (mode & 16u64) != 0u64
+    let no_tags = (mode & 32u64) != 0u64
+    let long_tags = (mode & 64u64) != 0u64
+    let empty_pal = (mode & 128u64) != 0u64
+    let status_good = (mode & 256u64) != 0u64
+    let status_bad = (mode & 512u64) != 0u64
+
+    let tags: Vec<str> = []
+    if long_tags {
+        tags.push("very-long-tag-name-one".clone())
+        tags.push("very-long-tag-name-two".clone())
+        tags.push("another-long-tag-three".clone())
+        tags.push("extraordinarily-long-unbreakable-tag-name-that-must-wrap-inside-its-chip".clone())
+        tags.push("short".clone())
+        tags.push("mountain".clone())
+    } else if !no_tags {
+        tags.push("mountain".clone())
+        tags.push("landscape".clone())
+        tags.push("sunset".clone())
+    }
+    let wp = haven.model.Wallpaper {
+        id: "6lqlqw".clone()
+        resolution: "3840x2160".clone()
+        width: if empty_pal { 0i64 } else { 3840i64 }
+        height: if empty_pal { 0i64 } else { 2160i64 }
+        category: "general".clone()
+        purity: "sfw".clone()
+        file_size: 12437649i64
+        file_type: "image/png".clone()
+        tags: move tags
+    }
+    let pal: Vec<str> = if empty_pal { [] } else { palette8() }
+    let displays: Vec<haven.ui.vm.InspectorDisplayVm> = []
+    if !no_displays {
+        displays.push(make_disp_insp(1u64, "HDMI-A-2", "3840 × 2160", "landscape", false, false))
+        displays.push(make_disp_insp(2u64, "DP-4", "1440 × 2560", "portrait", true, true))
+    }
+    let status_kind = if status_good { haven.model.StatusKind.Good }
+        else if status_bad { haven.model.StatusKind.Bad }
+        else { haven.model.StatusKind.None }
+    let status_text = if status_good { "Set on DP-4 — /tmp/wall.jpg".clone() }
+        else if status_bad { "Wallhaven didn't answer.".clone() }
+        else { "".clone() }
+    haven.ui.vm.InspectorVm {
+        index: 42u64
+        wallpaper: move wp
+        palette: move pal
+        image: if empty_pal { ui.ImageId.none() } else { some_image() }
+        favorite: false
+        is_local: is_local
+        tags_loaded: !loading_tags
+        command: "haven set 6lqlqw --display DP-4".clone()
+        target_label: "DP-4".clone()
+        target_is_all: false
+        displays: move displays
+        service_ok: true
+        busy_apply: busy_apply
+        busy_download: busy_download
+        status_kind: status_kind
+        status_text: move status_text
+    }
+}
+
+priv fn insp_draw(mode: u64, mut v: ui.View<haven.ui.msg.Msg>) {
+    let m = insp_vm(mode)
+    haven.ui.inspector.draw(mut v, "inspector", m)
+}
+
+priv fn insp_basic_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(0u64, mut v) }
+priv fn insp_busy_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(3u64, mut v) }
+priv fn insp_busy_apply_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1u64, mut v) }
+priv fn insp_busy_download_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(2u64, mut v) }
+priv fn insp_local_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(4u64, mut v) }
+priv fn insp_loading_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(16u64, mut v) }
+priv fn insp_no_tags_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(32u64, mut v) }
+priv fn insp_long_tags_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(64u64, mut v) }
+priv fn insp_no_displays_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(8u64, mut v) }
+priv fn insp_empty_palette_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(128u64, mut v) }
+priv fn insp_status_good_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(256u64, mut v) }
+priv fn insp_status_bad_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(512u64, mut v) }
+priv fn insp_empty_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { haven.ui.inspector.empty(mut v, "inspector") }
+
+priv fn reset(mut r: Rec) {
+    r.count = 0u64
+    r.kind = 0u8
+    r.a = 0u64
+    r.b = 0u64
+}
+
+test "inspector buttons emit Apply, Favorite, Download, OpenPage and ApplyTo" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_basic_draw)
+    let root = ui.key("inspector")
+    assert w.rect_of(root.child("preview")) is .Some(_)
+    assert w.rect_of(root.child("palette")) is .Some(_)
+    assert w.rect_of(root.child("command")) is .Some(_)
+    assert w.rect_of(root.child("tags")) is .Some(_)
+
+    w.input_with(mut rec, .Activate { id: root.child("actions").child("apply") }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 3u8 && rec.a == 42u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: root.child("actions").child("download") }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 5u8 && rec.a == 42u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: root.child("actions").child("open_page") }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 6u8 && rec.a == 42u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: root.child("head").child("title_row").child("heart") }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 2u8 && rec.a == 42u64
+    reset(mut rec)
+    // Per-display rows: 1-based display index in ApplyTo, even when not the current display.
+    let d0 = root.child("displays").index(0u64).child("set")
+    let d1 = root.child("displays").index(1u64).child("set")
+    assert w.rect_of(d0) is .Some(_) && w.rect_of(d1) is .Some(_)
+    w.input_with(mut rec, .Activate { id: d0 }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 4u8 && rec.a == 42u64 && rec.b == 1u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: d1 }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 4u8 && rec.a == 42u64 && rec.b == 2u64
+    // Display 2 already shows this wallpaper: it gets a Clear button (emits
+    // ClearDisplay(2)); display 1 does not.
+    let c0 = root.child("displays").index(0u64).child("clear")
+    let c1 = root.child("displays").index(1u64).child("clear")
+    assert w.rect_of(c0) is .None
+    assert w.rect_of(c1) is .Some(_)
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: c1 }, insp_basic_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 9u8 && rec.a == 2u64
+}
+
+test "inspector busy flags make apply/download/set non-interactive while heart still works" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_busy_draw)
+    let root = ui.key("inspector")
+    // Busy controls still occupy their boxes (no layout jump) but have no route.
+    assert w.rect_of(root.child("actions").child("apply")) is .Some(_)
+    assert w.rect_of(root.child("actions").child("download")) is .Some(_)
+    assert w.rect_of(root.child("displays").index(0u64).child("set")) is .Some(_)
+    w.input_with(mut rec, .Activate { id: root.child("actions").child("apply") }, insp_busy_draw, rec_on)
+    w.input_with(mut rec, .Activate { id: root.child("actions").child("download") }, insp_busy_draw, rec_on)
+    w.input_with(mut rec, .Activate { id: root.child("displays").index(0u64).child("set") }, insp_busy_draw, rec_on)
+    assert rec.count == 0u64
+    w.input_with(mut rec, .Activate { id: root.child("head").child("title_row").child("heart") }, insp_busy_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 2u8
+
+    // busy_apply alone disables display rows, while secondary Download still works.
+    let rec2 = Rec {}
+    let w2 = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(rec2, mut sh2, ui.OutlineText {}, insp_busy_apply_draw)
+    w2.input_with(mut rec2, .Activate { id: root.child("displays").index(1u64).child("set") }, insp_busy_apply_draw, rec_on)
+    assert rec2.count == 0u64
+    // busy_apply hides Clear too (no layout jump: the button slot simply absent).
+    assert w2.rect_of(root.child("displays").index(1u64).child("clear")) is .None
+    w2.input_with(mut rec2, .Activate { id: root.child("displays").index(1u64).child("clear") }, insp_busy_apply_draw, rec_on)
+    assert rec2.count == 0u64
+    w2.input_with(mut rec2, .Activate { id: root.child("actions").child("download") }, insp_busy_apply_draw, rec_on)
+    assert rec2.count == 1u64 && rec2.kind == 5u8
+
+    // busy_download alone disables only Download; primary Apply still works.
+    let rec2b = Rec {}
+    let w2b = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
+    let sh2b = ui.FakeShell {}
+    let _ = w2b.step_with(rec2b, mut sh2b, ui.OutlineText {}, insp_busy_download_draw)
+    w2b.input_with(mut rec2b, .Activate { id: root.child("actions").child("download") }, insp_busy_download_draw, rec_on)
+    assert rec2b.count == 0u64
+    w2b.input_with(mut rec2b, .Activate { id: root.child("actions").child("apply") }, insp_busy_download_draw, rec_on)
+    assert rec2b.count == 1u64 && rec2b.kind == 3u8
+
+    // Local wallpaper: Download only is a dim no-op.
+    let rec3 = Rec {}
+    let w3 = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
+    let sh3 = ui.FakeShell {}
+    let _ = w3.step_with(rec3, mut sh3, ui.OutlineText {}, insp_local_draw)
+    w3.input_with(mut rec3, .Activate { id: root.child("actions").child("download") }, insp_local_draw, rec_on)
+    assert rec3.count == 0u64
+    w3.input_with(mut rec3, .Activate { id: root.child("actions").child("apply") }, insp_local_draw, rec_on)
+    assert rec3.count == 1u64 && rec3.kind == 3u8
+}
+
+test "inspector omits display rows when no monitors and renders empty states" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_no_displays_draw)
+    assert w.rect_of(ui.key("inspector").child("displays")) is .None
+    assert w.rect_of(ui.key("inspector").child("actions").child("apply")) is .Some(_)
+
+    let rec2 = Rec {}
+    let w2 = ui.Scene.open<haven.ui.msg.Msg>(128u64, 336.0, 600.0)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(rec2, mut sh2, ui.OutlineText {}, insp_empty_draw)
+    assert w2.rect_of(ui.key("inspector").child("hint")) is .Some(_)
+    assert w2.rect_of(ui.key("inspector").child("actions")) is .None
+}
+
+test "inspector tags wrap (long tags), loading, none, empty palette/image and status line" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 336.0, 2400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_long_tags_draw)
+    let tags = ui.key("inspector").child("tags")
+    let row0 = card_rect(w, tags.index(0u64))
+    let row1 = card_rect(w, tags.index(1u64))
+    assert row1.y > row0.y + row0.h - 0.5 || row1.h > 0.0
+    assert row1.y > row0.y
+    assert sh.quads > 0u64
+
+    let rec_l = Rec {}
+    let wl = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 900.0)
+    let shl = ui.FakeShell {}
+    let _ = wl.step_with(rec_l, mut shl, ui.OutlineText {}, insp_loading_draw)
+    assert wl.rect_of(tags.child("loading")) is .Some(_)
+    assert wl.rect_of(tags.index(0u64)) is .None
+
+    let rec_n = Rec {}
+    let wn = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 900.0)
+    let shn = ui.FakeShell {}
+    let _ = wn.step_with(rec_n, mut shn, ui.OutlineText {}, insp_no_tags_draw)
+    assert wn.rect_of(tags.child("none")) is .Some(_)
+    assert wn.rect_of(tags.index(0u64)) is .None
+
+    let rec_e = Rec {}
+    let we = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 900.0)
+    let she = ui.FakeShell {}
+    let _ = we.step_with(rec_e, mut she, ui.OutlineText {}, insp_empty_palette_draw)
+    assert we.rect_of(ui.key("inspector").child("preview").child("placeholder")) is .Some(_)
+    assert we.rect_of(ui.key("inspector").child("palette").index(0u64).index(0u64)) is .Some(_)
+    assert she.quads > 0u64
+
+    let rec_g = Rec {}
+    let wg = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1200.0)
+    let shg = ui.FakeShell {}
+    let _ = wg.step_with(rec_g, mut shg, ui.OutlineText {}, insp_status_good_draw)
+    assert wg.rect_of(ui.key("inspector").child("status")) is .Some(_)
+
+    let rec_b = Rec {}
+    let wb = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1200.0)
+    let shb = ui.FakeShell {}
+    let _ = wb.step_with(rec_b, mut shb, ui.OutlineText {}, insp_status_bad_draw)
+    assert wb.rect_of(ui.key("inspector").child("status")) is .Some(_)
+
+    // No status line when status_kind is None.
+    let rec_0 = Rec {}
+    let w0 = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1200.0)
+    let sh0 = ui.FakeShell {}
+    let _ = w0.step_with(rec_0, mut sh0, ui.OutlineText {}, insp_basic_draw)
+    assert w0.rect_of(ui.key("inspector").child("status")) is .None
+}

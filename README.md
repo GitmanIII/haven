@@ -1,0 +1,292 @@
+# Haven
+
+**Version 0.0.1** — [changelog](CHANGELOG.md)
+
+**Wallhaven wallpapers for every Omarchy display.** Haven is a native desktop app
+(and small CLI) written in [Blood](https://github.com/anomalyco/blood) that
+browses Wallhaven, mirrors every attached Hyprland display's resolution and
+orientation, and sets a different wallpaper per monitor.
+
+![Haven — Wallpapers view](shots/browse.png)
+
+## What it does
+
+- **Browses Wallhaven** with query, 12 color swatches, sort (Latest, Relevance,
+  Top, Views, Favorites, Random), purity (SFW / Sketchy / NSFW), categories
+  (All / General / Anime / People), and "Load more" pagination.
+- **Mirrors your displays.** The display strip lists every enabled Hyprland
+  monitor with its effective resolution and orientation — e.g. `HDMI-A-2
+  3840×2160 landscape` and `DP-4 1440×2560 portrait` on a rotated panel. Pick a
+  display as the target and the search constraint follows it:
+  `At least` (`atleast=WxH&ratios=<orientation ratio>`), `Exact`
+  (`resolutions=WxH`), or `Any`. `All displays` searches with the union of
+  ratios and the dimension-wise minimum size, or the union of exact
+  resolutions. Rotated outputs (`transform` 1/3/5/7) swap width/height, so
+  portrait panels get portrait wallpapers.
+- **Format-true masonry + inspector** (laid out after the Wallpapers view in
+  the brief): every wallpaper card follows the wallpaper's real orientation at
+  one shared tile scale — a 16:9 landscape card and its 9:16 portrait
+  counterpart are the same tile rotated 90° (portrait results for the rotated
+  DP-4 become narrow portrait tiles in 5 columns at size M, matching the
+  3-column landscape tiles; never a blown-up portrait card) — with favorite
+  hearts and 8-step palette strips.
+  The right inspector has a large preview, metadata, palette preview, terminal
+  command, primary / secondary actions, per-display **Set** and **Clear** rows,
+  tags and a status line.
+- **Per-display wallpapers** through Haven's own Quickshell background service
+  (`haven.wallpaper`), a clone of Omarchy's `omarchy.background` that adds
+  per-screen assignments keyed serial-first (`make:model:serial`, connector
+  fallback). Without the service, applying to a display falls back to
+  `omarchy theme bg set` and the UI says so.
+- **Favorites, Local downloads and an All tab** merged with dedupe, all in one
+  Wallpapers view. The rail has just **Wallpapers** (always returns to the All
+  overview, even from Favorites) and **Favorites** (the Favorites tab); there is
+  no separate Displays view — the display strip and inspector rows handle
+  monitor targeting and clearing.
+- **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
+  `haven tags`.
+
+| Wallpapers overview (All displays) | Portrait target (DP-4, flipped portrait tiles) |
+|---|---|
+| ![Wallpapers overview](shots/browse.png) | ![DP-4 portrait target](shots/target-dp4.png) |
+
+## How it works
+
+- **One Blood package** (`package.blood`, entry `haven.main`, deps `ui`,
+  `ui.app`, `image`). `main.blood` sends arguments to `haven.core.cli.main` and
+  no arguments to `haven.ui.runtime.main`.
+- **`src/core/*`** — the non-UI half: Hyprland monitors (`monitors.blood`),
+  Wallhaven query builder/parsers/search/detail (`wallhaven.blood`), `curl`
+  transport (`net.blood`), XDG paths (`paths.blood`), JSON state for favorites,
+  library, config and assignments (`store.blood`), palette swatches
+  (`palette.blood`), downloads + apply/clear + format-true thumbnail selection
+  (`apply.blood`), and the CLI (`cli.blood`).
+- **`src/ui/runtime.blood`** — a `ui.app.Runner` loop. `update` handles every
+  `Msg` (search, target/resolution changes, filters, favorites, apply/download,
+  clear) and schedules slow work one frame later so a busy state paints first;
+  `draw` (`haven.ui.shell`) is pure. Between turns the loop decodes queued
+  thumbnails with `image.decode` and uploads them to the GPU via
+  `Runner.with_window` + `sh.upload_image`.
+- **`src/ui/state.blood`** — `App` state, pure transitions, list/selection
+  logic, view-model builders (`CardVm`, `InspectorVm`, `InspectorDisplayVm`),
+  grid geometry (`grid_layout`: shared long side for 16:9/9:16 tiles, narrow
+  portrait columns, landscape columns for mixed sets), thumbnail scheduling.
+- **`src/ui/{cards,inspector,widgets,shell}.blood`** — presentation: format-true
+  masonry + skeleton/empty states, inspector with per-display Set/Clear rows,
+  rail/top bar/display strip/filter bar.
+- **`src/model.blood`, `src/ui/{theme,msg,vm}.blood`** — the frozen contract
+  types, design tokens, messages and view models shared by all modules.
+- **`shell-plugin/background/`** — Quickshell service `haven.wallpaper`
+  (stock `omarchy.background` + assignments from
+  `~/.config/haven/backgrounds.json`).
+- **Wiring:** UI/CLI → `core` → files/processes (`hyprctl`, `curl`,
+  `omarchy theme bg set`, `omarchy-shell background …`). No background daemon of
+  Haven's own; the Quickshell plugin is the only long-running piece and lives in
+  Omarchy's shell.
+
+The design (tokens, layout, copy, monitor rules, acceptance) is
+`_shared/design/DESIGN.md`; module ownership and interfaces are
+`_shared/contracts/MODEL.md`; verified API/toolchain facts are in
+`_shared/research/`.
+
+## Run it
+
+Requirements: this Omarchy machine (Hyprland + Quickshell), Blood 0.0.25 in
+`~/.blood/bin` (already installed), Clang 16+ (23 here), `curl`, `omarchy`,
+`omarchy-shell`, and wgpu-native v29 (one-time install below). `ui`'s Linux
+build looks for wgpu-native in `/usr/local/{include,lib}`; `_tools/blood` runs
+Blood in a private mount namespace that maps `~/.local/wgpu-native` there, so no
+sudo is needed.
+
+```sh
+_tools/setup-wgpu.sh      # once: downloads wgpu-native v29 to ~/.local/wgpu-native
+_tools/build.sh           # Blood build -> bin/haven
+_tools/run.sh             # desktop app (no arguments)
+_tools/run.sh monitors    # CLI: displays + current assignments
+_tools/run.sh search "mountains" --display 2
+_tools/run.sh set 6lglqw --display HDMI-A-2
+_tools/run.sh set 6lglqw --display all
+_tools/run.sh tags 6lglqw
+```
+
+`_tools/wgpu-cc` (used automatically by `_tools/blood`) embeds an rpath to
+`~/.local/wgpu-native/lib` in the binary, so `bin/haven` and `~/.local/bin/haven`
+also run directly and from the app launcher without `LD_LIBRARY_PATH`.
+
+On this machine `~/.local/bin/haven`, the icon and the menu entry are installed
+(launch **Haven** from the app launcher, or run `haven`); `~/.local/bin` may or
+may not be on `PATH` in a given shell.
+
+### CLI
+
+```text
+Haven — Wallhaven, on every display.
+
+Usage:
+  haven monitors
+  haven search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]
+  haven set <id> [--display NAME|all]
+  haven tags <id>
+
+Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
+```
+
+- `--display` accepts a connector name (`DP-4`), a serial key, or a 1-based
+  monitor index; `all` (default) targets every display.
+- `search` defaults to the `At least` constraint for the target and prints
+  `id  W×H  category  purity  url` lines (`--limit` defaults to 8).
+- `set` downloads the full image to `~/Pictures/Wallhaven/`, writes
+  `backgrounds.json`, and refreshes the per-display service (or falls back to a
+  global `omarchy theme bg set` and says so).
+- `tags` prints a wallpaper's Wallhaven tags; `monitors` prints each display
+  with its effective resolution, orientation and current wallpaper id.
+
+Examples:
+
+```sh
+haven monitors
+haven search "mountains" --display 1 --limit 3
+haven search --display all --exact --limit 3
+haven search --display DP-4 --any
+haven set 6lglqw --display HDMI-A-2
+haven set 6lglqw --display all
+haven tags 6lglqw
+```
+
+Install for the user (binary, icon, application menu entry; optional plugin):
+
+```sh
+_tools/install.sh                 # ~/.local/bin/haven + icon + haven.desktop
+_tools/install.sh --plugin        # also install the Quickshell plugin (shell untouched)
+_tools/install.sh --plugin --enable   # ...and make it the live background service
+```
+
+## Per-display wallpapers
+
+Haven ships a Quickshell background service in `shell-plugin/background/`
+(installed as `~/.config/omarchy/plugins/haven.wallpaper`, manifest id
+`haven.wallpaper`). It is the current stock `omarchy.background` service plus
+per-display assignments read from `~/.config/haven/backgrounds.json`:
+
+```json
+{ "version": 1, "displays": {
+    "LG Electronics:LG ULTRAGEAR:010NTQDHH228": { "id": "d8mgjj", "path": "/home/emil/Pictures/Wallhaven/d8mgjj.jpg" },
+    "DP-4": { "id": "d8mgjj", "path": "/home/emil/Pictures/Wallhaven/d8mgjj.jpg" }
+} }
+```
+
+- A screen uses its assignment (serial key first, then connector name) when the
+  file exists; otherwise it shows the global background. Global changes and
+  theme switches keep working for unassigned screens; stock IPC (`set`,
+  `setInstant`, `setSuspended`, `transition`, `themeTransition`, `prepare`,
+  `refresh`) is preserved, plus `assignments()`, `setForScreen(key, path)`,
+  `clearForScreen(key)`.
+- Haven checks `omarchy-shell background assignments` (without `-q`, whose
+  quiet mode succeeds even when the method is missing). When present, `Set for
+  <display>` saves the image under `~/Pictures/Wallhaven/`, writes both keys to
+  `backgrounds.json` and calls `omarchy-shell -q background refresh`. When
+  absent, it applies globally and reports the fallback.
+- `Set for all displays` clears the per-display map and calls
+  `omarchy theme bg set <path>`.
+- **Status on this machine:** `haven.wallpaper` is installed and enabled; the
+  stock `omarchy.background` is disabled. It behaves like stock for any screen
+  without an assignment. Per-display rendering was verified live (e.g.
+  `6lglqw` on HDMI-A-2 with `d8mgjj` on DP-4 rendered simultaneously); whatever
+  is currently set lives in `~/.config/haven/backgrounds.json`.
+- Roll back at any time:
+
+  ```sh
+  omarchy plugin disable haven.wallpaper && omarchy plugin enable omarchy.background
+  # or remove the plugin: omarchy plugin remove haven.wallpaper --yes
+  ```
+
+Note for plugin development: `keepLoaded` must stay out of the manifest (it makes
+services survive reloads with stale code), and `omarchy-shell` caches compiled
+QML by file URL for the life of the process — use a fresh plugin id or restart
+the shell to load edited service code.
+
+## Files Haven owns
+
+| Path | Contents |
+|---|---|
+| `~/.config/haven/backgrounds.json` | per-display assignments (shared with the plugin) |
+| `~/.config/haven/config.json` | optional `{ "api_key": "", "wallpaper_dir": "" }` |
+| `~/.local/state/haven/favorites.json` | starred wallpapers (Wallpaper records) |
+| `~/.local/state/haven/library.json` | downloaded wallpapers |
+| `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
+| `~/Pictures/Wallhaven/<id>.<ext>` | full-resolution downloads (`HAVEN_DIR` overrides) |
+
+Wallhaven: SFW and Sketchy work without a key; NSFW needs one
+(`WALLHAVEN_API_KEY` or `api_key` in `config.json`). API limit is 45 requests
+per minute; thumbnails/downloads come from `th.wallhaven.cc` /
+`w.wallhaven.cc`. Net access uses `curl`.
+
+## Development
+
+This workspace is an ICM (Interpretable Context Methodology) workspace: the
+folder structure carries the orchestration.
+
+| Where | What |
+|---|---|
+| `AGENTS.md`, `CONTEXT.md` | entry routing + workspace contract |
+| `_shared/design/DESIGN.md` | tokens, layout, components, copy, monitor rules, acceptance |
+| `_shared/research/` | verified Wallhaven, Omarchy/Hyprland/plugin and Blood facts |
+| `_shared/contracts/MODEL.md` | ownership + interfaces between workstreams |
+| `workstreams/01_core`, `02_ui_shell`, `03_ui_cards`, `04_integration` | contracts + `check.md` verdicts |
+| `src/model.blood`, `src/ui/{theme,msg,vm}.blood` | frozen shared types, tokens, messages, view models |
+| `src/core/*` | monitors, net, paths, wallhaven, store, palette, apply, CLI |
+| `src/ui/{state,widgets,shell,runtime}.blood` | app state, shell layout, Runner loop, image pump |
+| `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display Set/Clear rows |
+| `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) |
+| `tests/` | 48 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
+| `workstreams/04_integration/check.md` | verification log: initial build + three live-bug follow-up rounds |
+| `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install scripts, `links.py` |
+| `shots/` | screenshots taken while verifying |
+
+Checks (all run from the workspace root):
+
+```sh
+_tools/check.sh                                   # typecheck + ownership
+_tools/test.sh                                    # 48 tests: model, core, shell, cards
+_tools/build.sh                                   # bin/haven
+_tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
+LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
+LOOK_ENV='HAVEN_TARGET=2 HAVEN_RES=exact' _tools/look.sh shots/target-dp4-exact.png 5
+LOOK_ENV='HAVEN_TARGET=1' _tools/look.sh shots/target-hdmi.png 5  # landscape target
+_tools/install-plugin.sh                          # validate + lint + copy plugin (no shell touch)
+python3 -I _tools/links.py                        # every docs link/input resolves
+node shell-plugin/assignment_logic_test.mjs       # plugin key-matching logic
+```
+
+The `HAVEN_TAB` (favorites|local|all|wallhaven), `HAVEN_TARGET` (1-based
+display index) and `HAVEN_RES` (atleast|exact|any) environment variables are
+development hooks for screenshots
+(`LOOK_ENV` passes them through `omarchy agent look app`).
+
+## Limits & notes
+
+- Blood is early pre-alpha (0.0.25); the UI uses `ui` / `ui.app` with uploaded
+  thumbnails (`Runner.with_window` + `sh.upload_image`).
+- Downloads and applies run synchronously in the UI turn after painting a busy
+  state; a full wallpaper download can pause the window for a second or two
+  depending on the connection.
+- Thumbnails keep each wallpaper's real format: Wallhaven's `thumbs.large`
+  (432×243) is a 16:9 centre crop, so Haven uses it only for exact 16:9
+  landscape wallpapers and `thumbs.original` (whole image, real aspect, max
+  side 300 px) for portrait/other formats. Cards and the inspector preview use
+  this same image, so a 1440×2560 wallpaper shows the full portrait artwork —
+  never a zoomed crop.
+- Palette swatches come from Wallhaven's `colors` (padded to 8 tones); Haven
+  does not extract themes or change Omarchy theme colors.
+- Only Linux/Omarchy is targeted; monitor detection needs Hyprland
+  (`hyprctl monitors all -j`). Without monitors the app still browses with the
+  `Any` constraint.
+- Grid/etc. are rebuilt from state on each redraw; `client-side` text filtering
+  in Favorites/Local/All is substring-based on id, resolution, category and
+  loaded tags.
+
+Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from
+[Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in
+[Aether](https://github.com/GitmanIII/aether/releases/tag/v0.4.2) (the brief's
+reference screenshot); per-display service approach follows its Quickshell
+plugin, cloned from Omarchy's own `omarchy.background`.

@@ -1,0 +1,278 @@
+pass
+
+> **Current snapshot (latest first, rounds are appended below as a log):**
+> 48/48 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> broken, plugin `haven.wallpaper` installed and enabled live. Current
+> screenshots: `shots/browse.png`, `shots/target-dp4.png`,
+> `shots/target-dp4-exact.png`, `shots/target-hdmi.png`. The original round-1
+> sections below mention the since-removed Displays view and 47 tests; the
+> follow-up rounds supersede them (round 1: rail nav + no Displays view +
+> format-true masonry; round 2: format-true thumbnails; round 3: one tile scale
+> for 16:9/9:16, flipped).
+
+# 04_integration check — assemble, verify, package, document
+
+Checked 2026-12-27 by the lead from `/home/emil/haven`, all Blood commands
+through `_tools/*`.
+
+## Gate
+
+| Check | Result |
+|---|---|
+| `_tools/check.sh` | `ok: check` |
+| `_tools/test.sh` | 47 picked, 47 passed, 0 failed, 0 refused (model 3, core 22, shell 10, cards 12) |
+| `_tools/build.sh` | `ok: built haven.main -> bin/haven` (3.0 MB) |
+| `python3 -I _tools/links.py` | 16 files, 27 links and inputs, 0 broken |
+| `omarchy plugin validate shell-plugin/background` | exit 0 |
+| `_tools/install-plugin.sh` (validate + qmllint via temp `qs` import dir + copy) | clean, no shell touch |
+| `node shell-plugin/assignment_logic_test.mjs` | `ok assignment logic: 14 assertions` |
+| `bin/haven` under `env -u LD_LIBRARY_PATH` | works: rpath embedded by `_tools/wgpu-cc` → `~/.local/wgpu-native/lib` |
+
+## Integrated screenshots (inspected by the lead)
+
+- `shots/browse.png` — Wallpapers view: rail with brand + Wallpapers/Displays/
+  Favorites; top bar "Wallpapers · 24 shown · 50,738 on Wallhaven", tabs All 24 /
+  Wallhaven 24 / Local 0 / Favorites 0, search with canvas magnifier; display
+  strip All displays / HDMI-A-2 3840×2160 / DP-4 1440×2560 + At least·Exact·Any;
+  12 color swatches, Resolution/All displays ≥ 1440×2160, Sort Latest, Purity
+  SFW, Categories All, S/M/L; 3-column grid with fitted real thumbnails, heart
+  buttons, 8-segment palette strips, selected accent card; inspector with
+  preview, `6lglqw`, `3840 × 2160 · SFW · General · 11.9 MB · PNG`, 4×2 palette,
+  `❯ haven set 6lglqw --display all` + `✓ per-display service active`, Set for
+  all displays / Download only / Open page, HDMI-A-2 + DP-4 rows with Set, tags.
+- `shots/displays.png` (`LOOK_ENV='HAVEN_VIEW=displays'`) — Displays view: map
+  card with HDMI-A-2 landscape and DP-4 portrait drawn to Hyprland logical
+  positions/scale, two-line scrim labels, manage rows with model names and
+  Browse wallpapers buttons, hint line.
+- `shots/target-dp4.png` (`LOOK_ENV='HAVEN_TARGET=2'`) — DP-4 selected: chip
+  active, `Resolution DP-4 ≥ 1440×2560`, subtitle `24 shown · 2,583 on
+  Wallhaven`, grid shows portrait 9:16 wallpapers fitted in cards, inspector
+  `Set for DP-4`, `❯ haven set d8mgjj --display DP-4`, `✓ per-display service
+  active`, DP-4/HDMI rows.
+- `shots/ui-cards-{wallpapers,displays,states}.png` — component previews
+  (incl. skeleton + empty state) from 03_ui_cards; `shots/shell-check*.png`
+  from 02_ui_shell.
+
+## CLI (live Wallhaven + Hyprland)
+
+- `haven monitors` →
+  `HDMI-A-2  3840×2160  landscape  -` and `DP-4  1440×2560  portrait  -`
+  (DP-4 raw 2560×1440, transform 3 → swapped, portrait).
+- `haven search mountains --display 1 --limit 3` → 16:9 ≥3840×2160 results
+  (`pov9v3 5669×3189`, `mlv3r8 4802×2701`, `8g63wk 5803×3264`).
+- `haven search --display all --exact --limit 3` → native for either display
+  (`6lglqw 3840×2160`, `21wypm 3840×2160`, `mlv3k9 3840×2160`).
+- `haven search mountains --display 2 --limit 2` → portrait results
+  (`6lemdw 3240×5760`, `3qrj7v 1440×2560`).
+- `haven tags 6lglqw` → 8 tag names (`Red Dead Redemption 2`, `canoes`, …).
+
+## Live per-display plugin verification (and restore)
+
+1. `_tools/install-plugin.sh --enable` installed and enabled `haven.wallpaper`
+   at `~/.config/omarchy/plugins/haven.wallpaper`; `omarchy plugin list` showed
+   `omarchy.background disabled`, `haven.wallpaper enabled`;
+   `omarchy-shell background assignments` → `{"version":1,"displays":{}}`.
+   (Final id `haven.wallpaper`; `keepLoaded` removed; install script disables
+   other `clonedFrom: omarchy.background` services and runs `shell reloadPlugins`
+   so fresh service code owns the `background` target — see OMARCHY.md.)
+2. `~/.local/bin/haven set 6lglqw --display HDMI-A-2` → `Set on HDMI-A-2 —
+   /home/emil/Pictures/Wallhaven/6lglqw.png` (12.4 MB PNG downloaded).
+   `haven set d8mgjj --display DP-4` → `Set on DP-4 —
+   /home/emil/Pictures/Wallhaven/d8mgjj.jpg` (1.1 MB).
+   `~/.config/haven/backgrounds.json` and `omarchy-shell background
+   assignments` held both serial keys (`LG Electronics:LG ULTRAGEAR+:502NTNH45639`
+   / `LG Electronics:LG ULTRAGEAR:010NTQDHH228`) and both connector keys
+   (`HDMI-A-2`, `DP-4`); `haven monitors` listed `6lglqw` / `d8mgjj`.
+3. `grim` desktop capture confirmed both screens rendered their own wallpaper
+   simultaneously (lake/canoe 6lglqw around windows on HDMI-A-2; portrait
+   d8mgjj behind windows on DP-4), including from a fresh `haven.wallpaper`
+   instance after `shell reloadPlugins`.
+4. Restored the user's desktop: emptied `backgrounds.json`, ran
+   `omarchy theme bg set ~/.local/state/omarchy/current/theme/backgrounds/0-liftoff.webp`
+   and `omarchy-shell -q background refresh`; `grim` showed Liftoff on both
+   displays again and `assignments` was `{"version":1,"displays":{}}`. Removed
+   test artifacts (`~/.config/haven`, `~/.local/state/haven`, `~/.cache/haven`,
+   `~/Pictures/Wallhaven`, temp plugin copies/backups).
+5. `haven.wallpaper` remains installed and enabled (stock behavior when no
+   assignments); `omarchy.background` is disabled. Rollback documented in the
+   README: `omarchy plugin disable haven.wallpaper && omarchy plugin enable
+   omarchy.background`.
+
+## Packaging
+
+- `_tools/install.sh` installed `~/.local/bin/haven`, the hicolor icon
+  `haven.svg`, and `~/.local/share/applications/haven.desktop` (absolute Exec).
+  `~/.local/bin/haven monitors` runs cleanly without `LD_LIBRARY_PATH`.
+- `README.md`: features, run/build/install, per-display plugin + rollback, owned
+  files, dev/ICM map, checks, limits, credits.
+- `main.blood`: args → `haven.core.cli.main`, no args → `haven.ui.runtime.main`.
+
+## Known limits / notes
+
+- GUI pointer interactions (typing a search, clicking Set in the inspector,
+  Load more, tabs) are covered by headless `Scene` tests and state tests; the
+  live apply proof used the CLI, which calls the same `core.apply` functions the
+  GUI update path calls. The desktop was left on the original theme background
+  with no Haven state, so screenshots show 0 assigned.
+- Full wallpaper downloads run synchronously in the UI turn after a painted
+  busy state (no crash, just a short pause on slow links).
+- Palette previews are Wallhaven `colors` padded to 8 tones; no theme extraction.
+- NSFW results need `WALLHAVEN_API_KEY` or `api_key` in `~/.config/haven/config.json`.
+- Thumbnails are Wallhaven's `large` (432×243), used for cards and inspector.
+
+---
+
+## Follow-up round (2026-12-27, live bug fixes from the user)
+
+Reported after the first live launch:
+1. On Favorites you could not switch back to Wallpapers directly via the rail
+   (only via Displays → Wallpapers).
+2. Favorites → Displays → Wallpapers landed on the Favorites tab instead of All.
+3. The Displays view/rail item is redundant — removed. Wallpapers in the
+   overview must show their real format (e.g. 1440p portrait for DP-4 as tall
+   portrait cards, not a portrait strip boxed inside a landscape card).
+
+Changes:
+- `src/ui/msg.blood`: `Nav { Wallpapers, Favorites }` (no `Displays`), removed
+  `Msg.BrowseDisplay`.
+- `src/ui/state.blood`: removed `show_displays` and `display_vms`; added
+  `App.nav(nav)` — `Nav.Wallpapers` always calls `set_tab(All)`,
+  `Nav.Favorites` calls `set_tab(Favorites)`; subtitle no longer has a Displays
+  branch.
+- `src/ui/runtime.blood`: `.Nav(nav)` → `App.nav(nav)`; removed `HAVEN_VIEW`
+  hook and the `.BrowseDisplay` branch; `.ClearDisplay` stays.
+- `src/ui/widgets.blood` + `src/ui/shell.blood`: rail has only Wallpapers and
+  Favorites; top bar always shows tabs + search; removed `displays_view`.
+- Deleted `src/ui/display_map.blood` and `haven.ui.vm.DisplayVm`.
+- `src/ui/inspector.blood`: a display row whose wallpaper is current shows a
+  success dot by the name and (when not busy) a `Clear` button emitting
+  `Msg.ClearDisplay(display_index)` — clearing stays possible without the
+  Displays view.
+- `src/ui/cards.blood`: `grid` is now a format-true masonry — `cols`
+  top-aligned columns dealt round-robin (`col = i % cols`, slot = `i / cols`);
+  image box height = `max(96, (card_w - 16) * clamp(h / w, 0.45, 1.85))`
+  (fallback 0.5625 when dims are 0), with fitted image. Landscape 16:9 cards
+  are short; 9:16 portrait cards are tall. `image_height` exported.
+- Tests: `tests/ui_cards_tests.blood` updated — masonry/format tests (landscape
+  vs portrait image-box heights, column stacking, 2-column variant), inspector
+  Clear test, display-map tests removed. `tests/ui_shell_tests.blood` — new
+  rail-navigation state test and a headless Scene test that draws
+  `rail` + `top_bar`, clicks `nav_favorites`, `tab_favorites` and
+  `nav_wallpapers` (Activate and pointer path) and asserts Favorites →
+  Wallpapers lands on All and no `nav_displays` exists.
+- Docs updated: `_shared/design/DESIGN.md`, `_shared/contracts/MODEL.md`,
+  `README.md`, root `CONTEXT.md`, `_shared/research/BLOOD.md`, workstream
+  contracts/checks; `shots/displays.png` deleted.
+
+Evidence:
+- `_tools/check.sh` → `ok: check`
+- `_tools/test.sh` → 46 picked, 46 passed, 0 failed, 0 refused (model 3,
+  core 22, shell 12, cards 9)
+- `_tools/build.sh` → ok; `python3 -I _tools/links.py` → 0 broken
+- New screenshots inspected: `shots/target-dp4.png` (DP-4 target: three columns
+  of tall portrait cards, 1519×2709 etc., inspector `Set for DP-4` / `Clear`
+  logic), `shots/browse.png` (All displays: landscape 16:9 cards in short
+  masonry columns, rail has only Wallpapers + Favorites), `shots/target-hdmi.png`
+  (HDMI-A-2 target: landscape cards, `Set for HDMI-A-2`).
+- Reinstalled `~/.local/bin/haven` via `_tools/install.sh` and relaunched the
+  live window (replacing the old process).
+
+---
+
+## Follow-up round 2 (2026-12-27, format-true thumbnails)
+
+Reported after the masonry fix: with DP-4 = 1440×2560 in Exact mode the cards
+showed zoomed/cropped artwork even though each wallpaper's resolution equals
+the monitor — "choosing a resolution should be same as monitor or higher, but
+keep format (9:16)".
+
+Cause: Wallhaven's `thumbs.large` is always 432×243 (16:9 **centre crop**), so
+portrait/other-format wallpapers (and even exact 16:9→card fitting) were
+stretched/cropped inside the tall format-true card boxes. Verified with
+`w5wp8q` (1440×2560): `lg` 432×243 = cropped torso, `orig` 168×300 = whole
+figure; `small` is 300×200 (3:2 crop).
+
+Fix:
+- `src/core/apply.blood`: added `uses_wide_thumb(w)` (exact 16:9 landscape
+  only: `w*9 == h*16`, dims > 0) and `thumb_url(w)` — `thumbs.large` for exact
+  16:9 landscape (uncropped, 432×243), otherwise `thumbs.original`
+  (format-preserving whole image, max side 300; fallbacks as needed).
+  `fetch_thumb` downloads `thumb_url(w)`; `thumb_path(id)` is now
+  `~/.cache/haven/thumbs/<id>.aspect.jpg` so old 16:9-crop cache entries are
+  never reused. Stale `~/.cache/haven/thumbs` removed on this machine.
+- `src/ui/state.blood`: synthetic assigned-id fallback `thumb_url(id)` now
+  builds the `orig` URL (`/orig/<2>/<id>.jpg`).
+- `src/ui/runtime.blood`: new screenshot dev hook `HAVEN_RES=atleast|exact|any`.
+- Tests: `tests/core_tests.blood` — new "thumbnail selection keeps the
+  wallpaper format" test (portrait → original, exact 16:9 → large, 16:10 /
+  near-16:9 → original, missing-original / missing-both fallbacks, thumb_path
+  `.aspect.jpg`); `tests/ui_shell_tests.blood` synthetic candidate URL updated.
+- Docs updated: `_shared/research/WALLHAVEN.md`, `_shared/design/DESIGN.md`,
+  `_shared/contracts/MODEL.md`, `README.md`.
+
+Evidence:
+- `_tools/check.sh` → ok; `_tools/test.sh` → 47 picked, 47 passed, 0 failed,
+  0 refused; `_tools/build.sh` → ok; `links.py` → 0 broken.
+- New screenshots inspected: `shots/target-dp4-exact.png` (DP-4 = 1440×2560,
+  Exact; 314 on Wallhaven; w5wp8q / lyg17tq / 3q7vgd now show their full
+  portrait artwork — w5wp8q is the full blue figure, not the torso crop),
+  `shots/target-dp4.png` (DP-4 AtLeast: d8mgjj full knight artwork, xe3lwl,
+  ogv93m), `shots/browse.png` and `shots/target-hdmi.png` (16:9 landscape still
+  uses the sharper 432×243 `large` thumbnail, uncropped).
+- Reinstalled `~/.local/bin/haven` and relaunched the live window.
+
+---
+
+## Follow-up round 3 (2026-12-27, one tile scale for both orientations)
+
+Reported after round 2: portrait tiles still looked pixelated / huge — "the
+tiles for 2160p [landscape] are smaller than 1440p [portrait]; they can be the
+same size since they are the same format just flipped."
+
+Cause: cards were sized by a fixed column width (≈307px image inner width).
+Landscape cards became 307×173 images, but portrait cards became 307×546 —
+3.16× the height, blowing the 168×300 `orig` thumbnail up ~1.8× in width and
+~1.8× in height (pixelated) and dwarfing the landscape tiles.
+
+Fix — one shared long side (`img_long`):
+- `src/core/cards` geometry (`src/ui/cards.blood`): `card_image_size(card,
+  img_long)` returns landscape `(L, L·h/w)` and portrait `(L·w/h, L)` (short/
+  long clamped 0.54–1.0; unknown dims → 16:9). A 16:9 card and its 9:16
+  counterpart are the same tile rotated 90° (e.g. 308×173.25 vs 173.25×308).
+  `card_width = image_w + 16`. `grid(v, key, cards, cols, col_w, img_long)`
+  lays out columns of `col_w`, landscape cards filling them and narrow portrait
+  cards centred; `skeleton(..., col_w, img_long, portrait_cols, count)` uses
+  the same geometry.
+- `src/ui/state.blood`: new `GridGeometry { cols, col_w, img_long, portrait }`,
+  `cards_all_portrait`, `grid_layout_hint` and `grid_layout`:
+  - landscape / mixed sets (All displays): wide columns from S/M/L min card
+    widths (4/3/2 at 998px → img_long 223 / 307 / 476);
+  - all-portrait sets (DP-4): narrow columns `min_long·0.5625 + 16` → 6/5/4
+    columns with the same long-side scale (M: 306.5 vs 307.3 — ~0.3% off;
+    S/L round to slightly smaller, never larger);
+  - mixed sets keep landscape columns; portrait cards stay narrow inside them;
+  - portrait sets fatter than 9:16 widen the factor so no card overflows.
+- `src/ui/widgets.blood`: `results_view` builds `grid_layout` from the visible
+  cards and passes `geom` to `cards.grid`; loading skeleton uses
+  `grid_layout_hint` (portrait hint when the target monitor is portrait and
+  resolution mode is not Any; 10 placeholders for portrait, 6 otherwise).
+- Tests: `tests/ui_cards_tests.blood` rewritten grid tests — mixed masonry
+  asserts image boxes 308×173.25 (landscape) vs 173.25×308 (portrait), narrow
+  centred portrait card 189.25 wide, column stacking, clicks; portrait masonry
+  test (3 × 188.4px columns, 172.4×306.5 images, tall-but-narrow cards);
+  skeleton geometry for both orientations. `tests/ui_shell_tests.blood` — new
+  "grid geometry" test for S/M/L landscape vs portrait columns & long sides,
+  mixed sets, 10:16 overflow safety, hint scales.
+- Docs updated: DESIGN.md, MODEL.md, README.md; shots re-taken.
+
+Evidence:
+- `_tools/check.sh` → ok; `_tools/test.sh` → 48 picked, 48 passed, 0 failed,
+  0 refused; `_tools/build.sh` → ok; `links.py` → 0 broken.
+- Screenshots inspected: `shots/target-dp4.png` (DP-4 AtLeast: 5 narrow
+  columns, 10 portrait tiles visible in the viewport, 9:16 tiles ~173×307 image
+  boxes like the landscape tile flipped), `shots/target-dp4-exact.png`
+  (1440×2560 Exact: full artwork, 5 columns), `shots/browse.png` and
+  `shots/target-hdmi.png` (3 wide landscape columns, unchanged scale).
+- Reinstalled `~/.local/bin/haven` and relaunched the live window; the user's
+  live state (`~/.config/haven/backgrounds.json` with `xed683` on DP-4, local
+  library/favorites, caches) was preserved.

@@ -1,0 +1,330 @@
+namespace haven.model
+
+// Shared data model and pure helpers. Lead-owned contract: fields and names are
+// frozen; add helpers in your own modules rather than editing this file without
+// telling the lead. See _shared/contracts/MODEL.md.
+
+@derive(Copy, Eq)
+pub enum Orientation { Landscape, Portrait, Square }
+
+@derive(Copy, Eq)
+pub enum Purity { Sfw, Sketchy, Nsfw }
+
+@derive(Copy, Eq)
+pub enum SortKey { Latest, Relevance, Top, Views, Favorites, Random }
+
+@derive(Copy, Eq)
+pub enum ResMode { AtLeast, Exact, Any }
+
+@derive(Copy, Eq)
+pub enum StatusKind { None, Info, Good, Bad }
+
+/// Error raised by core operations. `message` is ready to show to the user.
+@derive(Show)
+pub enum CoreError { Message { text: str } }
+
+pub fn err(move text: str) -> CoreError { CoreError.Message { text } }
+
+/// One attached Hyprland output, orientation already applied to `width`/`height`.
+@derive(Eq)
+pub struct Monitor {
+    pub name: str
+    pub description: str
+    pub make: str
+    pub model: str
+    pub serial: str
+    pub x: i64
+    pub y: i64
+    pub raw_w: i64
+    pub raw_h: i64
+    pub width: i64
+    pub height: i64
+    pub scale: f64
+    pub transform: i64
+    pub focused: bool
+    pub portrait: bool
+    pub key: str
+    pub ratio: str
+}
+
+/// One Wallhaven wallpaper (also used for favorites and downloaded items).
+@derive(Eq, std.Json)
+pub struct Wallpaper {
+    pub id: str
+    pub url: str = ""
+    pub short_url: str = ""
+    pub path: str = ""
+    pub thumb_large: str = ""
+    pub thumb_small: str = ""
+    pub thumb_original: str = ""
+    pub resolution: str = ""
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub ratio: str = ""
+    pub category: str = ""
+    pub purity: str = ""
+    pub file_size: i64 = 0
+    pub file_type: str = ""
+    pub created_at: str = ""
+    pub views: i64 = 0
+    pub favorites: i64 = 0
+    pub colors: Vec<str> = []
+    pub tags: Vec<str> = []
+    pub source: str = ""
+}
+
+@derive(Eq)
+pub struct SearchQuery {
+    pub text: str
+    pub color: str
+    pub cats: u8
+    pub purity: Purity
+    pub sorting: SortKey
+    pub page: u64
+    pub seed: str
+    pub target: u64
+    pub res_mode: ResMode
+}
+
+@derive(Eq)
+pub struct SearchMeta {
+    pub page: u64 = 1
+    pub last_page: u64 = 1
+    pub per_page: u64 = 24
+    pub total: u64 = 0
+    pub seed: str = ""
+}
+
+@derive(Eq)
+pub struct SearchResult {
+    pub items: Vec<Wallpaper>
+    pub meta: SearchMeta
+}
+
+/// One monitor's current wallpaper assignment.
+@derive(Eq, std.Json)
+pub struct Assignment {
+    pub id: str
+    pub path: str
+}
+
+/// Shape of ~/.config/haven/backgrounds.json (read by the Quickshell plugin).
+@derive(Eq, std.Json)
+pub struct AssignmentFile {
+    pub version: u64 = 1
+    pub displays: Map<str, Assignment> = Map.new<str, Assignment>()
+}
+
+/// Shape of favorites.json / library.json.
+@derive(Eq, std.Json)
+pub struct LibraryFile {
+    pub version: u64 = 1
+    pub items: Vec<Wallpaper> = []
+}
+
+/// Optional ~/.config/haven/config.json.
+@derive(Eq, std.Json)
+pub struct Config {
+    pub api_key: str = ""
+    pub wallpaper_dir: str = ""
+}
+
+pub const RATIOS_SUPPORTED: str = ",16x9,16x10,21x9,32x9,4x3,5x4,3x2,1x1,9x16,10x16,9x21,9x32,3x4,4x5,2x3,"
+
+/// 12 filter swatches, Wallhaven hex values without '#'.
+pub fn color_swatches() -> Vec<str> {
+    ["cc3333", "ff9900", "ffff00", "77cc33", "0099cc", "0066cc", "663399", "ea4c88", "996633", "000000", "999999", "ffffff"]
+}
+
+pub fn gcd(mut a: i64, mut b: i64) -> i64 {
+    while b != 0 {
+        let t = a % b
+        a = b
+        b = t
+    }
+    if a < 0 { -a } else { a }
+}
+
+/// Reduced aspect ratio in Wallhaven form: 3840x2160 -> "16x9", 1440x2560 -> "9x16".
+pub fn ratio_of(w: i64, h: i64) -> str {
+    if w <= 0 || h <= 0 { return "" }
+    let a = w
+    let b = h
+    let g = gcd(mut a, mut b)
+    "${w / g}x${h / g}"
+}
+
+pub fn ratio_supported(ratio: str) -> bool {
+    if ratio == "" { return false }
+    let needle = ",${ratio},"
+    RATIOS_SUPPORTED.contains(needle)
+}
+
+pub fn orientation_word(o: Orientation) -> str {
+    match o {
+        .Landscape => "landscape"
+        .Portrait => "portrait"
+        .Square => "square"
+    }
+}
+
+pub fn Monitor.orientation(m: Monitor) -> Orientation {
+    if m.width == m.height { return Orientation.Square }
+    if m.height > m.width { Orientation.Portrait } else { Orientation.Landscape }
+}
+
+pub fn Monitor.res_label(m: Monitor) -> str { pixels_label(m.width, m.height) }
+
+pub fn Monitor.logical_w(m: Monitor) -> f32 {
+    let s = if m.scale > 0.0 { m.scale } else { 1.0 }
+    (m.width.to_f64() / s).to_f32()
+}
+
+pub fn Monitor.logical_h(m: Monitor) -> f32 {
+    let s = if m.scale > 0.0 { m.scale } else { 1.0 }
+    (m.height.to_f64() / s).to_f32()
+}
+
+pub fn Monitor.orientation_word(m: Monitor) -> str { orientation_word(m.orientation()) }
+
+/// "3840 × 2160" (U+00D7).
+pub fn pixels_label(w: i64, h: i64) -> str { "${w} × ${h}" }
+
+/// Human file size with one decimal, binary units (12,437,649 -> "11.9 MB").
+pub fn bytes_label(n: i64) -> str {
+    if n <= 0 { return "—" }
+    if n < 1048576 {
+        let kb10 = (n * 10 + 512) / 1024
+        return "${kb10 / 10}.${kb10 % 10} KB"
+    }
+    let mb10 = (n * 10 + 524288) / 1048576
+    "${mb10 / 10}.${mb10 % 10} MB"
+}
+
+/// "image/png" -> "PNG", "image/jpeg" -> "JPG".
+pub fn file_ext_label(file_type: str) -> str {
+    if file_type == "image/jpeg" || file_type == "image/jpg" { return "JPG" }
+    if file_type == "image/png" { return "PNG" }
+    if file_type == "image/webp" { return "WEBP" }
+    if file_type == "image/gif" { return "GIF" }
+    // generic: part after '/'
+    let parts = file_type.split("/")
+    if parts.len() >= 2 { return parts[1].clone() }
+    file_type.clone()
+}
+
+pub fn category_label(c: str) -> str {
+    if c == "general" { return "General" }
+    if c == "anime" { return "Anime" }
+    if c == "people" { return "People" }
+    c.clone()
+}
+
+pub fn purity_label(p: Purity) -> str {
+    match p {
+        .Sfw => "SFW"
+        .Sketchy => "Sketchy"
+        .Nsfw => "NSFW"
+    }
+}
+
+pub fn purity_code(p: Purity) -> u64 {
+    match p {
+        .Sfw => 100u64
+        .Sketchy => 110u64
+        .Nsfw => 111u64
+    }
+}
+
+pub fn purity_next(p: Purity) -> Purity {
+    match p {
+        .Sfw => Purity.Sketchy
+        .Sketchy => Purity.Nsfw
+        .Nsfw => Purity.Sfw
+    }
+}
+
+pub fn sort_label(s: SortKey) -> str {
+    match s {
+        .Latest => "Latest"
+        .Relevance => "Relevance"
+        .Top => "Top"
+        .Views => "Views"
+        .Favorites => "Favorites"
+        .Random => "Random"
+    }
+}
+
+/// Wallhaven `sorting=` value; relevance without a query falls back to date_added
+/// (the query builder handles that).
+pub fn sort_code(s: SortKey) -> str {
+    match s {
+        .Latest => "date_added"
+        .Relevance => "relevance"
+        .Top => "toplist"
+        .Views => "views"
+        .Favorites => "favorites"
+        .Random => "random"
+    }
+}
+
+pub fn sort_next(s: SortKey) -> SortKey {
+    match s {
+        .Latest => SortKey.Relevance
+        .Relevance => SortKey.Top
+        .Top => SortKey.Views
+        .Views => SortKey.Favorites
+        .Favorites => SortKey.Random
+        .Random => SortKey.Latest
+    }
+}
+
+pub fn res_mode_label(m: ResMode) -> str {
+    match m {
+        .AtLeast => "At least"
+        .Exact => "Exact"
+        .Any => "Any"
+    }
+}
+
+pub fn res_mode_next(m: ResMode) -> ResMode {
+    match m {
+        .AtLeast => ResMode.Exact
+        .Exact => ResMode.Any
+        .Any => ResMode.AtLeast
+    }
+}
+
+/// Category bitmask: bit0 general, bit1 anime, bit2 people.
+pub fn cats_code(mask: u8) -> str {
+    let g = if (mask & 1u8) != 0u8 { "1" } else { "0" }
+    let a = if (mask & 2u8) != 0u8 { "1" } else { "0" }
+    let p = if (mask & 4u8) != 0u8 { "1" } else { "0" }
+    "$g$a$p"
+}
+
+pub fn cats_label(mask: u8) -> str {
+    match mask {
+        7u8 => "All"
+        1u8 => "General"
+        2u8 => "Anime"
+        4u8 => "People"
+        _ => "Custom"
+    }
+}
+
+/// Cycle All -> General -> Anime -> People -> All.
+pub fn cats_next(mask: u8) -> u8 {
+    match mask {
+        7u8 => 1u8
+        1u8 => 2u8
+        2u8 => 4u8
+        _ => 7u8
+    }
+}
+
+/// The first display's name is used for per-display wording; a portrait display
+/// gets its own label from the caller.
+pub fn plural_displays(n: u64) -> str {
+    if n == 1u64 { "display" } else { "displays" }
+}

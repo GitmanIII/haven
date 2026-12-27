@@ -1,0 +1,477 @@
+namespace haven.core.wallhaven
+
+// Wallhaven query building, resolution constraints, and JSON parsing.
+
+const API_BASE: str = "https://wallhaven.cc/api/v1"
+
+priv fn hex_digit_byte(n: u8) -> u8 {
+    if n < 10 {
+        '0' + n
+    } else {
+        'A' + (n - 10)
+    }
+}
+
+priv fn append_encoded(mut out: str, c: u8) {
+    let is_unreserved = (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || c == '-'
+        || c == '_'
+        || c == '.'
+        || c == '~'
+    if is_unreserved {
+        out.push_byte(c & 127)
+    } else if c == ' ' {
+        out.push("+")
+    } else {
+        out.push("%")
+        out.push_byte(hex_digit_byte(c / 16) & 127)
+        out.push_byte(hex_digit_byte(c % 16) & 127)
+    }
+}
+
+/// Percent-encode a query value (spaces become '+', UTF-8 bytes escaped).
+pub fn url_encode(text: str) -> str {
+    let out: str = ""
+    for i in 0..text.len() {
+        append_encoded(mut out, text.byte(i))
+    }
+    out
+}
+
+/// Pure Wallhaven search query string (no leading '?', no apikey).
+pub fn build_query(q: haven.model.SearchQuery, monitors: [haven.model.Monitor]) -> str {
+    let parts: Vec<str> = []
+    parts.push("categories=${haven.model.cats_code(q.cats)}")
+    parts.push("purity=${haven.model.purity_code(q.purity)}")
+    let sort_code = haven.model.sort_code(q.sorting)
+    let query_text = q.text.trim()
+    let effective_sort = if sort_code == "relevance" && query_text.len() == 0 {
+        "date_added"
+    } else {
+        sort_code.clone()
+    }
+    parts.push("sorting=${effective_sort}")
+    if q.sorting is .Top {
+        parts.push("order=desc")
+        parts.push("topRange=1M")
+    }
+    if query_text.len() > 0 {
+        parts.push("q=${url_encode(query_text)}")
+    }
+    if q.color.len() > 0 {
+        let color = if q.color.starts_with("#") { q.color[1..].clone() } else { q.color.clone() }
+        parts.push("colors=${color}")
+    }
+
+    if monitors.len() > 0 && !(q.res_mode is .Any) {
+        if q.res_mode is .AtLeast {
+            if q.target == 0 {
+                let min_w = monitors[0].width
+                let min_h = monitors[0].height
+                let ratios: Vec<str> = []
+                for m in monitors {
+                    if m.width < min_w {
+                        min_w = m.width
+                    }
+                    if m.height < min_h {
+                        min_h = m.height
+                    }
+                    if haven.model.ratio_supported(m.ratio) && !ratios.contains(m.ratio.clone()) {
+                        ratios.push(m.ratio.clone())
+                    }
+                }
+                parts.push("atleast=${min_w}x${min_h}")
+                if ratios.len() > 0 {
+                    let ratio_list = std.text.join(ratios, ",")
+                    parts.push("ratios=${ratio_list}")
+                }
+            } else {
+                let idx = q.target - 1
+                if idx < monitors.len() {
+                    let m = monitors[idx]
+                    parts.push("atleast=${m.width}x${m.height}")
+                    if haven.model.ratio_supported(m.ratio) {
+                        parts.push("ratios=${m.ratio}")
+                    }
+                }
+            }
+        } else {
+            // Exact
+            if q.target == 0 {
+                let resolutions: Vec<str> = []
+                for m in monitors {
+                    let res = "${m.width}x${m.height}"
+                    if !resolutions.contains(res.clone()) {
+                        resolutions.push(res)
+                    }
+                }
+                if resolutions.len() > 0 {
+                    let res_list = std.text.join(resolutions, ",")
+                    parts.push("resolutions=${res_list}")
+                }
+            } else {
+                let idx = q.target - 1
+                if idx < monitors.len() {
+                    let m = monitors[idx]
+                    parts.push("resolutions=${m.width}x${m.height}")
+                }
+            }
+        }
+    }
+
+    let page = if q.page == 0 { 1 } else { q.page }
+    parts.push("page=${page}")
+    if q.sorting is .Random && q.seed.len() > 0 {
+        parts.push("seed=${q.seed}")
+    }
+    std.text.join(parts, "&")
+}
+
+/// Human label for the active resolution constraint, e.g. "DP-4 ≥ 2560×1440".
+pub fn constraint_label(q: haven.model.SearchQuery, monitors: [haven.model.Monitor]) -> str {
+    if monitors.len() == 0 || q.res_mode is .Any {
+        return "Any"
+    }
+    if q.res_mode is .AtLeast {
+        if q.target == 0 {
+            let min_w = monitors[0].width
+            let min_h = monitors[0].height
+            for m in monitors {
+                if m.width < min_w {
+                    min_w = m.width
+                }
+                if m.height < min_h {
+                    min_h = m.height
+                }
+            }
+            return "All displays ≥ ${min_w}×${min_h}"
+        }
+        let idx = q.target - 1
+        if idx >= monitors.len() {
+            return "Any"
+        }
+        let m = monitors[idx]
+        return "${m.name} ≥ ${m.width}×${m.height}"
+    }
+    // Exact
+    if q.target == 0 {
+        let resolutions: Vec<str> = []
+        for m in monitors {
+            let res = "${m.width}×${m.height}"
+            if !resolutions.contains(res.clone()) {
+                resolutions.push(res)
+            }
+        }
+        if resolutions.len() > 1 {
+            return "All displays = ${resolutions.len()} sizes"
+        }
+        if resolutions.len() == 1 {
+            return "All displays = ${resolutions[0]}"
+        }
+        return "Any"
+    }
+    let idx = q.target - 1
+    if idx >= monitors.len() {
+        return "Any"
+    }
+    let m = monitors[idx]
+    "${m.name} = ${m.width}×${m.height}"
+}
+
+// --- Wallhaven JSON ---------------------------------------------------------
+
+priv fn str_field(el: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    el.str_or(key, "")?
+}
+
+priv fn i64_field(el: std.json.Cursor, key: str) -> i64 fails { std.json.Bad } {
+    el.i64_or(key, 0)?
+}
+
+priv fn parse_str_array(el: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    match el.opt_field(key)? {
+        .Some(arr) => {
+            let cur = arr
+            while (cur.next_elem()?) is .Some(item) {
+                if item.kind()? is .Str {
+                    out.push(item.as_str()?)
+                }
+            }
+        },
+        .None => (),
+    }
+    out
+}
+
+priv fn parse_tags(el: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    match el.opt_field(key)? {
+        .Some(arr) => {
+            let cur = arr
+            while (cur.next_elem()?) is .Some(item) {
+                match item.kind()? {
+                    .Str => {
+                        let name = item.as_str()?
+                        if name.len() > 0 {
+                            out.push(name)
+                        }
+                    },
+                    .Object => {
+                        let name = str_field(item, "name")?
+                        if name.len() > 0 {
+                            out.push(name)
+                        }
+                    },
+                    _ => (),
+                }
+            }
+        },
+        .None => (),
+    }
+    out
+}
+
+priv fn parse_wallpaper_item(el: std.json.Cursor) -> haven.model.Wallpaper fails { std.json.Bad } {
+    let id = str_field(el, "id")?
+    let url = str_field(el, "url")?
+    let short_url = str_field(el, "short_url")?
+    let path = str_field(el, "path")?
+    let thumb_large = ""
+    let thumb_small = ""
+    let thumb_original = ""
+    match el.opt_field("thumbs")? {
+        .Some(thumbs) => {
+            if thumbs.kind()? is .Object {
+                thumb_large = str_field(thumbs, "large")?
+                thumb_small = str_field(thumbs, "small")?
+                thumb_original = str_field(thumbs, "original")?
+            }
+        },
+        .None => (),
+    }
+    let resolution = str_field(el, "resolution")?
+    let width = i64_field(el, "dimension_x")?
+    let height = i64_field(el, "dimension_y")?
+    let ratio = str_field(el, "ratio")?
+    let category = str_field(el, "category")?
+    let purity = str_field(el, "purity")?
+    let file_size = i64_field(el, "file_size")?
+    let file_type = str_field(el, "file_type")?
+    let created_at = str_field(el, "created_at")?
+    let views = i64_field(el, "views")?
+    let favorites = i64_field(el, "favorites")?
+    let colors = parse_str_array(el, "colors")?
+    let tags = parse_tags(el, "tags")?
+    let source = str_field(el, "source")?
+    haven.model.Wallpaper {
+        id: id,
+        url: url,
+        short_url: short_url,
+        path: path,
+        thumb_large: thumb_large,
+        thumb_small: thumb_small,
+        thumb_original: thumb_original,
+        resolution: resolution,
+        width: width,
+        height: height,
+        ratio: ratio,
+        category: category,
+        purity: purity,
+        file_size: file_size,
+        file_type: file_type,
+        created_at: created_at,
+        views: views,
+        favorites: favorites,
+        colors: colors,
+        tags: tags,
+        source: source,
+    }
+}
+
+priv fn error_field(root: std.json.Cursor) -> str fails { std.json.Bad } {
+    match root.opt_field("error")? {
+        .Some(e) => {
+            if e.kind()? is .Str {
+                let text = e.as_str()?
+                if text.len() > 0 {
+                    "Wallhaven: ${text}"
+                } else {
+                    "Wallhaven returned an error."
+                }
+            } else {
+                "Wallhaven returned an error."
+            }
+        },
+        .None => "",
+    }
+}
+
+priv struct SearchParse {
+    result: haven.model.SearchResult,
+    error_text: str,
+}
+
+priv fn empty_search() -> haven.model.SearchResult {
+    haven.model.SearchResult {
+        items: [],
+        meta: haven.model.SearchMeta { page: 1, last_page: 1, per_page: 24, total: 0, seed: "" },
+    }
+}
+
+priv fn parse_search_inner(body: str) -> SearchParse fails { std.json.Bad } {
+    let root = std.json.Cursor.new(body)
+    if !(root.kind()? is .Object) {
+        return SearchParse {
+            result: empty_search(),
+            error_text: "Wallhaven returned an unreadable response.",
+        }
+    }
+    let error_text = error_field(root)?
+    if error_text.len() > 0 {
+        return SearchParse { result: empty_search(), error_text: error_text }
+    }
+    let items: Vec<haven.model.Wallpaper> = []
+    match root.opt_field("data")? {
+        .Some(arr) => {
+            let cur = arr
+            while (cur.next_elem()?) is .Some(el) {
+                if el.kind()? is .Object {
+                    items.push(parse_wallpaper_item(el)?)
+                }
+            }
+        },
+        .None => (),
+    }
+    let meta = haven.model.SearchMeta { page: 1, last_page: 1, per_page: 24, total: 0, seed: "" }
+    match root.opt_field("meta")? {
+        .Some(m) => {
+            if m.kind()? is .Object {
+                meta.page = m.u64_or("current_page", 1)?
+                meta.last_page = m.u64_or("last_page", 1)?
+                meta.per_page = m.u64_or("per_page", 24)?
+                meta.total = m.u64_or("total", 0)?
+                match m.opt_field("seed")? {
+                    .Some(s) => {
+                        if s.kind()? is .Str {
+                            meta.seed = s.as_str()?
+                        }
+                    },
+                    .None => (),
+                }
+            }
+        },
+        .None => (),
+    }
+    SearchParse {
+        result: haven.model.SearchResult { items: items, meta: meta },
+        error_text: "",
+    }
+}
+
+/// Parse a Wallhaven search JSON body. API error JSON and malformed JSON
+/// become readable CoreErrors.
+pub fn parse_search(body: str) -> haven.model.SearchResult fails { haven.model.CoreError } {
+    let r: Result<SearchParse, std.json.Bad> = try parse_search_inner(body)
+    match r {
+        .Ok(parsed) => {
+            if parsed.error_text.len() > 0 {
+                fail haven.model.err(parsed.error_text.clone())
+            }
+            parsed.result
+        },
+        .Err(_) => fail haven.model.err("Wallhaven returned an unreadable response."),
+    }
+}
+
+priv struct WallpaperParse {
+    wallpaper: haven.model.Wallpaper,
+    error_text: str,
+}
+
+priv fn parse_wallpaper_inner(body: str) -> WallpaperParse fails { std.json.Bad } {
+    let root = std.json.Cursor.new(body)
+    if !(root.kind()? is .Object) {
+        return WallpaperParse {
+            wallpaper: haven.model.Wallpaper { id: "" },
+            error_text: "Wallhaven returned an unreadable response.",
+        }
+    }
+    let error_text = error_field(root)?
+    if error_text.len() > 0 {
+        return WallpaperParse {
+            wallpaper: haven.model.Wallpaper { id: "" },
+            error_text: error_text,
+        }
+    }
+    let target = match root.opt_field("data")? {
+        .Some(d) => {
+            if d.kind()? is .Object {
+                d
+            } else {
+                return WallpaperParse {
+                    wallpaper: haven.model.Wallpaper { id: "" },
+                    error_text: "Wallhaven returned an unreadable response.",
+                }
+            }
+        },
+        .None => root,
+    }
+    let wallpaper = parse_wallpaper_item(target)?
+    if wallpaper.id.len() == 0 {
+        return WallpaperParse {
+            wallpaper: haven.model.Wallpaper { id: "" },
+            error_text: "Wallhaven returned a wallpaper without an id.",
+        }
+    }
+    WallpaperParse { wallpaper: wallpaper, error_text: "" }
+}
+
+/// Parse a Wallhaven /w/<id> detail body (or a single search item).
+pub fn parse_wallpaper(body: str) -> haven.model.Wallpaper fails { haven.model.CoreError } {
+    let r: Result<WallpaperParse, std.json.Bad> = try parse_wallpaper_inner(body)
+    match r {
+        .Ok(parsed) => {
+            if parsed.error_text.len() > 0 {
+                fail haven.model.err(parsed.error_text.clone())
+            }
+            parsed.wallpaper
+        },
+        .Err(_) => fail haven.model.err("Wallhaven returned an unreadable response."),
+    }
+}
+
+fn search_url(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_key: str) -> str {
+    let query = build_query(q, monitors)
+    let url: str = "${API_BASE}/search?${query}"
+    if api_key.len() > 0 {
+        url.push("&apikey=")
+        url.push(api_key)
+    }
+    url
+}
+
+/// Run a live Wallhaven search. Network/HTTP failures map to the UI's
+/// "Wallhaven didn't answer" message.
+pub fn search(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_key: str) -> haven.model.SearchResult needs { std.sys.Process } fails { haven.model.CoreError } {
+    let url = search_url(q, monitors, api_key)
+    let body = haven.core.net.get(url, 20) catch {
+        haven.model.CoreError.Message { .. } => fail haven.model.err("Wallhaven didn't answer. Check your connection and try again.")
+    }
+    parse_search(body)?
+}
+
+/// Fetch a live wallpaper detail (includes tags).
+pub fn detail(id: str, api_key: str) -> haven.model.Wallpaper needs { std.sys.Process } fails { haven.model.CoreError } {
+    let url: str = "${API_BASE}/w/${id}"
+    if api_key.len() > 0 {
+        url.push("&apikey=")
+        url.push(api_key)
+    }
+    let body = haven.core.net.get(url, 20) catch {
+        haven.model.CoreError.Message { .. } => fail haven.model.err("Wallhaven didn't answer. Check your connection and try again.")
+    }
+    parse_wallpaper(body)?
+}

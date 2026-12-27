@@ -1,0 +1,70 @@
+namespace haven.ui.theme
+
+// Haven design tokens (see _shared/design/DESIGN.md §3). Lead-owned.
+// Palette accessors are functions so every workstream uses the same hex values.
+
+pub fn canvas() -> ui.Color { ui.Color.from_rgb(0x0e1117u32, 1.0) }
+pub fn rail() -> ui.Color { ui.Color.from_rgb(0x11151du32, 1.0) }
+pub fn panel() -> ui.Color { ui.Color.from_rgb(0x121722u32, 1.0) }
+pub fn strip() -> ui.Color { ui.Color.from_rgb(0x101520u32, 1.0) }
+pub fn surface() -> ui.Color { ui.Color.from_rgb(0x161c28u32, 1.0) }
+pub fn raised() -> ui.Color { ui.Color.from_rgb(0x1c2333u32, 1.0) }
+pub fn input() -> ui.Color { ui.Color.from_rgb(0x0f141fu32, 1.0) }
+pub fn selected() -> ui.Color { ui.Color.from_rgb(0x1b2740u32, 1.0) }
+pub fn border() -> ui.Color { ui.Color.from_rgb(0x252d3du32, 1.0) }
+pub fn border_strong() -> ui.Color { ui.Color.from_rgb(0x34405au32, 1.0) }
+pub fn accent() -> ui.Color { ui.Color.from_rgb(0x7aa2f7u32, 1.0) }
+pub fn accent_hover() -> ui.Color { ui.Color.from_rgb(0x8fb2ffu32, 1.0) }
+pub fn accent_ink() -> ui.Color { ui.Color.from_rgb(0x0b1020u32, 1.0) }
+pub fn text() -> ui.Color { ui.Color.from_rgb(0xe6ebf5u32, 1.0) }
+pub fn muted() -> ui.Color { ui.Color.from_rgb(0x94a0b8u32, 1.0) }
+pub fn dim() -> ui.Color { ui.Color.from_rgb(0x626d83u32, 1.0) }
+pub fn success() -> ui.Color { ui.Color.from_rgb(0x7bd88fu32, 1.0) }
+pub fn warning() -> ui.Color { ui.Color.from_rgb(0xe0af68u32, 1.0) }
+pub fn danger() -> ui.Color { ui.Color.from_rgb(0xf7768eu32, 1.0) }
+pub fn heart() -> ui.Color { ui.Color.from_rgb(0xff7a93u32, 1.0) }
+pub fn violet() -> ui.Color { ui.Color.from_rgb(0xa78bfau32, 1.0) }
+pub fn scrim() -> ui.Color { ui.Color.from_rgb(0x0b0f18u32, 0.82) }
+pub fn image_bg() -> ui.Color { ui.Color.from_rgb(0x0e131du32, 1.0) }
+pub fn placeholder_a() -> ui.Color { ui.Color.from_rgb(0x1a2233u32, 1.0) }
+pub fn placeholder_b() -> ui.Color { ui.Color.from_rgb(0x232d44u32, 1.0) }
+pub fn command_bg() -> ui.Color { ui.Color.from_rgb(0x0b0f17u32, 1.0) }
+
+/// Parse "#rrggbb" or "rrggbb"; falls back to the border color on bad input.
+pub fn hex(raw: str) -> ui.Color {
+    let s = if raw.starts_with("#") { raw[1..raw.len()].clone() } else { raw.clone() }
+    if s.len() < 6u64 { return border() }
+    let r = hex_byte(s, 0u64)
+    let g = hex_byte(s, 2u64)
+    let b = hex_byte(s, 4u64)
+    ui.Color.from_rgb((r * 65536u32 + g * 256u32 + b), 1.0)
+}
+
+priv fn hex_digit(b: u8) -> u32 {
+    if b >= '0' && b <= '9' { (b - '0').to_u32() }
+    else if b >= 'a' && b <= 'f' { (b - 'a').to_u32() + 10u32 }
+    else if b >= 'A' && b <= 'F' { (b - 'A').to_u32() + 10u32 }
+    else { 0u32 }
+}
+
+priv fn hex_byte(s: str, at: u64) -> u32 {
+    if at + 1u64 >= s.len() { return 0u32 }
+    hex_digit(s.byte(at)) * 16u32 + hex_digit(s.byte(at + 1u64))
+}
+
+/// "#rrggbb" for a swatch stored without '#'.
+pub fn hash_hex(raw: str) -> str {
+    if raw.starts_with("#") { raw.clone() } else { "#$raw" }
+}
+
+/// Body font at a scale of the 13pt base (1.0 = 13pt).
+pub fn font(scale: f32) -> ui.Font { ui.Font { scale } }
+
+pub fn title_font() -> ui.Font { ui.Font { scale: 1.54 } }
+pub fn heading_font() -> ui.Font { ui.Font { scale: 1.12 } }
+pub fn body_font() -> ui.Font { ui.Font { scale: 1.0 } }
+pub fn small_font() -> ui.Font { ui.Font { scale: 0.88 } }
+pub fn meta_font() -> ui.Font { ui.Font { scale: 0.85, tabular_digits: true } }
+pub fn tiny_font() -> ui.Font { ui.Font { scale: 0.78 } }
+pub fn mono_font() -> ui.Font { ui.Font { scale: 0.88, tabular_digits: true } }
+pub fn bold(f: ui.Font) -> ui.Font { f }

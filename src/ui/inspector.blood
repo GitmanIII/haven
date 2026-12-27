@@ -1,0 +1,527 @@
+namespace haven.ui.inspector
+
+// Right-hand inspector for the selected wallpaper (DESIGN.md §5.3).
+// Owned by workstream 03_ui_cards. Root keeps width Fill and height Hug; the
+// shell wraps it in a scroll container. Root owns its 18px padding.
+
+const PAD: f32 = 18.0
+// Inspector is 336px wide in DESIGN §4; content width = 336 - 2*18 = 300.
+const CONTENT_W: f32 = 300.0
+
+priv fn semibold(scale: f32) -> ui.Font {
+    ui.Font { scale, face: ui.FACE_SEMIBOLD }
+}
+
+priv fn medium(scale: f32) -> ui.Font {
+    ui.Font { scale, face: ui.FACE_MEDIUM }
+}
+
+priv fn clamp_f(v: f32, lo: f32, hi: f32) -> f32 {
+    std.num.max<f32>(lo, std.num.min<f32>(hi, v))
+}
+
+priv fn fitted_size(iw: i64, ih: i64, bw: f32, bh: f32) -> (f32, f32) {
+    if iw <= 0 || ih <= 0 || bw <= 0.0 || bh <= 0.0 {
+        return (bw, bh)
+    }
+    let fw = iw.to_f32()
+    let fh = ih.to_f32()
+    let s = std.num.min<f32>(bw / fw, bh / fh)
+    (clamp_f(fw * s, 0.0, bw), clamp_f(fh * s, 0.0, bh))
+}
+
+priv fn purity_word(raw: str) -> str {
+    if raw == "sfw" || raw == "SFW" { "SFW" }
+    else if raw == "sketchy" || raw == "Sketchy" { "Sketchy" }
+    else if raw == "nsfw" || raw == "NSFW" { "NSFW" }
+    else { raw.clone() }
+}
+
+priv fn meta_line(wp: haven.model.Wallpaper) -> str {
+    let parts: Vec<str> = []
+    if wp.width > 0 && wp.height > 0 {
+        parts.push(haven.model.pixels_label(wp.width, wp.height))
+    } else if wp.resolution != "" {
+        parts.push(wp.resolution.replace("x", " × "))
+    }
+    if wp.purity != "" {
+        parts.push(purity_word(wp.purity))
+    }
+    if wp.category != "" {
+        let cat = haven.model.category_label(wp.category)
+        if cat != "" { parts.push(cat) }
+    }
+    if wp.file_size > 0 {
+        parts.push(haven.model.bytes_label(wp.file_size))
+    }
+    if wp.file_type != "" {
+        let ext = haven.model.file_ext_label(wp.file_type)
+        if ext != "" { parts.push(ext) }
+    }
+    std.text.join(parts, " · ")
+}
+
+priv fn orientation_glyph(d: haven.ui.vm.InspectorDisplayVm) -> str {
+    if d.orientation == "portrait" { "▯" } else { "▭" }
+}
+
+priv fn caps_style(mut v: ui.View<haven.ui.msg.Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(haven.ui.theme.dim())
+        font: ui.Font {
+            scale: 10.0 / 13.0
+            face: ui.FACE_SEMIBOLD
+            letter_spacing: 0.5
+        }
+    })
+}
+
+priv fn draw_tags(mut v: ui.View<haven.ui.msg.Msg>, tags: [str]) {
+    let tag_font = ui.Font { scale: 11.0 / 13.0, line_height: 14.0 }
+    let chip_px: f32 = 6.0
+    let gap: f32 = 6.0
+    if tags.len() == 0u64 { return }
+    // Greedy wrap: record each row's first tag index.
+    let starts: Vec<u64> = []
+    starts.push(0u64)
+    let row_w: f32 = 0.0
+    for i in 0..tags.len() {
+        let tw = v.measure_text(tags[i], tag_font)
+        let cw = std.num.min<f32>(tw + chip_px * 2.0, CONTENT_W)
+        if i > 0u64 && row_w + gap + cw > CONTENT_W {
+            starts.push(i)
+            row_w = cw
+        } else {
+            row_w = if row_w == 0.0 { cw } else { row_w + gap + cw }
+        }
+    }
+    let n_rows = starts.len()
+    for r in 0..n_rows {
+        let from = starts[r]
+        let to = if r + 1u64 < n_rows { starts[r + 1u64] } else { tags.len() }
+        v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: gap }) { mut v =>
+            for i in from..to {
+                let tw = v.measure_text(tags[i], tag_font)
+                let full_w = tw + chip_px * 2.0
+                let overflow = full_w > CONTENT_W
+                let chip_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.raised())
+                    radius: 5.0
+                    pad: ui.Insets.xy(chip_px, 3.0)
+                })
+                let text_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.muted())
+                        font: tag_font
+                    })
+                if overflow {
+                    v.col_ix(i - from, ui.Box { style: chip_st, w: .Fixed(CONTENT_W), h: .Hug }) { mut v =>
+                        v.text_box("label", tags[i], .Fill, .Hug, text_st)
+                    }
+                } else {
+                    v.col_ix(i - from, ui.Box { style: chip_st, w: .Hug, h: .Hug }) { mut v =>
+                        v.text("label", tags[i], text_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Inspector for the selected wallpaper. Content hugs height (no vertical Fill).
+pub fn draw(mut v: ui.View<haven.ui.msg.Msg>, key: str, m: haven.ui.vm.InspectorVm) {
+    let wp = m.wallpaper
+    let root_st = v.style(ui.Style { pad: ui.Insets.all(PAD) })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 14.0, style: root_st }) { mut v =>
+        // Preview: fixed content width fitted to the wallpaper aspect, clamped 140–240.
+        let preview_h = if wp.width > 0 && wp.height > 0 {
+            clamp_f(CONTENT_W * wp.height.to_f32() / wp.width.to_f32(), 140.0, 240.0)
+        } else {
+            168.0
+        }
+        let box_st = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.image_bg())
+            border_w: 1.0
+            border: .Some(haven.ui.theme.border())
+            radius: 10.0
+            clip_children: true
+        })
+        v.stack("preview", ui.Box { w: .Fill, h: .Fixed(preview_h), style: box_st }) { mut v =>
+            if !m.image.is_none() {
+                let (fw, fh) = fitted_size(wp.width, wp.height, CONTENT_W, preview_h)
+                v.row("fit", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.image("image", ui.Size { w: fw, h: fh }, m.image)
+                }
+            } else {
+                let ph = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.placeholder_a())
+                    gradient: .Some(ui.Gradient {
+                        from: haven.ui.theme.placeholder_a()
+                        to: haven.ui.theme.placeholder_b()
+                        vertical: true
+                    })
+                })
+                v.rect("placeholder", ui.Box { w: .Fill, h: .Fill, style: ph })
+            }
+        }
+
+        // Title row + meta line.
+        v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            let heart_id = v.scope_id().child("title_row").child("heart")
+            let heart_st = v.style(ui.Style {
+                bg: .Some(haven.ui.theme.raised())
+                hover_bg: .Some(haven.ui.theme.selected())
+                pressed_bg: .Some(haven.ui.theme.selected())
+                radius: 8.0
+                color: .Some(if m.favorite { haven.ui.theme.heart() } else { haven.ui.theme.muted() })
+                hover_color: .Some(haven.ui.theme.heart())
+                font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center)
+                focus_for: heart_id
+            })
+            v.row("title_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                let id_st = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.text())
+                    font: ui.Font.aligned(18.0, ui.FACE_SEMIBOLD, .Left)
+                })
+                v.text_box("id", wp.id, .Fill, .Hug, id_st)
+                v.button_box("heart", if m.favorite { "♥" } else { "♡" }, .Fixed(30.0), .Fixed(30.0), heart_st, haven.ui.msg.Msg.Favorite(m.index))
+                v.describe_click_label(if m.favorite { "Unfavorite ${wp.id}" } else { "Favorite ${wp.id}" })
+            }
+            let meta_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.muted())
+                font: ui.Font { scale: 11.0 / 13.0, line_height: 14.5 }
+            })
+            v.text_box("meta", meta_line(wp), .Fill, .Hug, meta_st)
+        }
+
+        // Palette preview: 4 × 2 swatches.
+        v.col("palette", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            let lab_st = caps_style(mut v)
+            let mode_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.dim())
+                font: ui.Font { scale: 10.0 / 13.0, align: .Right }
+            })
+            v.row("palette_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                v.text("label", "PALETTE PREVIEW", lab_st)
+                v.space()
+                v.text("mode", "Auto · dark", mode_st)
+            }
+            let pal_len = m.palette.len()
+            for r in 0..2u64 {
+                v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(26.0), gap: 6.0 }) { mut v =>
+                    for c in 0..4u64 {
+                        let i = r * 4u64 + c
+                        let col = if i < pal_len { haven.ui.theme.hex(m.palette[i]) } else { haven.ui.theme.border() }
+                        let sw_st = v.style(ui.Style { bg: .Some(col), radius: 5.0 })
+                        v.col_ix(c, ui.Box { w: .Fill, h: .Fill, style: sw_st }) { mut _v => }
+                    }
+                }
+            }
+        }
+
+        // Command hint box + service line.
+        let cmd_st = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.command_bg())
+            border_w: 1.0
+            border: .Some(haven.ui.theme.border())
+            radius: 8.0
+            pad: ui.Insets.all(10.0)
+        })
+        v.col("command", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: cmd_st }) { mut v =>
+            let prompt_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.accent())
+                font: ui.Font { scale: 11.5 / 13.0, face: ui.FACE_MONO, line_height: 15.0 }
+            })
+            let cmd_text_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.text())
+                font: ui.Font { scale: 11.5 / 13.0, face: ui.FACE_MONO, line_height: 15.0 }
+            })
+            v.row("cmd_row", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                v.text("prompt", "❯", prompt_st)
+                v.text_box("cmd", m.command, .Fill, .Hug, cmd_text_st)
+            }
+            let svc = if m.service_ok {
+                "✓ per-display service active"
+            } else {
+                "! per-display service not installed — sets all displays"
+            }
+            let svc_st = v.style(ui.Style {
+                color: .Some(if m.service_ok { haven.ui.theme.success() } else { haven.ui.theme.warning() })
+                font: ui.Font { scale: 11.0 / 13.0, line_height: 14.5 }
+            })
+            v.text_box("service", svc, .Fill, .Hug, svc_st)
+        }
+
+        // Actions: primary apply, secondary download, quiet open-page link.
+        v.col("actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            let apply_label = if m.busy_apply {
+                "Setting ${m.target_label}…"
+            } else {
+                "Set for ${m.target_label}"
+            }
+            let apply_font = ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
+            if m.busy_apply {
+                let busy_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.accent())
+                    radius: 8.0
+                    opacity: 0.62
+                })
+                let busy_lbl = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.accent_ink())
+                    font: apply_font
+                })
+                v.row("apply", ui.Box { w: .Fill, h: .Fixed(36.0), align: .Center, justify: .Center, style: busy_st }) { mut v =>
+                    v.describe(ui.DISABLED, "")
+                    v.text("label", apply_label, busy_lbl)
+                }
+            } else {
+                let apply_id = v.scope_id().child("apply")
+                let apply_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.accent())
+                    hover_bg: .Some(haven.ui.theme.accent_hover())
+                    pressed_bg: .Some(haven.ui.theme.accent_hover())
+                    radius: 8.0
+                    focus_for: apply_id
+                })
+                let apply_lbl = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.accent_ink())
+                    font: apply_font
+                })
+                v.row("apply", ui.Box { w: .Fill, h: .Fixed(36.0), align: .Center, justify: .Center, style: apply_st }) { mut v =>
+                    v.on_click(haven.ui.msg.Msg.Apply(m.index))
+                    v.describe_click_label(apply_label)
+                    v.text("label", apply_label, apply_lbl)
+                }
+            }
+
+            let dl_label = if m.busy_download {
+                "Downloading…"
+            } else if m.is_local {
+                "Downloaded ✓"
+            } else {
+                "Download only"
+            }
+            let dl_font = ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
+            if m.busy_download || m.is_local {
+                let dim_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.raised())
+                    border_w: 1.0
+                    border: .Some(haven.ui.theme.border_strong())
+                    radius: 8.0
+                    opacity: if m.is_local { 1.0 } else { 0.6 }
+                })
+                let dim_lbl = v.style(ui.Style {
+                    color: .Some(if m.is_local { haven.ui.theme.dim() } else { haven.ui.theme.muted() })
+                    font: dl_font
+                })
+                v.row("download", ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center, justify: .Center, style: dim_st }) { mut v =>
+                    v.describe(ui.DISABLED, "")
+                    v.text("label", dl_label, dim_lbl)
+                }
+            } else {
+                let dl_id = v.scope_id().child("download")
+                let dl_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.raised())
+                    hover_bg: .Some(haven.ui.theme.selected())
+                    pressed_bg: .Some(haven.ui.theme.selected())
+                    border_w: 1.0
+                    border: .Some(haven.ui.theme.border_strong())
+                    hover_border: .Some(haven.ui.theme.accent())
+                    radius: 8.0
+                    focus_for: dl_id
+                })
+                let dl_lbl = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.text())
+                    font: dl_font
+                })
+                v.row("download", ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center, justify: .Center, style: dl_st }) { mut v =>
+                    v.on_click(haven.ui.msg.Msg.Download(m.index))
+                    v.describe_click_label("Download only")
+                    v.text("label", dl_label, dl_lbl)
+                }
+            }
+
+            let open_id = v.scope_id().child("open_page")
+            let open_st = v.style(ui.Style {
+                bg: .Some(ui.Color.clear())
+                hover_bg: .Some(haven.ui.theme.raised())
+                pressed_bg: .Some(haven.ui.theme.raised())
+                radius: 7.0
+                focus_for: open_id
+            })
+            let open_lbl = v.style(ui.Style {
+                color: .Some(haven.ui.theme.muted())
+                hover_color: .Some(haven.ui.theme.text())
+                font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Center)
+            })
+            v.row("open_page", ui.Box { w: .Fill, h: .Fixed(28.0), align: .Center, justify: .Center, style: open_st }) { mut v =>
+                v.on_click(haven.ui.msg.Msg.OpenPage(m.index))
+                v.describe_click_label("Open page")
+                v.text("label", "Open page ↗", open_lbl)
+            }
+        }
+
+        // Per-display assignment rows (hidden when no displays attached).
+        let n_disp = m.displays.len()
+        if n_disp > 0u64 {
+            v.col("displays", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                let lab_st = caps_style(mut v)
+                v.text("label", "SET FOR A DISPLAY", lab_st)
+                for i in 0..n_disp {
+                    let d = m.displays[i]
+                    let row_st = v.style(ui.Style {
+                        bg: .Some(haven.ui.theme.input())
+                        border_w: 1.0
+                        border: .Some(haven.ui.theme.border())
+                        radius: 8.0
+                        pad: ui.Insets.all(8.0)
+                    })
+                    v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
+                        let glyph_st = v.style(ui.Style {
+                            color: .Some(haven.ui.theme.muted())
+                            font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center)
+                        })
+                        v.text("glyph", orientation_glyph(d), glyph_st)
+                        v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                            let name_st = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.text())
+                                font: medium(12.5 / 13.0)
+                            })
+                            v.row("name_row", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                                if d.shows_this {
+                                    let dot_st = v.style(ui.Style {
+                                        bg: .Some(haven.ui.theme.success())
+                                        corners: .Circle
+                                    })
+                                    v.rect("cur_dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot_st })
+                                }
+                                v.text("name", d.name, name_st)
+                            }
+                            let dmeta_st = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.muted())
+                                font: ui.Font { scale: 10.5 / 13.0 }
+                            })
+                            v.text("meta", "${d.resolution} · ${d.orientation}", dmeta_st)
+                        }
+                        let set_font = ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Center)
+                        // A display already showing this wallpaper can be cleared
+                        // right here (the Displays view is gone).
+                        if d.shows_this && !m.busy_apply {
+                            let clear_id = v.scope_id().child("clear")
+                            let clear_st = v.style(ui.Style {
+                                bg: .Some(ui.Color.clear())
+                                hover_bg: .Some(haven.ui.theme.raised())
+                                pressed_bg: .Some(haven.ui.theme.selected())
+                                border_w: 1.0
+                                border: .Some(haven.ui.theme.border())
+                                hover_border: .Some(haven.ui.theme.danger())
+                                radius: 7.0
+                                focus_for: clear_id
+                            })
+                            let clear_lbl = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.muted())
+                                hover_color: .Some(haven.ui.theme.danger())
+                                font: set_font
+                            })
+                            v.row("clear", ui.Box { w: .Fixed(46.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: clear_st }) { mut v =>
+                                v.on_click(haven.ui.msg.Msg.ClearDisplay(d.index))
+                                v.describe_click_label("Clear wallpaper on ${d.name}")
+                                v.text("label", "Clear", clear_lbl)
+                            }
+                        }
+                        if m.busy_apply {
+                            let dis_st = v.style(ui.Style {
+                                bg: .Some(haven.ui.theme.raised())
+                                border_w: 1.0
+                                border: .Some(haven.ui.theme.border_strong())
+                                radius: 7.0
+                                opacity: 0.5
+                            })
+                            let dis_lbl = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.text())
+                                font: set_font
+                            })
+                            v.row("set", ui.Box { w: .Fixed(46.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: dis_st }) { mut v =>
+                                v.describe(ui.DISABLED, "")
+                                v.text("label", "Set", dis_lbl)
+                            }
+                        } else {
+                            let set_id = v.scope_id().child("set")
+                            let set_st = v.style(ui.Style {
+                                bg: .Some(haven.ui.theme.raised())
+                                hover_bg: .Some(haven.ui.theme.accent())
+                                pressed_bg: .Some(haven.ui.theme.accent_hover())
+                                border_w: 1.0
+                                border: .Some(haven.ui.theme.border_strong())
+                                hover_border: .Some(haven.ui.theme.accent())
+                                radius: 7.0
+                                focus_for: set_id
+                            })
+                            let set_lbl = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.text())
+                                hover_color: .Some(haven.ui.theme.accent_ink())
+                                font: set_font
+                            })
+                            v.row("set", ui.Box { w: .Fixed(46.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: set_st }) { mut v =>
+                                v.on_click(haven.ui.msg.Msg.ApplyTo(m.index, d.index))
+                                v.describe_click_label("Set for ${d.name}")
+                                v.text("label", "Set", set_lbl)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tags.
+        v.col("tags", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            let lab_st = caps_style(mut v)
+            v.text("label", "TAGS", lab_st)
+            if !m.tags_loaded {
+                let st = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.muted())
+                    font: ui.Font { scale: 11.5 / 13.0 }
+                })
+                v.text("loading", "Loading tags…", st)
+            } else if wp.tags.len() == 0u64 {
+                let st = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.muted())
+                    font: ui.Font { scale: 11.5 / 13.0 }
+                })
+                v.text("none", "No tags", st)
+            } else {
+                draw_tags(mut v, wp.tags)
+            }
+        }
+
+        // Status line only when non-empty.
+        if m.status_kind != haven.model.StatusKind.None && m.status_text != "" {
+            let kind = m.status_kind
+            let prefix = if kind == haven.model.StatusKind.Good { "✓" }
+                else if kind == haven.model.StatusKind.Bad { "✕" }
+                else { "" }
+            let raw = m.status_text
+            let shown = if prefix != "" && !raw.starts_with(prefix) { "${prefix} ${raw}" } else { raw.clone() }
+            let color = if kind == haven.model.StatusKind.Good { haven.ui.theme.success() }
+                else if kind == haven.model.StatusKind.Bad { haven.ui.theme.danger() }
+                else { haven.ui.theme.muted() }
+            let st = v.style(ui.Style {
+                color: .Some(color)
+                font: ui.Font { scale: 11.5 / 13.0, line_height: 15.0 }
+            })
+            v.text_box("status", shown, .Fill, .Hug, st)
+        }
+    }
+}
+
+/// No selection: centered muted prompt.
+pub fn empty(mut v: ui.View<haven.ui.msg.Msg>, key: str) {
+    let root_st = v.style(ui.Style { pad: ui.Insets.all(PAD) })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0, align: .Center, style: root_st }) { mut v =>
+        v.spacer("top", .Fill, .Fixed(48.0))
+        let st = v.style(ui.Style {
+            color: .Some(haven.ui.theme.muted())
+            font: ui.Font { line_height: 17.0, ..ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center) }
+        })
+        v.text_box("hint", "Select a wallpaper to preview it here.", .Fill, .Hug, st)
+    }
+}

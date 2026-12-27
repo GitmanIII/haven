@@ -1,0 +1,115 @@
+namespace haven.core.monitors
+
+// Hyprland monitor discovery. `parse` is pure (tests feed it real
+// `hyprctl monitors all -j` JSON); `load` shells out to hyprctl and degrades to
+// an empty list when there is no Hyprland session.
+
+priv fn trim_owned(text: str) -> str {
+    text.trim().clone()
+}
+
+priv fn cursor_part(el: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    match el.opt_str(key)? {
+        .Some(v) => trim_owned(v),
+        .None => "",
+    }
+}
+
+priv fn build_key(make: str, model: str, serial: str, name: str) -> str {
+    if serial.len() == 0 {
+        return trim_owned(name)
+    }
+    let out: str = ""
+    if make.len() > 0 {
+        out.push(make)
+    }
+    if model.len() > 0 {
+        if out.len() > 0 {
+            out.push(":")
+        }
+        out.push(model)
+    }
+    if serial.len() > 0 {
+        if out.len() > 0 {
+            out.push(":")
+        }
+        out.push(serial)
+    }
+    out
+}
+
+priv fn parse_all(json: str) -> Vec<haven.model.Monitor> fails { std.json.Bad } {
+    let out: Vec<haven.model.Monitor> = []
+    let root = std.json.Cursor.new(json)
+    let cur = root
+    while (cur.next_elem()?) is .Some(el) {
+        let disabled = el.opt_bool("disabled")? ?? false
+        if disabled {
+            continue
+        }
+        let mirror = cursor_part(el, "mirrorOf")?
+        if mirror.len() > 0 && mirror != "none" {
+            continue
+        }
+        let name = cursor_part(el, "name")?
+        let description = cursor_part(el, "description")?
+        let make = cursor_part(el, "make")?
+        let model = cursor_part(el, "model")?
+        let serial = cursor_part(el, "serial")?
+        let x = el.opt_i64("x")? ?? 0
+        let y = el.opt_i64("y")? ?? 0
+        let raw_w = el.opt_i64("width")? ?? 0
+        let raw_h = el.opt_i64("height")? ?? 0
+        let scale = el.opt_f64("scale")? ?? 1.0
+        let transform = el.opt_i64("transform")? ?? 0
+        let focused = el.opt_bool("focused")? ?? false
+        let rotated = transform == 1 || transform == 3 || transform == 5 || transform == 7
+        let width = if rotated { raw_h } else { raw_w }
+        let height = if rotated { raw_w } else { raw_h }
+        let portrait = height > width
+        let key = build_key(make, model, serial, name)
+        let ratio = haven.model.ratio_of(width, height)
+        out.push(haven.model.Monitor {
+            name: name,
+            description: description,
+            make: make,
+            model: model,
+            serial: serial,
+            x: x,
+            y: y,
+            raw_w: raw_w,
+            raw_h: raw_h,
+            width: width,
+            height: height,
+            scale: scale,
+            transform: transform,
+            focused: focused,
+            portrait: portrait,
+            key: key,
+            ratio: ratio,
+        })
+    }
+    out
+}
+
+/// Parse `hyprctl monitors all -j` JSON. Pure; ignores disabled and mirrored
+/// outputs, applies rotation transforms 1/3/5/7 to effective width/height.
+pub fn parse(json: str) -> Vec<haven.model.Monitor> {
+    parse_all(json) ?? []
+}
+
+/// Ask Hyprland for all monitors; empty Vec on any failure (no session, no
+/// hyprctl, malformed output).
+pub fn load() -> Vec<haven.model.Monitor> needs { std.sys.Process } {
+    let cmd = std.sys.command("hyprctl")
+    cmd.args = ["monitors", "all", "-j"]
+    cmd.timeout_ns = 5_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return []
+    }
+    if r.status is std.sys.Exit.Code { code: 0 } {
+        parse(r.stdout)
+    } else {
+        []
+    }
+}

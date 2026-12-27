@@ -1,0 +1,305 @@
+namespace haven.ui.cards
+
+// Wallpaper card grid, skeleton, and empty state (DESIGN.md §5.1–§5.2).
+// Owned by workstream 03_ui_cards; uses only haven.ui.vm.CardVm + haven.ui.msg.Msg + theme tokens.
+
+const CARD_GAP: f32 = 14.0
+
+priv fn semibold(scale: f32) -> ui.Font {
+    ui.Font { scale, face: ui.FACE_SEMIBOLD }
+}
+
+priv fn heart_ink() -> ui.Color {
+    ui.Color.from_rgb(0xc8d0e0u32, 1.0)
+}
+
+priv fn clamp_f(v: f32, lo: f32, hi: f32) -> f32 {
+    std.num.max<f32>(lo, std.num.min<f32>(hi, v))
+}
+
+/// Displayed (w, h) for an image of pixel size (iw, ih) fitted inside (bw, bh).
+priv fn fitted_size(iw: i64, ih: i64, bw: f32, bh: f32) -> (f32, f32) {
+    if iw <= 0 || ih <= 0 || bw <= 0.0 || bh <= 0.0 {
+        return (bw, bh)
+    }
+    let fw = iw.to_f32()
+    let fh = ih.to_f32()
+    let sx = bw / fw
+    let sy = bh / fh
+    let s = std.num.min<f32>(sx, sy)
+    let w = clamp_f(fw * s, 0.0, bw)
+    let h = clamp_f(fh * s, 0.0, bh)
+    (w, h)
+}
+
+/// Displayed (w, h) of the image box for `card` at long-side scale `img_long`.
+/// The long side is the same for landscape and portrait wallpapers of one
+/// format (16:9 / 9:16): 307×173 vs 173×307 — the tile is the same size, just
+/// flipped 90°. Short/long is clamped to 0.54..1.0 so extreme panoramas and
+/// strips stay usable. Unknown dims fall back to 16:9 landscape.
+pub fn card_image_size(card: haven.ui.vm.CardVm, img_long: f32) -> (f32, f32) {
+    let l = std.num.max<f32>(1.0, img_long)
+    if card.width <= 0i64 || card.height <= 0i64 {
+        return (l, l * 0.5625)
+    }
+    let fw = card.width.to_f32()
+    let fh = card.height.to_f32()
+    if fh > fw {
+        let f = clamp_f(fw / fh, 0.54, 1.0)
+        (l * f, l)
+    } else {
+        let f = clamp_f(fh / fw, 0.54, 1.0)
+        (l, l * f)
+    }
+}
+
+/// Card box width (image width + 16px card padding) for `card` at `img_long`.
+pub fn card_width(card: haven.ui.vm.CardVm, img_long: f32) -> f32 {
+    let (iw, _ih) = card_image_size(card, img_long)
+    iw + 16.0
+}
+
+priv fn card_slot(mut v: ui.View<haven.ui.msg.Msg>, slot: u64, card: haven.ui.vm.CardVm, img_long: f32, col_w: f32) {
+    let (img_w, img_h) = card_image_size(card, img_long)
+    let card_w = std.num.min<f32>(col_w, img_w + 16.0)
+    let box_w = std.num.max<f32>(1.0, img_w)
+    let selected = card.selected
+    let bg = if selected { haven.ui.theme.selected() } else { haven.ui.theme.surface() }
+    let border = if selected { haven.ui.theme.accent() } else { haven.ui.theme.border() }
+    let bw: f32 = if selected { 2.0 } else { 1.0 }
+    let card_st = v.style(ui.Style {
+        bg: .Some(bg)
+        hover_bg: .Some(if selected { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
+        pressed_bg: .Some(if selected { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
+        border_w: bw
+        border: .Some(border)
+        hover_border: .Some(if selected { haven.ui.theme.accent() } else { haven.ui.theme.border_strong() })
+        pressed_border: .Some(haven.ui.theme.accent())
+        radius: 10.0
+        pad: ui.Insets.all(8.0)
+    })
+    v.col_ix(slot, ui.Box { w: .Fixed(card_w), h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        v.on_click(haven.ui.msg.Msg.Select(card.index))
+        v.describe_click_label("${card.id} wallpaper")
+        // Image box with fitted thumbnail or placeholder gradient, plus heart overlay.
+        let img_bg = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.image_bg())
+            radius: 8.0
+            clip_children: true
+        })
+        v.stack("image_box", ui.Box { w: .Fill, h: .Fixed(img_h), style: img_bg }) { mut v =>
+            if !card.image.is_none() {
+                let (fw, fh) = fitted_size(card.width, card.height, box_w, img_h)
+                v.row("fit", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.image("image", ui.Size { w: fw, h: fh }, card.image)
+                }
+            } else {
+                let ph = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.placeholder_a())
+                    gradient: .Some(ui.Gradient {
+                        from: haven.ui.theme.placeholder_a()
+                        to: haven.ui.theme.placeholder_b()
+                        vertical: true
+                    })
+                    radius: 8.0
+                })
+                v.rect("placeholder", ui.Box { w: .Fill, h: .Fill, style: ph })
+            }
+            let heart_id = v.scope_id().child("heart_pos").child("heart")
+            let heart_st = v.style(ui.Style {
+                bg: .Some(haven.ui.theme.scrim())
+                hover_bg: .Some(haven.ui.theme.raised())
+                pressed_bg: .Some(haven.ui.theme.selected())
+                radius: 8.0
+                color: .Some(if card.favorite { haven.ui.theme.heart() } else { heart_ink() })
+                hover_color: .Some(if card.favorite { haven.ui.theme.heart() } else { haven.ui.theme.text() })
+                font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
+                focus_for: heart_id
+            })
+            v.row("heart_pos", ui.Box {
+                w: .Fill
+                h: .Fill
+                align: .Start
+                justify: .End
+                pad: ui.Insets.all(8.0)
+            }) { mut v =>
+                v.button_box("heart", if card.favorite { "♥" } else { "♡" }, .Fixed(28.0), .Fixed(28.0), heart_st, haven.ui.msg.Msg.Favorite(card.index))
+                v.describe_click_label(if card.favorite { "Unfavorite ${card.id}" } else { "Favorite ${card.id}" })
+            }
+        }
+        // Palette strip: always 8 equal segments; missing colors fall back to the border tone.
+        let pal_len = card.palette.len()
+        v.row("palette", ui.Box { w: .Fill, h: .Fixed(6.0), gap: 2.0 }) { mut v =>
+            for i in 0..8u64 {
+                let col = if i < pal_len { haven.ui.theme.hex(card.palette[i]) } else { haven.ui.theme.border() }
+                let seg_st = v.style(ui.Style { bg: .Some(col), radius: 2.0 })
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: seg_st }) { mut _v => }
+            }
+        }
+        // Footer: id + meta line, with a success dot when assigned to the current target.
+        let id_st = v.style(ui.Style {
+            color: .Some(haven.ui.theme.text())
+            font: semibold(1.0)
+        })
+        v.text("id", card.id, id_st)
+        let meta = "${card.resolution} · ${card.source}"
+        let meta_st = v.style(ui.Style {
+            color: .Some(haven.ui.theme.muted())
+            font: haven.ui.theme.meta_font()
+        })
+        v.row("meta_row", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+            if card.assigned {
+                let dot_st = v.style(ui.Style { bg: .Some(haven.ui.theme.success()), corners: .Circle })
+                v.rect("dot", ui.Box { w: .Fixed(6.0), h: .Fixed(6.0), style: dot_st })
+            }
+            v.text("meta", meta, meta_st)
+        }
+    }
+}
+
+/// Renders `cards` as a masonry of `cols` columns (`col_w` each, 14px gaps), no
+/// scroll container. Every card's image uses the same long side `img_long`:
+/// landscape cards fill their column (image `img_long × img_long·h/w`), while
+/// portrait cards are narrower (`img_long·w/h × img_long`) and centred in the
+/// column — a 16:9 card and its 9:16 counterpart are the same tile rotated 90°,
+/// so both keep the thumbnail's native pixel scale. Cards are dealt round-robin
+/// across columns (`col = i % cols`, slot = `i / cols`). Whole card →
+/// Msg.Select(index), heart → Msg.Favorite(index).
+pub fn grid(mut v: ui.View<haven.ui.msg.Msg>, key: str, cards: [haven.ui.vm.CardVm], cols: u64, col_w: f32, img_long: f32) {
+    let n_cols = if cols == 0u64 { 1u64 } else { cols }
+    let n = cards.len()
+    v.row(key, ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, align: .Start }) { mut v =>
+        if n == 0u64 { return }
+        for c in 0..n_cols {
+            v.col_ix(c, ui.Box { w: .Fixed(col_w), h: .Hug, gap: CARD_GAP, align: .Center }) { mut v =>
+                let slot: u64 = 0u64
+                let i = c
+                while i < n {
+                    card_slot(mut v, slot, cards[i], img_long, col_w)
+                    slot += 1u64
+                    i += n_cols
+                }
+            }
+        }
+    }
+}
+
+priv fn skeleton_card_slot(mut v: ui.View<haven.ui.msg.Msg>, slot: u64, card_w: f32, img_h: f32) {
+    let card_st = v.style(ui.Style {
+        bg: .Some(haven.ui.theme.surface())
+        border_w: 1.0
+        border: .Some(haven.ui.theme.border())
+        radius: 10.0
+        pad: ui.Insets.all(8.0)
+    })
+    v.col_ix(slot, ui.Box { w: .Fixed(card_w), h: .Hug, gap: 8.0, style: card_st }) { mut v =>
+        let ph = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.placeholder_a())
+            gradient: .Some(ui.Gradient {
+                from: haven.ui.theme.placeholder_a()
+                to: haven.ui.theme.placeholder_b()
+                vertical: true
+            })
+            radius: 8.0
+            clip_children: true
+        })
+        v.rect("image", ui.Box { w: .Fill, h: .Fixed(img_h), style: ph })
+        let seg_st = v.style(ui.Style { bg: .Some(haven.ui.theme.border()), radius: 2.0 })
+        v.row("palette", ui.Box { w: .Fill, h: .Fixed(6.0), gap: 2.0 }) { mut v =>
+            for i in 0..8u64 {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fill, style: seg_st }) { mut _v => }
+            }
+        }
+        let bar1 = v.style(ui.Style { bg: .Some(haven.ui.theme.border()), radius: 4.0 })
+        v.col("bar_id", ui.Box { w: .Fixed(std.num.max<f32>(40.0, card_w * 0.32)), h: .Fixed(12.0), style: bar1 }) { mut _v => }
+        let bar2 = v.style(ui.Style { bg: .Some(haven.ui.theme.raised()), radius: 4.0 })
+        v.col("bar_meta", ui.Box { w: .Fixed(std.num.max<f32>(56.0, card_w * 0.55)), h: .Fixed(9.0), style: bar2 }) { mut _v => }
+    }
+}
+
+/// Placeholder cards shown while the first search runs, with a caption above.
+/// Laid out in the real masonry geometry: `col_w` per column, image height
+/// `img_long` for portrait columns and `img_long * 0.5625` for landscape ones.
+pub fn skeleton(mut v: ui.View<haven.ui.msg.Msg>, key: str, cols: u64, col_w: f32, img_long: f32, portrait_cols: bool, count: u64) {
+    let n_cols = if cols == 0u64 { 1u64 } else { cols }
+    let img_h = if portrait_cols { img_long } else { img_long * 0.5625 }
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+        let cap_st = v.style(ui.Style {
+            color: .Some(haven.ui.theme.muted())
+            font: haven.ui.theme.small_font()
+        })
+        v.text("caption", "Searching Wallhaven…", cap_st)
+        if count == 0u64 { return }
+        v.row("cards", ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, align: .Start }) { mut v =>
+            for c in 0..n_cols {
+                v.col_ix(c, ui.Box { w: .Fixed(col_w), h: .Hug, gap: CARD_GAP, align: .Center }) { mut v =>
+                    let slot: u64 = 0u64
+                    let i = c
+                    while i < count {
+                        skeleton_card_slot(mut v, slot, col_w, img_h)
+                        slot += 1u64
+                        i += n_cols
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Centered empty/error state: glyph, title, hint, and optional action button.
+pub fn empty_state(
+    mut v: ui.View<haven.ui.msg.Msg>,
+    key: str,
+    glyph: str,
+    title: str,
+    hint: str,
+    action_label: str,
+    action: Option<haven.ui.msg.Msg>,
+) {
+    let root_st = v.style(ui.Style { pad: ui.Insets.xy(24.0, 36.0) })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: root_st }) { mut v =>
+        if glyph != "" {
+            let glyph_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.muted())
+                font: ui.Font.aligned(30.0, ui.FACE_REGULAR, .Center)
+            })
+            v.text_box("glyph", glyph, .Fill, .Hug, glyph_st)
+            v.decorative()
+        }
+        if title != "" {
+            let title_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.text())
+                font: ui.Font { line_height: 20.0, ..ui.Font.aligned(15.0, ui.FACE_SEMIBOLD, .Center) }
+            })
+            v.text_box("title", title, .Fill, .Hug, title_st)
+        }
+        if hint != "" {
+            let hint_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.muted())
+                font: ui.Font { line_height: 17.0, ..ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) }
+            })
+            v.text_box("hint", hint, .Fill, .Hug, hint_st)
+        }
+        if action_label != "" {
+            if action is .Some(m) {
+                let action_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.raised())
+                    hover_bg: .Some(haven.ui.theme.selected())
+                    pressed_bg: .Some(haven.ui.theme.selected())
+                    border_w: 1.0
+                    border: .Some(haven.ui.theme.border_strong())
+                    hover_border: .Some(haven.ui.theme.accent())
+                    color: .Some(haven.ui.theme.text())
+                    hover_color: .Some(haven.ui.theme.accent())
+                    radius: 8.0
+                    pad: ui.Insets.xy(14.0, 8.0)
+                    font: ui.Font.aligned(13.0, ui.FACE_SEMIBOLD, .Center)
+                    focus_for: v.scope_id().child("action_row").child("action")
+                })
+                v.row("action_row", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+                    v.button_box("action", action_label, .Hug, .Fixed(34.0), action_st, move m)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,619 @@
+namespace haven.tests.shell
+
+// Pure state tests + a headless Scene test for search field typing/submit.
+
+priv fn mon(name: str, w: i64, h: i64, x: i64, y: i64, scale: f64, key: str) -> haven.model.Monitor {
+    haven.model.Monitor {
+        name: name.clone()
+        description: "LG ${name}"
+        make: "LG"
+        model: "LCD"
+        serial: "SN-1"
+        x: x
+        y: y
+        raw_w: w
+        raw_h: h
+        width: w
+        height: h
+        scale: scale
+        transform: 0i64
+        focused: false
+        portrait: h > w
+        key: key.clone()
+        ratio: haven.model.ratio_of(w, h)
+    }
+}
+
+priv fn wall(id: str, w: i64, h: i64, colors: Vec<str>, tags: Vec<str>) -> haven.model.Wallpaper {
+    haven.model.Wallpaper {
+        id: id.clone()
+        url: "https://wallhaven.cc/w/${id}"
+        short_url: "https://whvn.cc/${id}"
+        path: "https://w.wallhaven.cc/full/${id}.png"
+        thumb_large: "https://th.wallhaven.cc/lg/${id[0u64..2u64]}/${id}.jpg"
+        resolution: "${w}x${h}"
+        width: w
+        height: h
+        ratio: haven.model.ratio_of(w, h)
+        category: "general"
+        purity: "sfw"
+        file_size: 12437649i64
+        file_type: "image/png"
+        colors: colors.clone()
+        tags: tags.clone()
+        source: "wallhaven"
+    }
+}
+
+priv fn two_monitors(mut s: haven.ui.state.App) {
+    s.monitors.push(mon("HDMI-A-2", 3840i64, 2160i64, 0i64, 560i64, 1.5, "LG:LCD:SN-1"))
+    s.monitors.push(mon("DP-4", 1440i64, 2560i64, 2560i64, 0i64, 1.0, "LG:LCD:SN-2"))
+}
+
+priv fn sample_app() -> haven.ui.state.App {
+    let s = haven.ui.state.App {}
+    two_monitors(mut s)
+    s.results.push(wall("aaa111", 3840i64, 2160i64, ["#cc3333", "#112233"], ["night", "city"]))
+    s.results.push(wall("bbb222", 1440i64, 2560i64, ["#445566"], ["mountains"]))
+    s.results.push(wall("ccc333", 2560i64, 1440i64, [], []))
+    s.library.push(wall("bbb222", 1440i64, 2560i64, ["#445566"], ["mountains"]))
+    s.library.push(wall("ddd444", 1920i64, 1080i64, ["#778899"], ["forest"]))
+    s.favorites.push(wall("ccc333", 2560i64, 1440i64, [], []))
+    s.favorites.push(wall("eee555", 2560i64, 1440i64, ["#abcdef"], ["mountain lake"]))
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s
+}
+
+test "count labels" {
+    assert haven.ui.state.count_label(0u64) == "0"
+    assert haven.ui.state.count_label(999u64) == "999"
+    assert haven.ui.state.count_label(1234u64) == "1,234"
+    assert haven.ui.state.count_label(50738u64) == "50,738"
+    assert haven.ui.state.count_label(281900u64) == "281,900"
+}
+
+test "tab visibility, merged dedupe and selection by id" {
+    let s = sample_app()
+    assert s.all_items.len() == 3u64
+    assert s.visible.len() == 3u64
+    assert s.selected_id() == "aaa111"
+
+    s.set_tab(haven.ui.msg.SourceTab.Local)
+    assert s.all_items.len() == 2u64
+    assert s.all_items[0u64].id == "bbb222" && s.all_items[1u64].id == "ddd444"
+    assert s.selected_id() == "bbb222" // aaa111 not visible -> first card
+
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.select_index(1u64)
+    assert s.selected_id() == "bbb222"
+    s.set_tab(haven.ui.msg.SourceTab.Local)
+    assert s.selected_id() == "bbb222" // same wallpaper kept, new index 0
+    assert s.selected is .Some(0u64)
+
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.all_items.len() == 2u64
+    assert s.selected_id() == "ccc333" // bbb222 absent -> fallback first
+
+    s.set_tab(haven.ui.msg.SourceTab.All)
+    assert s.all_items.len() == 5u64 // aaa111 bbb222 ccc333 ddd444 eee555
+    assert s.tab_count(haven.ui.msg.SourceTab.All) == 5u64
+    assert s.tab_count(haven.ui.msg.SourceTab.Wallhaven) == 3u64
+    assert s.tab_count(haven.ui.msg.SourceTab.Local) == 2u64
+    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+
+    let cards = s.card_vms()
+    assert cards.len() == 5u64
+    // aaa111 Wallhaven, bbb222 in library -> Local, ccc333 favorite -> Favorite.
+    assert cards[0u64].source == "Wallhaven"
+    assert cards[1u64].source == "Local"
+    assert cards[2u64].source == "Favorite"
+    assert cards[0u64].palette.len() == 8u64
+    assert cards[0u64].image.is_none()
+}
+
+test "live text filter in favorites, local and all; wallhaven waits for Enter" {
+    let s = sample_app()
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.visible.len() == 2u64
+    s.set_query("MOUNTAIN")
+    assert s.visible.len() == 1u64
+    assert s.selected_wallpaper() is .Some(_)
+    let sw = match s.selected_wallpaper() {
+        .Some(v) => v
+        .None => return
+    }
+    assert sw.id == "eee555"
+    s.set_query("zzz-nothing")
+    assert s.visible.len() == 0u64
+    assert s.selected is .None
+    s.set_query("")
+    assert s.visible.len() == 2u64
+    assert s.selected_id() == "ccc333"
+
+    s.set_tab(haven.ui.msg.SourceTab.Local)
+    s.set_query("forest")
+    assert s.visible.len() == 1u64
+    assert s.selected_id() == "ddd444"
+
+    s.set_tab(haven.ui.msg.SourceTab.All)
+    s.set_query("mountains")
+    assert s.visible.len() == 1u64 // bbb222 tag mountains
+    assert s.selected_id() == "bbb222"
+}
+
+test "filters, query construction, target labels and empty monitors" {
+    let s = haven.ui.state.App {}
+    two_monitors(mut s)
+    s.target = 2u64
+    s.res_mode = haven.model.ResMode.Exact
+    s.query = "  mountains  "
+    let q = s.query_of(2u64)
+    assert q.text == "mountains"
+    assert q.color == ""
+    assert q.cats == 7u8
+    assert q.purity is .Sfw
+    assert q.sorting is .Latest
+    assert q.page == 2u64
+    assert q.seed == ""
+    assert q.target == 2u64
+    assert q.res_mode is .Exact
+    assert s.constraint_text() == "DP-4 = 1440×2560"
+    assert s.target_label() == "DP-4"
+    assert s.command_for("abc123") == "haven set abc123 --display DP-4"
+    assert s.subtitle() == "0 shown · 0 on Wallhaven"
+
+    assert s.cycle_sort()
+    assert s.sorting is .Relevance
+    assert s.cycle_sort()
+    assert s.sorting is .Top
+    assert s.query_of(1u64).sorting is .Top
+
+    assert s.cycle_purity()
+    assert s.purity is .Sketchy
+    assert haven.model.purity_label(s.purity) == "Sketchy"
+
+    assert s.cycle_cats()
+    assert s.cats == 1u8
+    assert s.cycle_cats()
+    assert s.cats == 2u8
+    assert s.cycle_cats()
+    assert s.cats == 4u8
+    assert s.cycle_cats()
+    assert s.cats == 7u8
+
+    assert s.set_color(3u32)
+    assert s.color_hex() == "77cc33"
+    assert s.query_of(1u64).color == "77cc33"
+    assert s.set_color(3u32) // same swatch clears
+    assert s.color_hex() == ""
+    assert s.set_color(0u32)
+    assert s.color_hex() == "cc3333"
+
+    assert s.set_target(0u64)
+    assert s.target_label() == "all displays"
+    assert s.command_for("abc123") == "haven set abc123 --display all"
+    assert s.set_res_mode(haven.model.ResMode.AtLeast)
+    assert s.constraint_text() == "All displays ≥ 1440×2160"
+    assert s.set_res_mode(haven.model.ResMode.Exact)
+    assert s.constraint_text() == "All displays = 2 sizes"
+    assert s.set_res_mode(haven.model.ResMode.Any)
+    assert s.constraint_text() == "Any"
+
+    // Out-of-range target clamps to All; empty monitors stay Any.
+    assert !s.set_target(9u64) // next becomes 0, same as current
+    s.set_target(2u64)
+    assert s.target == 2u64
+    let m = mon("only", 1920i64, 1080i64, 0i64, 0i64, 1.0, "only")
+    let e = haven.ui.state.App {}
+    assert e.set_target(1u64) == false
+    assert e.target == 0u64
+    assert e.target_label() == "all displays"
+    assert e.constraint_text() == "Any"
+    let _ = m
+}
+
+test "selection fallback and favorite toggle" {
+    let s = sample_app()
+    assert s.selected_id() == "aaa111"
+    assert s.select_index(1u64)
+    assert s.selected_id() == "bbb222"
+    assert !s.select_index(99u64)
+    assert !s.select_index(1u64) // same selection
+
+    s.select_index(0u64)
+    assert s.toggle_favorite_at(0u64)
+    assert s.is_favorite("aaa111")
+    assert s.favorites.len() == 3u64
+    assert s.selected_id() == "aaa111"
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.selected_id() == "aaa111"
+    assert s.selected is .Some(2u64)
+    // Toggle off while in Favorites tab: selection falls back to first remaining.
+    assert s.toggle_favorite_at(2u64)
+    assert !s.is_favorite("aaa111")
+    assert s.favorites.len() == 2u64
+    assert s.selected_id() == "ccc333"
+
+    // Filtering hides selected -> falls to first visible; clearing restores.
+    s.set_query("mountain lake")
+    assert s.selected_id() == "eee555"
+    s.set_query("zz")
+    assert s.selected is .None
+    s.set_query("")
+    assert s.selected_id() == "ccc333"
+}
+
+test "inspector vm command, displays, tags and empty monitors" {
+    let s = sample_app()
+    s.results[0u64].tags = []
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.target = 2u64
+    s.service_ok = true
+    let assign = haven.model.AssignmentFile {}
+    assign.displays.insert("DP-4", haven.model.Assignment { id: "ccc333", path: "/tmp/ccc333.png" })
+    s.assignments = assign
+    s.merge_detail(wall("ccc333", 2560i64, 1440i64, ["#123456"], ["sky", "clouds"]))
+    let ivm = match s.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm.index == 0u64
+    assert ivm.wallpaper.id == "aaa111"
+    assert ivm.command == "haven set aaa111 --display DP-4"
+    assert ivm.target_label == "DP-4"
+    assert !ivm.target_is_all
+    assert ivm.palette.len() == 8u64
+    assert ivm.displays.len() == 2u64
+    assert !ivm.displays[0u64].is_target
+    assert ivm.displays[1u64].is_target
+    assert ivm.displays[1u64].assigned_id == "ccc333"
+    assert !ivm.displays[1u64].shows_this
+    assert !ivm.tags_loaded
+    assert ivm.service_ok
+
+    // Selecting the detail-loaded favorite shows tags_loaded and display row assignment.
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    let ix = match s.find_visible_by_id("ccc333") {
+        .Some(v) => v
+        .None => 0u64
+    }
+    let _ = s.select_index(ix)
+    let ivm2 = match s.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm2.wallpaper.tags.len() == 2u64
+    assert ivm2.tags_loaded
+    assert ivm2.displays[1u64].shows_this
+
+    // Target all: command uses --display all.
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.target = 0u64
+    let ivm3 = match s.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm3.command == "haven set ccc333 --display all"
+    assert ivm3.target_is_all
+    assert ivm3.target_label == "all displays"
+
+    // No monitors: display rows hidden / empty.
+    let e = haven.ui.state.App {}
+    e.results.push(wall("aaa111", 3840i64, 2160i64, [], []))
+    e.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    let ivm4 = match e.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm4.displays.len() == 0u64
+    assert ivm4.command == "haven set aaa111 --display all"
+}
+
+test "rail navigation: Favorites -> Wallpapers lands on All" {
+    let s = sample_app()
+    // Top-bar Favorites tab, then the rail Wallpapers button: lands on All.
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.tab is .Favorites && s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert s.tab is .All
+    assert s.all_items.len() == 5u64
+    assert s.visible.len() == 5u64
+    assert s.subtitle() == "All · 5 shown"
+    // Rail Favorites goes straight back; Wallpapers again returns to All even
+    // though the view itself never changed.
+    s.nav(haven.ui.msg.Nav.Favorites)
+    assert s.tab is .Favorites
+    assert s.visible.len() == 2u64
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert s.tab is .All && s.visible.len() == 5u64
+    // Also from Wallhaven and Local tabs.
+    s.set_tab(haven.ui.msg.SourceTab.Local)
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert s.tab is .All
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert s.tab is .All
+    // A repeated Wallpapers press keeps All.
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert s.tab is .All
+}
+
+test "assignments drive counts and card flags" {
+    let s = sample_app()
+    let assign = haven.model.AssignmentFile {}
+    assign.displays.insert("DP-4", haven.model.Assignment { id: "bbb222", path: "/tmp/b.png" })
+    assign.displays.insert("LG:LCD:SN-1", haven.model.Assignment { id: "aaa111", path: "/tmp/a.png" })
+    s.assignments = assign
+    s.target = 2u64
+    assert s.assigned_count() == 2u64
+    assert s.assigned_id(s.monitors[0u64].clone()) == "aaa111"
+    assert s.assigned_id(s.monitors[1u64].clone()) == "bbb222"
+
+    // Assigned flag in card VMs follows the target.
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    let cards = s.card_vms()
+    assert !cards[0u64].assigned // aaa111 is on HDMI-A-2, target is DP-4
+    assert cards[1u64].assigned // bbb222 is on target DP-4
+    s.target = 0u64
+    assert s.card_vms()[0u64].assigned
+    assert s.is_assigned_to_target("bbb222")
+    assert !s.is_assigned_to_target("zzz999")
+}
+
+test "thumbnail candidates, decode queue and detail work" {
+    let s = sample_app()
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    assert s.thumb_candidates().len() == 3u64
+    assert s.tick_has_work()
+    s.images.insert("aaa111", ui.ImageId.none())
+    // ImageId.none() in map still counts as present for the candidate check.
+    assert s.thumb_candidates().len() == 2u64
+    s.thumb_failed.insert("bbb222", true)
+    assert s.thumb_candidates().len() == 1u64
+    s.reset_thumb_failures()
+    assert s.thumb_candidates().len() == 2u64
+    s.enqueue_decode("bbb222")
+    s.enqueue_decode("bbb222")
+    assert s.decode_queue.len() == 1u64
+    assert s.decode_mark.contains("bbb222")
+
+    // Assigned display wallpaper not in lists -> synthetic candidate with the
+    // format-preserving original thumbnail URL (no metadata to know its size).
+    let assign = haven.model.AssignmentFile {}
+    assign.displays.insert("DP-4", haven.model.Assignment { id: "zzz999", path: "/tmp/z.png" })
+    s.assignments = assign
+    let c = s.thumb_candidates()
+    assert c.len() == 2u64
+    let id = c[1u64].id.clone()
+    assert id == "zzz999"
+    assert c[1u64].thumb_large == "https://th.wallhaven.cc/orig/zz/zzz999.jpg"
+
+    // Detail work follows the selected wallpaper and clears after fetch/inflight.
+    let _ = s.select_index(2u64) // ccc333 has no tags
+    assert s.has_detail_work()
+    s.detail_inflight = "ccc333"
+    assert !s.has_detail_work()
+    s.detail_inflight = ""
+    s.detail_done.insert("ccc333", true)
+    assert !s.has_detail_work()
+
+    s.thumb_failed.insert("ccc333", true)
+    s.decode_mark.insert("zzz999", true)
+    assert !s.tick_has_work()
+}
+
+test "error classification and grid math" {
+    let (t, h) = haven.ui.state.App.classify_error("Wallhaven didn't answer. Check your connection and try again.")
+    assert t == "Wallhaven didn't answer."
+    assert h == "Check your connection and try again."
+    let (t2, h2) = haven.ui.state.App.classify_error("Wallhaven needs an API key for Sketchy or NSFW. Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.")
+    assert t2 == "Wallhaven needs an API key for Sketchy or NSFW."
+    assert h2 == "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json."
+
+    assert haven.ui.state.grid_cols(998.0, 286.0) == 3u64
+    assert haven.ui.state.grid_cols(998.0, 210.0) == 4u64
+    assert haven.ui.state.grid_cols(998.0, 390.0) == 2u64
+    assert haven.ui.state.grid_cols(100.0, 286.0) == 1u64
+    let cw = haven.ui.state.card_width_for(998.0, 3u64)
+    assert cw > 320.0 && cw < 324.0
+}
+
+// ---------------------------------------------------------------------------
+// Headless Scene probe: typing in the search box updates state; Enter submits.
+// ---------------------------------------------------------------------------
+
+priv fn search_draw(s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.widgets.search_box(mut v, s)
+}
+
+priv fn search_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .QueryEdited => {
+            if s.query_box != 0u64 {
+                let text = std.hot.with_box_mut<str, str>(s.query_box, |mut cell| cell.clone())
+                s.set_query(text)
+            }
+        },
+        .QuerySubmit => {
+            s.loaded_once = true
+        },
+        _ => {}
+    }
+    cmds
+}
+
+test "search field typing and Enter submit (headless Scene)" {
+    let st = haven.ui.state.App {}
+    st.query_box = std.hot.box_new<str>("")
+    defer std.hot.box_drop<str>(st.query_box)
+    let w = ui.Scene.open<haven.ui.msg.Msg>(64u64, 400.0, 120.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(st, mut sh, ui.OutlineText {}, search_draw)
+    let id = ui.key("search").child("q")
+    w.input_with(mut st, .Focus { id: id }, search_draw, search_on)
+    let change = ui.FieldChange {
+        operation: .Type
+        selection: ui.FieldSelection { anchor: 0u64, caret: 0u64 }
+        text: "mountains"
+    }
+    assert w.edit_field_with(mut st, id, change, search_draw, search_on)
+    assert st.query == "mountains"
+    let change2 = ui.FieldChange {
+        operation: .Type
+        selection: ui.FieldSelection { anchor: 9u64, caret: 9u64 }
+        text: "!"
+    }
+    assert w.edit_field_with(mut st, id, change2, search_draw, search_on)
+    assert st.query == "mountains!"
+    w.input_with(mut st, .Key { key: .Enter, mods: ui.Mods {} }, search_draw, search_on)
+    assert st.loaded_once
+}
+
+// ---------------------------------------------------------------------------
+// Rail + tab chrome, clicked through a real headless Scene (follow-up fixes)
+// ---------------------------------------------------------------------------
+
+priv fn nav_rec_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .Nav(nav) => s.nav(nav),
+        .Tab(tab) => s.set_tab(tab),
+        _ => {}
+    }
+    move cmds
+}
+
+priv fn chrome_draw(s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.Msg>) {
+    v.row("chrome", ui.Box { w: .Fill, h: .Fixed(400.0) }) { mut v =>
+        haven.ui.widgets.rail(mut v, s)
+        haven.ui.widgets.top_bar(mut v, s)
+    }
+}
+
+test "rail clicks: Favorites -> Wallpapers lands on All; no Displays button" {
+    let s = sample_app()
+    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 1400.0, 400.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
+    let rail = ui.key("chrome").child("rail_wrap").child("rail")
+    let nav_wallpapers = rail.child("nav_wallpapers")
+    let nav_favorites = rail.child("nav_favorites")
+    let tabs = ui.key("chrome").child("top_bar").child("tabs")
+    assert w.rect_of(rail.child("nav_displays")) is .None
+    assert w.rect_of(nav_wallpapers) is .Some(_) && w.rect_of(nav_favorites) is .Some(_)
+    assert w.rect_of(tabs.child("tab_favorites")) is .Some(_)
+
+    // Rail Favorites -> Favorites tab; rail Wallpapers -> All overview directly.
+    w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
+    assert s.tab is .Favorites
+    assert s.visible.len() == 2u64
+    w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
+    assert s.tab is .All
+    assert s.visible.len() == 5u64
+
+    // Top-bar Favorites tab, then rail Wallpapers: lands on All (not stuck).
+    w.input_with(mut s, .Activate { id: tabs.child("tab_favorites") }, chrome_draw, nav_rec_on)
+    assert s.tab is .Favorites
+    w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
+    assert s.tab is .All && s.visible.len() == 5u64
+
+    // Pointer click on the rail Wallpapers button path works the same way.
+    w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
+    let r = match w.rect_of(nav_wallpapers) {
+        .Some(rect) => rect
+        .None => return
+    }
+    let cx = r.x + r.w * 0.5
+    let cy = r.y + r.h * 0.5
+    w.input_with(mut s, .Move { x: cx, y: cy }, chrome_draw, nav_rec_on)
+    w.input_with(mut s, .Down { x: cx, y: cy }, chrome_draw, nav_rec_on)
+    w.input_with(mut s, .Up { x: cx, y: cy }, chrome_draw, nav_rec_on)
+    assert s.tab is .All
+}
+
+// ---------------------------------------------------------------------------
+// Grid geometry: 16:9 and 9:16 tiles share one long-side scale (flipped tiles)
+// ---------------------------------------------------------------------------
+
+priv fn card_vm(res: str, w: i64, h: i64) -> haven.ui.vm.CardVm {
+    haven.ui.vm.CardVm {
+        index: 0u64
+        id: "card".clone()
+        resolution: res.clone()
+        width: w
+        height: h
+        source: "Wallhaven".clone()
+        palette: []
+        favorite: false
+        selected: false
+        assigned: false
+        image: ui.ImageId.none()
+    }
+}
+
+test "grid geometry: portrait tiles keep the landscape tile scale (flipped)" {
+    let land_cards: Vec<haven.ui.vm.CardVm> = []
+    land_cards.push(card_vm("3840 × 2160", 3840i64, 2160i64))
+    land_cards.push(card_vm("2560 × 1440", 2560i64, 1440i64))
+    let port_cards: Vec<haven.ui.vm.CardVm> = []
+    port_cards.push(card_vm("1440 × 2560", 1440i64, 2560i64))
+    port_cards.push(card_vm("2160 × 3840", 2160i64, 3840i64))
+
+    let gl = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Medium, land_cards.view_of())
+    let gp = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Medium, port_cards.view_of())
+    // Landscape: 3 wide columns. Portrait: 5 narrow columns at the same scale.
+    assert gl.cols == 3u64 && !gl.portrait
+    assert gp.cols == 5u64 && gp.portrait
+    assert gl.img_long > 306.0 && gl.img_long < 309.0
+    assert (gl.img_long - gp.img_long).abs() < 1.5
+    // Portrait column = flipped 9:16 image width + 16 padding; the image short
+    // side equals the landscape image's short side (~173px).
+    assert (gp.col_w - 188.4).abs() < 0.8
+    let port_img_short = gp.col_w - 16.0
+    let land_img_short = gl.img_long * (2160.0 / 3840.0)
+    assert (port_img_short - land_img_short).abs() < 1.2
+
+    // Same rule for every card size: more portrait columns, portrait long side
+    // stays in the landscape scale (integer column rounding can shave a few
+    // percent at S/L, but portrait tiles are never blown up larger).
+    let gl_s = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Small, land_cards.view_of())
+    let gp_s = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Small, port_cards.view_of())
+    assert gp_s.cols > gl_s.cols
+    assert gp_s.img_long <= gl_s.img_long + 1.0 && gp_s.img_long >= gl_s.img_long * 0.85
+    let gl_l = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Large, land_cards.view_of())
+    let gp_l = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Large, port_cards.view_of())
+    assert gp_l.cols > gl_l.cols
+    assert gp_l.img_long <= gl_l.img_long + 1.0 && gp_l.img_long >= gl_l.img_long * 0.8
+
+    // Mixed sets (All displays) stay in landscape columns; portrait cards stay narrow.
+    let mixed: Vec<haven.ui.vm.CardVm> = []
+    mixed.push(card_vm("3840 × 2160", 3840i64, 2160i64))
+    mixed.push(card_vm("1440 × 2560", 1440i64, 2560i64))
+    let gm = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Medium, mixed.view_of())
+    assert gm.cols == 3u64 && !gm.portrait
+    assert haven.ui.state.cards_all_portrait(port_cards.view_of())
+    assert !haven.ui.state.cards_all_portrait(land_cards.view_of())
+    assert !haven.ui.state.cards_all_portrait(mixed.view_of())
+
+    // 10:16 portrait sets widen the factor so no card overflows its column.
+    let fat: Vec<haven.ui.vm.CardVm> = []
+    fat.push(card_vm("1600 × 2560", 1600i64, 2560i64))
+    let gf = haven.ui.state.grid_layout(998.0, haven.ui.msg.CardSize.Medium, fat.view_of())
+    assert gf.portrait
+    let fw = 1600.0 / 2560.0
+    assert gf.img_long * fw + 16.0 <= gf.col_w + 0.5
+    assert haven.ui.cards.card_width(card_vm("1600 × 2560", 1600i64, 2560i64), gf.img_long) <= gf.col_w + 0.5
+
+    // Hints for skeletons: portrait hint gives the same scale as a portrait set.
+    let gh = haven.ui.state.grid_layout_hint(998.0, haven.ui.msg.CardSize.Medium, true)
+    assert gh.portrait && gh.cols == 5u64 && (gh.img_long - gp.img_long).abs() < 0.8
+    let glh = haven.ui.state.grid_layout_hint(998.0, haven.ui.msg.CardSize.Medium, false)
+    assert !glh.portrait && (glh.img_long - gl.img_long).abs() < 0.1
+}

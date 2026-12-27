@@ -1,0 +1,333 @@
+namespace haven.core.cli
+
+// Small CLI sharing the core. Entry: `haven.core.cli.main` (also dispatchable
+// from haven.main when args are present).
+
+@derive(Eq)
+pub struct SearchArgs {
+    pub query: str = ""
+    pub display: str = ""
+    pub exact: bool = false
+    pub any: bool = false
+    pub page: u64 = 1
+    pub limit: u64 = 8
+}
+
+@derive(Eq)
+pub struct SetArgs {
+    pub id: str = ""
+    pub display: str = ""
+}
+
+priv fn parse_u64_arg(text: str) -> Option<u64> {
+    let v = std.num.parse_u64(text) ?? std.u64.MAX
+    if v == std.u64.MAX {
+        return .None
+    }
+    .Some(v)
+}
+
+pub fn parse_search_args(args: [str]) -> Option<SearchArgs> {
+    let out = SearchArgs { query: "", display: "", exact: false, any: false, page: 1, limit: 8 }
+    let query_set = false
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--display" || arg == "--target" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            out.display = args[i].clone()
+        } else if arg == "--exact" {
+            out.exact = true
+        } else if arg == "--any" {
+            out.any = true
+        } else if arg == "--page" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            match parse_u64_arg(args[i]) {
+                .Some(v) => {
+                    if v == 0 {
+                        return .None
+                    }
+                    out.page = v
+                },
+                .None => return .None,
+            }
+        } else if arg == "--limit" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            match parse_u64_arg(args[i]) {
+                .Some(v) => out.limit = v,
+                .None => return .None,
+            }
+        } else if arg.starts_with("--") {
+            return .None
+        } else {
+            if query_set {
+                return .None
+            }
+            out.query = arg.clone()
+            query_set = true
+        }
+        i += 1
+    }
+    if out.exact && out.any {
+        return .None
+    }
+    .Some(out)
+}
+
+pub fn parse_set_args(args: [str]) -> Option<SetArgs> {
+    let out = SetArgs { id: "", display: "" }
+    let id_set = false
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--display" || arg == "--target" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            out.display = args[i].clone()
+        } else if arg.starts_with("--") {
+            return .None
+        } else {
+            if id_set {
+                return .None
+            }
+            out.id = arg.clone()
+            id_set = true
+        }
+        i += 1
+    }
+    if !id_set || out.id.len() == 0 {
+        return .None
+    }
+    .Some(out)
+}
+
+/// Resolve --display: "all" -> 0, monitor name or serial key (case-insensitive)
+/// -> i+1, or a 1-based display index -> n.
+pub fn resolve_display(monitors: [haven.model.Monitor], raw_spec: str) -> Option<u64> {
+    let spec = raw_spec.trim()
+    if spec.len() == 0 || std.text.eq_ignore_ascii_case(spec, "all") {
+        return .Some(0)
+    }
+    for i in 0..monitors.len() {
+        let m = monitors[i]
+        if std.text.eq_ignore_ascii_case(spec, m.name) || std.text.eq_ignore_ascii_case(spec, m.key) || std.text.eq_ignore_ascii_case(spec, m.serial) {
+            return .Some(i + 1)
+        }
+    }
+    match parse_u64_arg(spec) {
+        .Some(n) => {
+            if n == 0 {
+                return .Some(0)
+            }
+            if n <= monitors.len() {
+                return .Some(n)
+            }
+            .None
+        },
+        .None => .None,
+    }
+}
+
+pub fn monitor_line(m: haven.model.Monitor, assigned_id: str) -> str {
+    let id = if assigned_id.len() > 0 { assigned_id } else { "-" }
+    "${m.name}  ${m.width}×${m.height}  ${m.orientation_word()}  ${id}"
+}
+
+pub fn search_line(w: haven.model.Wallpaper) -> str {
+    "${w.id}  ${w.width}×${w.height}  ${w.category}  ${w.purity}  ${w.url}"
+}
+
+pub fn set_output(outcome: haven.core.apply.ApplyOutcome) -> str {
+    let line = "Set on ${outcome.display_label} — ${outcome.path}"
+    if outcome.used_fallback {
+        return "${line}\n! per-display service not installed — sets all displays"
+    }
+    line
+}
+
+pub fn tags_text(w: haven.model.Wallpaper) -> str {
+    let tags = w.tags.clone()
+    std.text.join(tags, "\n")
+}
+
+pub fn usage_text() -> str {
+    """
+Haven — Wallhaven, on every display.
+
+Usage:
+  haven monitors
+  haven search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]
+  haven set <id> [--display NAME|all]
+  haven tags <id>
+
+Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
+"""
+}
+
+priv fn outln(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("${text}\n") catch {
+        std.sys.IoError { .. } => return
+    }
+}
+
+priv fn fail_line(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("haven: ${text}")
+}
+
+priv fn run_search(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.CoreError } {
+    let parsed = match parse_search_args(args) {
+        .Some(a) => a,
+        .None => {
+            fail_line("invalid search arguments (try --help)")
+            return 1
+        },
+    }
+    let mons = haven.core.monitors.load()
+    let target = 0u64
+    if parsed.display.len() > 0 {
+        match resolve_display(mons, parsed.display) {
+            .Some(t) => target = t,
+            .None => {
+                fail_line("display not found: ${parsed.display}")
+                return 1
+            },
+        }
+    }
+    let mode = if parsed.exact {
+        haven.model.ResMode.Exact
+    } else if parsed.any {
+        haven.model.ResMode.Any
+    } else {
+        haven.model.ResMode.AtLeast
+    }
+    let query = haven.model.SearchQuery {
+        text: parsed.query.clone(),
+        color: "",
+        cats: 7u8,
+        purity: haven.model.Purity.Sfw,
+        sorting: haven.model.SortKey.Latest,
+        page: parsed.page,
+        seed: "",
+        target: target,
+        res_mode: mode,
+    }
+    let cfg = haven.core.store.load_config()
+    let key = haven.core.store.api_key(cfg)
+    let result = haven.core.wallhaven.search(query, mons, key)?
+    let count = if result.items.len() < parsed.limit { result.items.len() } else { parsed.limit }
+    for i in 0..count {
+        outln(search_line(result.items[i]))
+    }
+    0u8
+}
+
+priv fn run_set(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.CoreError } {
+    let parsed = match parse_set_args(args) {
+        .Some(a) => a,
+        .None => {
+            fail_line("usage: haven set <id> [--display NAME|all]")
+            return 1
+        },
+    }
+    let mons = haven.core.monitors.load()
+    let target = 0u64
+    if parsed.display.len() > 0 {
+        match resolve_display(mons, parsed.display) {
+            .Some(t) => target = t,
+            .None => {
+                fail_line("display not found: ${parsed.display}")
+                return 1
+            },
+        }
+    }
+    let cfg = haven.core.store.load_config()
+    let key = haven.core.store.api_key(cfg)
+    let w = haven.core.wallhaven.detail(parsed.id, key)?
+    let outcome = if target == 0 {
+        haven.core.apply.apply_all(w, cfg)?
+    } else {
+        let m = mons[target - 1]
+        haven.core.apply.apply_display(m, w, cfg)?
+    }
+    outln(set_output(outcome))
+    0u8
+}
+
+priv fn run_tags(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.CoreError } {
+    if args.len() < 1 || args[0].len() == 0 {
+        fail_line("usage: haven tags <id>")
+        return 1
+    }
+    let cfg = haven.core.store.load_config()
+    let key = haven.core.store.api_key(cfg)
+    let w = haven.core.wallhaven.detail(args[0], key)?
+    let text = tags_text(w)
+    if text.len() > 0 {
+        outln(text)
+    }
+    0u8
+}
+
+priv fn run_monitors() -> u8 needs { std.sys.Host } {
+    let mons = haven.core.monitors.load()
+    let assignments = haven.core.store.load_assignments()
+    for m in mons {
+        let id = match haven.core.store.assigned_for(assignments, m) {
+            .Some(a) => a.id.clone(),
+            .None => "",
+        }
+        outln(monitor_line(m, id))
+    }
+    0u8
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { haven.model.CoreError } {
+    if args.len() == 0 {
+        outln(usage_text())
+        return 0
+    }
+    let cmd = args[0]
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        outln(usage_text())
+        return 0
+    }
+    let rest = args[1..]
+    if cmd == "monitors" || cmd == "displays" {
+        return run_monitors()
+    }
+    if cmd == "search" {
+        return run_search(rest)?
+    }
+    if cmd == "set" {
+        return run_set(rest)?
+    }
+    if cmd == "tags" {
+        return run_tags(rest)?
+    }
+    fail_line("unknown command: ${cmd}")
+    1u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let code = run(args) catch {
+            haven.model.CoreError.Message { text } => {
+                fail_line(text)
+                1u8
+            },
+        }
+        code
+    }
+}

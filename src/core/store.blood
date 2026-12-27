@@ -1,0 +1,145 @@
+namespace haven.core.store
+
+// JSON persistence for config, favorites/library, and per-display assignments.
+// Missing or malformed files degrade to empty/default values.
+
+priv fn default_config() -> haven.model.Config {
+    haven.model.Config { api_key: "", wallpaper_dir: "" }
+}
+
+priv fn read_text_quiet(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
+}
+
+priv fn write_text_atomic(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let parent: str = std.path.parent(path) ?? ""
+    if parent.len() > 0 {
+        std.sys.Fs.make_dir_all(parent) catch {
+            std.sys.IoError { .. } => return false
+        }
+    }
+    std.sys.Fs.write_atomic(path, text) catch {
+        std.sys.IoError { .. } => return false
+    }
+    true
+}
+
+pub fn load_config() -> haven.model.Config needs { std.sys.Fs, std.sys.Env } {
+    let text = read_text_quiet(haven.core.paths.config_file())
+    if text.len() == 0 {
+        return default_config()
+    }
+    std.json.decode<haven.model.Config>(text) catch {
+        std.json.Bad { .. } => return default_config()
+    }
+}
+
+/// WALLHAVEN_API_KEY env var (non-empty) wins over config.json api_key.
+pub fn api_key(cfg: haven.model.Config) -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("WALLHAVEN_API_KEY") {
+        .Some(v) => v,
+        .None => cfg.api_key.clone(),
+    }
+}
+
+fn load_library_file(path: str) -> Vec<haven.model.Wallpaper> needs { std.sys.Fs } {
+    let text = read_text_quiet(path)
+    if text.len() == 0 {
+        return []
+    }
+    let file = std.json.decode<haven.model.LibraryFile>(text) catch {
+        std.json.Bad { .. } => return []
+    }
+    file.items
+}
+
+fn save_library_file(path: str, items: [haven.model.Wallpaper]) -> bool needs { std.sys.Fs } {
+    let copied: Vec<haven.model.Wallpaper> = []
+    for item in items {
+        copied.push(item.clone())
+    }
+    let file = haven.model.LibraryFile { version: 1, items: copied }
+    let text = std.json.encode(file)
+    write_text_atomic(path, text)
+}
+
+pub fn load_favorites() -> Vec<haven.model.Wallpaper> needs { std.sys.Fs, std.sys.Env } {
+    load_library_file(haven.core.paths.favorites_file())
+}
+
+pub fn save_favorites(items: [haven.model.Wallpaper]) -> bool needs { std.sys.Fs, std.sys.Env } {
+    save_library_file(haven.core.paths.favorites_file(), items)
+}
+
+pub fn load_library() -> Vec<haven.model.Wallpaper> needs { std.sys.Fs, std.sys.Env } {
+    load_library_file(haven.core.paths.library_file())
+}
+
+pub fn save_library(items: [haven.model.Wallpaper]) -> bool needs { std.sys.Fs, std.sys.Env } {
+    save_library_file(haven.core.paths.library_file(), items)
+}
+
+priv fn empty_assignments() -> haven.model.AssignmentFile {
+    haven.model.AssignmentFile { version: 1, displays: Map.new() }
+}
+
+pub fn load_assignments() -> haven.model.AssignmentFile needs { std.sys.Fs, std.sys.Env } {
+    let text = read_text_quiet(haven.core.paths.backgrounds_file())
+    if text.len() == 0 {
+        return empty_assignments()
+    }
+    std.json.decode<haven.model.AssignmentFile>(text) catch {
+        std.json.Bad { .. } => return empty_assignments()
+    }
+}
+
+pub fn save_assignments(a: haven.model.AssignmentFile) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let text = std.json.encode(a)
+    write_text_atomic(haven.core.paths.backgrounds_file(), text)
+}
+
+/// Serial key first, then connector name.
+pub fn assigned_for(a: haven.model.AssignmentFile, m: haven.model.Monitor) -> Option<haven.model.Assignment> {
+    if m.key.len() > 0 {
+        match a.displays.lookup_str(m.key) {
+            .Some(found) => return .Some(found),
+            .None => (),
+        }
+    }
+    if m.name.len() > 0 && m.name != m.key {
+        return a.displays.lookup_str(m.name)
+    }
+    .None
+}
+
+/// Returns a copy of `a` with both the monitor key and connector name set.
+pub fn set_assignment(a: haven.model.AssignmentFile, m: haven.model.Monitor, key_id: str, path: str) -> haven.model.AssignmentFile {
+    let out = haven.model.AssignmentFile { version: a.version, displays: a.displays.clone() }
+    let entry = haven.model.Assignment { id: key_id.clone(), path: path.clone() }
+    if m.key.len() > 0 {
+        out.displays.insert(m.key.clone(), entry.clone())
+    }
+    if m.name.len() > 0 {
+        out.displays.insert(m.name.clone(), entry)
+    }
+    out
+}
+
+/// Returns a copy of `a` with both the monitor key and connector name removed.
+pub fn clear_assignment(a: haven.model.AssignmentFile, m: haven.model.Monitor) -> haven.model.AssignmentFile {
+    let out = haven.model.AssignmentFile { version: a.version, displays: a.displays.clone() }
+    if m.key.len() > 0 {
+        let _ = out.displays.remove(m.key.clone())
+    }
+    if m.name.len() > 0 && m.name != m.key {
+        let _ = out.displays.remove(m.name.clone())
+    }
+    out
+}
+
+pub fn clear_all_assignments(a: haven.model.AssignmentFile) -> haven.model.AssignmentFile {
+    haven.model.AssignmentFile { version: a.version, displays: Map.new() }
+}

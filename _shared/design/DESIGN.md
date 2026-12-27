@@ -1,0 +1,343 @@
+# Haven — product & design spec
+
+> Owner: lead designer. Factory reference for every workstream. If code and this
+> file disagree, this file wins until the lead edits it.
+
+## 1. What Haven is
+
+**Haven** is a Wallhaven wallpaper manager for Omarchy (Hyprland + Quickshell):
+browse Wallhaven, see what actually fits each attached display in its real
+orientation, and set a different wallpaper per monitor.
+
+Tagline: *Wallhaven, on every display.*
+
+In scope for v1:
+- Wallhaven search with filters (query, color, resolution constraint, sort,
+  purity, categories) and pagination ("Load more").
+- Monitor detection from Hyprland; display chips mirror every attached display
+  (effective resolution + orientation, including rotated/portrait outputs).
+- Format-true masonry grid of wallpaper cards: thumbnails follow each
+  wallpaper's real orientation (portrait wallpapers are tall cards, landscape
+  ones short), with favorite hearts, palette strips and metadata; right
+  inspector with large preview, metadata, palette, per-display assignment rows
+  (Set + Clear), command hint, tags and actions.
+- Favorites and local (downloaded) wallpapers, merged in an "All" tab.
+- Single Wallpapers view: the rail has only Wallpapers (always lands on the All
+  tab) and Favorites (Favorites tab); there is no separate Displays view — the
+  display strip and the inspector's rows carry all monitor targeting.
+- Applying per display through Haven's Quickshell background plugin
+  (`haven.wallpaper`, cloned from Omarchy's stock background service) and
+  applying to all displays through `omarchy theme bg set`.
+- A small CLI sharing the same core (`haven set <id> --display DP-4`).
+
+Out of scope: theme/palette extraction and applying color themes, image
+editing/cropping/blur, accounts, sources other than Wallhaven, video wallpapers.
+
+## 2. Principles
+
+1. **Dense, quiet, pro tool.** Dark slate shell, hairline borders, one periwinkle
+   accent. Wallpapers and palettes carry the color, not the chrome.
+2. **Monitors are first-class.** The display target is visible everywhere it
+   matters: display strip, inspector buttons and per-display rows; the
+   overview's card format follows the wallpaper's real orientation.
+3. **No dead controls.** Hide or omit anything that does not work on this
+   machine (e.g. per-display rows when no monitors).
+4. **Never freeze silently.** Network work shows a busy state before it blocks;
+   errors are readable sentences in the UI, not stderr.
+5. **Follow the reference.** The layout mirrors the supplied Aether Wallpapers
+   screenshot: left rail, header with counts/tabs/search, filter row, card grid
+   with palette strips and hearts, right inspector with palette + command box +
+   primary/secondary buttons + tags. Adapt, don't reinvent.
+
+## 3. Design tokens
+
+Use these exact colors (`ui.Color.from_rgb(0xRRGGBB, 1.0)` / `srgb`):
+
+| Token | Hex | Use |
+|---|---|---|
+| canvas | `#0e1117` | window + results background |
+| rail | `#11151d` | left rail |
+| panel | `#121722` | top bar, inspector |
+| strip | `#101520` | display strip background |
+| surface | `#161c28` | cards, list rows |
+| raised | `#1c2333` | chips, inputs, hover fill |
+| input | `#0f141f` | search field, segmented track, command box |
+| selected | `#1b2740` | selected card / active nav / active tab |
+| border | `#252d3d` | hairlines |
+| border-strong | `#34405a` | hover borders, secondary buttons |
+| accent | `#7aa2f7` | primary button, selection, active markers |
+| accent-hover | `#8fb2ff` | primary hover |
+| accent-ink | `#0b1020` | text on accent |
+| text | `#e6ebf5` | primary text |
+| text-muted | `#94a0b8` | secondary text |
+| text-dim | `#626d83` | labels, counts, placeholders |
+| success | `#7bd88f` | assigned / done |
+| warning | `#e0af68` | degraded (no per-display service) |
+| danger | `#f7768e` | errors, favorite-on heart `#ff7a93` |
+| scrim | `#0b0f18` at 82% | pills over images |
+| placeholder-a | `#1a2233` | image placeholder gradient start |
+| placeholder-b | `#232d44` | image placeholder gradient end |
+
+Brand mark gradient: accent `#7aa2f7` → violet `#a78bfa` (135°-ish).
+
+Typography (points, logical px at 100%):
+- Page title 20 semibold; section caps label 10, letter-spaced feel, dim.
+- Card id 13 semibold; body 13; small 11.5; meta 11 muted; tiny 10 dim.
+- Command hint 11.5 (monospace feel — tabular digits is fine).
+
+Rhythm: spacing scale 4/8/12/16/20/24. Radii: card 10, image 8, chip/button 7–8,
+segmented pill 6, swatches 3–5, palette strip 2. Borders: 1px hairline; selected
+card 1.5–2px accent.
+
+## 4. Window & layout
+
+Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
+
+```
+┌──────┬──────────────────────────────────────────────────────────────────────┐
+│      │ TOP BAR  (60px, spans main + inspector)                              │
+│ rail │ Wallpapers   96 shown · 281,900 on Wallhaven   [tabs] [Search Wallhaven]│
+│ 72px ├──────────────────────────────────────────────────┬───────────────────┤
+│      │ DISPLAY STRIP (48px)                             │ INSPECTOR         │
+│  ▦   │ DISPLAYS [All][▭ HDMI-A-2 3840×2160][▯ DP-4 …]  │ 336px, bg panel   │
+│ Wall │                              Resolution  AtLeast Exact Any            │
+│      ├──────────────────────────────────────────────────┤ preview           │
+│  ♥   │ FILTER BAR (52px)                                │ id / meta         │
+│ Favs │ Color ●●●●●●●●●●●●  Resolution: DP-4 ≥ 2560×1440  │ PALETTE PREVIEW   │
+│      │ Sort: Latest  Purity: SFW  Categories: All  S M L│ swatches          │
+│      │                                                  │ command box       │
+│      │ RESULTS MASONRY (scroll, format-true cards)      │ [Set for DP-4]    │
+│      │ ┌──────┐ ┌──────┐ ┌──────┐                       │ [Download only]   │
+│      │ │ tall │ │ short│ │ tall │                       │ SET FOR A DISPLAY │
+│      │ │ ♥    │ │ ♥    │ │ ♥    │                       │ rows [Clear][Set] │
+│      │ │ pal. │ ├──────┤ │ pal. │                       │ TAGS              │
+│      │ │ id   │ │ ┌────┤ │ id   │                       │ status line       │
+│      │ └──────┘ │ │shrt│ └──────┘                       │                   │
+│      │          └─┴────┘                                │                   │
+│      │              [ Load more ]                       │                   │
+└──────┴──────────────────────────────────────────────────┴───────────────────┘
+```
+
+- **Left rail (72px, `rail`, right hairline):** brand mark 36×36 (radius 10,
+  brand gradient, white drop/wave glyph or "H") at top (14px margin). Two nav
+  buttons 56×56 stacked: **Wallpapers** (grid glyph ▦) and **Favorites**
+  (heart ♥). Pressing **Wallpapers** always selects the **All** tab — so from
+  Favorites (or Wallhaven/Local) it returns straight to the overview, and
+  pressing it again stays on All. Pressing **Favorites** selects the Favorites
+  tab. There is no Displays rail item or view. Active: `selected` fill, accent
+  text, 2px accent bar at the left edge; Wallpapers is active on All/Wallhaven/
+  Local tabs, Favorites on the Favorites tab. Inactive: text-muted, hover
+  `raised`. The brand tile also emits `Nav.Wallpapers`.
+- **Top bar (60px, `panel`, bottom hairline):** left: title "Wallpapers" +
+  subtitle on one baseline row. Right side: tabs + search. Tabs: `All`,
+  `Wallhaven`, `Local`, `Favorites` with counts; active = `selected` bg + text;
+  track `input` bg, radius 8, 3px padding. Search field 250×34, `input` bg,
+  hairline, radius 8, leading canvas-drawn magnifier, placeholder
+  `Search Wallhaven`.
+- **Main + inspector split:** below the top bar, `row` with main column
+  `flex 1` and inspector `336px`. Inspector: `panel` bg, left hairline, 18px
+  padding, vertically scrollable.
+- **Display strip (48px, `strip`):** tiny caps label
+  `DISPLAYS`; chips: `[All displays]` then one per monitor (orientation glyph,
+  name, `W×H`, and `· <id>` in success when assigned). Selected target =
+  `selected` bg + accent border. Right aligned: tiny label `Resolution` and a
+  mini segmented `At least | Exact | Any`.
+- **Filter bar (52px, canvas, bottom hairline, 16px side padding):**
+  - 12 color swatches 18×18 (radius 4, gap 4): `cc3333 ff9900 ffff00 77cc33
+    0099cc 0066cc 663399 ea4c88 996633 000000 999999 ffffff`. Single-select;
+    selected shows accent ring + brighter border. Click same = clear.
+  - `Resolution  DP-4 ≥ 2560×1440` chip (reflects target + mode; clicking
+    cycles AtLeast → Exact → Any). Accent border when constrained, neutral when
+    Any.
+  - `Sort  Latest` chip (cycles Latest → Relevance → Top → Views → Favorites →
+    Random). Default Latest; non-default value gets accent border.
+  - `Purity  SFW` chip (cycles SFW → Sketchy → NSFW; non-SFW accent border).
+  - `Categories  All` chip (cycles All → General → Anime → People; non-All
+    accent border).
+  - Right aligned: `Palette preview` (11 dim) + segmented `S M L` (default M).
+- **Results masonry — one tile scale, flipped by orientation:** `scroll`
+  container, padding 16, gap 14. Every card's image box shares one long side
+  `L` (`img_long`): a landscape 16:9 card is `L × 0.5625L` (e.g. 307×173), its
+  portrait 9:16 counterpart is `0.5625L × L` (173×307) — the same tile rotated
+  90°, so both keep the thumbnail's pixel scale (no blown-up portrait tiles).
+  Short/long is clamped to 0.54–1.0; unknown dims fall back to 16:9 landscape.
+  Layout (`state.grid_layout`): landscape/mixed sets use wide columns
+  (`col_w = L + 16`, `cols` from S/M/L min card widths 210/286/390) and centre
+  the narrower portrait cards inside them; an all-portrait set (e.g. targeting
+  the rotated DP-4) uses narrow columns (`col_w = 0.5625L + 16`, more columns:
+  M → 5 instead of 3) with the same long side. Cards are dealt round-robin
+  into top-aligned columns (`col = i % cols`, slot = `i / cols`). Portrait
+  long side stays within the landscape scale (at M it matches within ~1px; S/L
+  round to slightly smaller, never larger). "Load more" button centered at the
+  bottom when `meta.current_page < meta.last_page` / more pages exist.
+
+## 5. Components
+
+### 5.1 Wallpaper card (C)
+- Container `col`, `surface` bg, 1px `border`, radius 10, padding 8, gap 8;
+  hover `raised` bg + `border-strong`; selected `selected` bg + 2px `accent`
+  border. Whole card click → `Msg.Select(index)`.
+- Image box: `card_image_size(card, img_long)` — landscape `(L, L·h/w)`,
+  portrait `(L·w/h, L)` with short/long clamped 0.54–1.0 (unknown dims →
+  `(L, 0.5625L)`), `#0e131d` bg, radius 8, clipped. The card box is
+  `image_w + 16` wide (cap `col_w`): landscape cards fill their column, narrow
+  portrait cards are centred in it. Image fitted inside preserving aspect
+  (fit = min(box_w / wp_w, box_h / wp_h), centered).
+  Thumbnail source must itself keep the format: Wallhaven `thumbs.large` is a
+  16:9 centre crop (fine only for exact 16:9 landscape wallpapers); every
+  other wallpaper uses `thumbs.original` (whole image, real aspect, max side
+  300). Cache file `<id>.aspect.jpg`. No image yet → placeholder gradient +
+  nothing else (no spinner spam).
+- Heart button: overlay top-right inset 8, 28×28, radius 8, scrim bg, glyph
+  "♥" filled `#ff7a93` when favorite, else "♡"/"♥" in `#c8d0e0`; click →
+  `Msg.Favorite(index)` (must not also select the card; verify in probe).
+- Palette strip: 8 segments, flex fill, height 6, gap 2, radius 2, from the
+  wallpaper's 8 palette hexes.
+- Footer: line 1 = id (13 semibold); line 2 = `3840 × 2160 · Wallhaven` (11
+  muted), source is `Wallhaven`, `Local` or `Favorite`; optional success dot
+  before the meta when assigned to the current target display.
+
+### 5.2 Grid states (C)
+- Skeleton: 6 placeholder cards (same geometry, gradient image block, muted
+  bars) while the first search runs; caption "Searching Wallhaven…" above.
+- Empty: centered glyph + title + one-line hint (copy in §8).
+- Error: centered title + message + `Retry` button (`Msg.Refresh`).
+
+### 5.3 Inspector (C) — `panel` bg
+- No selection: centered muted "Select a wallpaper to preview it here."
+- Preview: image box fill width × height = width × (wp_h / wp_w) clamped
+  140–240, radius 10, hairline border, `#0e131d` bg, fitted image.
+- Title row: id 18 semibold; right heart button 30×30 (`raised`, radius 8).
+- Meta line 11 muted: `3840 × 2160 · SFW · General · 11.9 MB · PNG` (category
+  title-case, file type from after `/`, human size 1 decimal).
+- Palette: header row `PALETTE PREVIEW` (caps 10 dim) … `Auto · dark` (10 dim);
+  grid 4 columns × 2 rows of swatches, height 26, radius 5, gap 6.
+- Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
+  `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
+  success `✓ per-display service active` or warning `! per-display service
+  not installed — sets all displays` (11).
+- Primary button (full width, h 36, radius 8, accent bg, accent-ink text 13
+  semibold): `Set for DP-4` (target display) / `Set for all displays` (target
+  All) / busy `Setting DP-4…`. Click → `Msg.Apply(index)`.
+- Secondary button (h 34, `raised` bg, `border-strong`, text 12.5):
+  `Download only`; when locally present: `Downloaded ✓` (dim, no-op). Click →
+  `Msg.Download(index)`.
+- Tertiary quiet text button under the secondary button: `Open page ↗` (11.5
+  muted, hover text; emits `Msg.OpenPage(index)`).
+- `SET FOR A DISPLAY` caps label; one row per monitor: `input` bg, hairline,
+  radius 8, padding 8, gap 8; orientation glyph; col(name row with a 6px
+  success dot when this wallpaper is current on that display, then the name
+  12.5; `2560 × 1440 · landscape` 10.5 muted); right side: when current (and
+  not busy) a 46×26 ghost `Clear` button (hover danger, emits
+  `Msg.ClearDisplay(display_index_1based)`), then the 46×26 `Set` button
+  (raised, border-strong; hover accent; emits `Msg.ApplyTo(index,
+  display_index_1based)`). `busy_apply` disables Set and hides Clear.
+- `TAGS` caps label + wrapped chips (raised bg, radius 5, 11 muted, padding
+  6×3); not loaded → `Loading tags…`; none → `No tags`.
+- Status line at bottom if non-empty (`Msg`-driven): success `✓ …` or danger
+  `✕ …` 11.5.
+
+## 6. Display & resolution logic
+
+- Monitor source: `hyprctl monitors all -j`, keep `disabled == false` and
+  `mirrorOf == "none"` (or empty). `rotated = transform in {1,3,5,7}`;
+  effective pixel `W×H = rotated ? (height, width) : (width, height)`.
+  Portrait = effective height > effective width. Ratio = reduced `W:H` string
+  in Wallhaven form (`16x9`, `9x16`).
+- `key` = `make:model:serial` when serial non-empty, else connector name;
+  assignments are written under BOTH the serial key and the connector name.
+- Target: `0` = all displays, `i+1` = monitor i. Search constraint:
+
+  | Target | Mode | Wallhaven params |
+  |---|---|---|
+  | display | AtLeast (default) | `atleast=WxH` + `ratios=<ratio>` (if ratio supported by Wallhaven) |
+  | display | Exact | `resolutions=WxH` |
+  | display | Any | none |
+  | all | AtLeast | `ratios=<union of display ratios>` + `atleast=<min W>x<min H>` (dimension-wise min over displays) |
+  | all | Exact | `resolutions=<each display WxH, comma separated, deduped>` |
+  | any | Any | none |
+
+  Supported Wallhaven ratios: 16x9, 16x10, 21x9, 32x9, 4x3, 5x4, 3x2, 1x1 and
+  their portrait inverses (9x16, 10x16, 9x21, 9x32, 3x4, 4x5, 2x3). If a
+  display's computed ratio is not in that set, omit `ratios` and rely on
+  `atleast`; if the union mixes unsupported ratios, omit `ratios` only when
+  nothing supported remains.
+- Chip label: `DP-4 ≥ 2560×1440`, `DP-4 = 3840×2160`, `All displays ≥ 2560×1440`,
+  `All displays = 2 sizes`, `Any`. (Use "×" U+00D7, not "x".)
+
+## 7. Data flow & timing rules
+
+- Core calls are synchronous (curl via `std.sys.Process`). UI must show busy
+  state before running anything slow: set state, schedule the work with
+  `cmds.after(16, .RunPending)` (B), so one frame paints first.
+- Search runs on: startup `.Tick`, `.QuerySubmit`, `.Target` / `.ResMode`
+  changes (while tab is Wallhaven or All), `.Refresh`. Not on every keystroke
+  in Wallhaven tab (Enter only). Local/Favorites/All client-side filtering is
+  live on `QueryEdited`.
+- Rail navigation: `Nav.Wallpapers` → `tab = All` (rebuild lists; selection is
+  kept by id when still visible, else first visible); `Nav.Favorites` → `tab =
+  Favorites`. Neither re-runs the search.
+- Selection defaults to the first card of the first successful search.
+  Changing tab keeps selection if the wallpaper is still visible, else selects
+  the first visible card.
+- Thumbnails download in small batches on `.Tick` (max 6 downloads + 3
+  decodes/uploads per tick) for visible cards and the selected wallpaper, and
+  for assigned wallpapers of displays. Decode + upload happens on the UI thread
+  (`sh.upload_image`); keep per-tick work bounded so the window stays fluid.
+- Detail tags: fetched once per wallpaper when selected (`/w/<id>`), stored in
+  the wallpaper's `tags` and in favorites/local copies when present.
+- Assignment state: `assignments` map display-key → {id, path}. After an apply,
+  refresh the inspector VMs and assigned thumbnails. `ClearDisplay` clears the
+  display's keys, saves, refreshes the service and reports `✓ Cleared <name>`.
+
+## 8. Copy deck
+
+| Where | Copy |
+|---|---|
+| Window | `Haven` |
+| Subtitle (Wallhaven tab) | `<n> shown · <total> on Wallhaven` |
+| Subtitle (other tabs) | `Favorites · <n> saved`, `Local · <n> downloaded`, `All · <n> shown` |
+| Search placeholder | `Search Wallhaven` |
+| Display strip | `DISPLAYS`, `All displays`, `Resolution`, `At least`, `Exact`, `Any` |
+| Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
+| Size control | `Palette preview`, `S`, `M`, `L` |
+| Loading | `Searching Wallhaven…` |
+| Load more | `Load more` |
+| Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
+| Empty favorites | `No favorites yet.` / `Tap the heart on a wallpaper to keep it here.` |
+| Empty local | `Nothing downloaded yet.` / `Set or download a wallpaper and it will live here.` |
+| Search error | `Wallhaven didn't answer.` / `Check your connection and try again.` + `Retry` |
+| Purity error | `Wallhaven needs an API key for Sketchy or NSFW. Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.` |
+| Inspector empty | `Select a wallpaper to preview it here.` |
+| Action button | `Set for <display>` / `Set for all displays` / `Setting <display>…` |
+| Secondary | `Download only` / `Downloading…` / `Downloaded ✓` |
+| Display row | `Set` / `Clear` |
+| Command hint | `❯ haven set <id> --display <display|all>` |
+| Service line | `✓ per-display service active` / `! per-display service not installed — sets all displays` |
+| Success apply | `✓ Set on <display> — <path>` / `✓ Set on all displays — <path>` |
+| Success download | `✓ Downloaded <path>` |
+| Clear display | `✓ Cleared <display>` |
+
+## 9. Acceptance walkthrough
+
+1. `_tools/build.sh` succeeds; `_tools/test.sh` passes; `_tools/check.sh` clean.
+2. `_tools/look.sh shots/browse.png` shows: rail with only Wallpapers +
+   Favorites, top bar with tabs + search, both attached displays in the display
+   strip (HDMI-A-2 3840×2160 landscape, DP-4 1440×2560 portrait), filter bar, a
+   populated masonry of format-true cards with images, hearts and
+   palette strips, and the inspector for the selected card.
+3. Clicking DP-4 re-runs the query with `atleast=1440x2560&ratios=9x16`; Exact
+   sends `resolutions=1440x2560`; All + Exact sends
+   `resolutions=3840x2160,1440x2560`; portrait results render as narrow
+   portrait tiles of the same size as the landscape tiles (flipped), in 5
+   columns at M instead of 3.
+4. Search "mountains" + Enter updates counts; Load more appends page 2.
+5. Heart toggles Favorites tab; Local shows downloaded wallpapers; All merges
+   with dedupe. From the Favorites tab, pressing rail Wallpapers lands on All;
+   pressing Favorites lands on Favorites; there is no Displays item.
+6. Selecting a card fetches tags; inspector shows preview, palette, command,
+   display rows; `Set for DP-4` applies to that display (or reports the
+   fallback) and persists across restarts; `Clear` on a display already showing
+   this wallpaper removes its assignment.
+7. Network failure, zero results, no monitors and missing plugin all render
+   sensible states without crashing.

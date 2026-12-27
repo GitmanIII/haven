@@ -1,0 +1,775 @@
+namespace haven.tests.core
+
+// Pure core tests: monitors, query building, Wallhaven parsing, palette,
+// apply paths, store roundtrips (MemFs), and CLI parsing.
+
+priv fn read_fixture(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("tests/fixtures/${name}")?
+}
+
+priv fn mon(name: str, width: i64, height: i64, ratio: str) -> haven.model.Monitor {
+    haven.model.Monitor {
+        name: name.clone(),
+        description: "",
+        make: "",
+        model: "",
+        serial: "",
+        x: 0,
+        y: 0,
+        raw_w: width,
+        raw_h: height,
+        width: width,
+        height: height,
+        scale: 1.0,
+        transform: 0,
+        focused: false,
+        portrait: height > width,
+        key: name.clone(),
+        ratio: ratio.clone(),
+    }
+}
+
+priv fn query() -> haven.model.SearchQuery {
+    haven.model.SearchQuery {
+        text: "",
+        color: "",
+        cats: 7u8,
+        purity: haven.model.Purity.Sfw,
+        sorting: haven.model.SortKey.Latest,
+        page: 1,
+        seed: "",
+        target: 0,
+        res_mode: haven.model.ResMode.AtLeast,
+    }
+}
+
+priv fn has_param(qs: str, want: str) -> bool {
+    let parts = qs.split("&")
+    for part in parts {
+        if part == want {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sample_wallpaper() -> haven.model.Wallpaper {
+    haven.model.Wallpaper {
+        id: "6lglqw",
+        url: "https://wallhaven.cc/w/6lglqw",
+        short_url: "https://whvn.cc/6lglqw",
+        path: "https://w.wallhaven.cc/full/6l/wallhaven-6lglqw.png",
+        thumb_large: "https://th.wallhaven.cc/lg/6l/6lglqw.jpg",
+        thumb_small: "https://th.wallhaven.cc/small/6l/6lglqw.jpg",
+        thumb_original: "https://th.wallhaven.cc/orig/6l/6lglqw.jpg",
+        resolution: "3840x2160",
+        width: 3840,
+        height: 2160,
+        ratio: "1.78",
+        category: "general",
+        purity: "sfw",
+        file_size: 12437649,
+        file_type: "image/png",
+        created_at: "2026-12-27 14:51:08",
+        views: 320,
+        favorites: 1,
+        colors: ["#999999", "#424153"],
+        tags: ["lake", "sunrise"],
+        source: "",
+    }
+}
+
+// --- monitors ---------------------------------------------------------------
+
+test "monitor parse real fixture" {
+    provide { std.sys.Host } {
+        let json = read_fixture("monitors.json")?
+        let mons = haven.core.monitors.parse(json)
+        assert mons.len() == 2u64
+        let hdmi = mons[0]
+        assert hdmi.name == "HDMI-A-2"
+        assert hdmi.width == 3840i64 && hdmi.height == 2160i64
+        assert hdmi.raw_w == 3840i64 && hdmi.raw_h == 2160i64
+        assert !hdmi.portrait
+        assert hdmi.ratio == "16x9"
+        assert hdmi.transform == 0i64
+        assert hdmi.scale > 1.49 && hdmi.scale < 1.51
+        assert hdmi.focused
+        assert hdmi.x == 0i64 && hdmi.y == 560i64
+        assert hdmi.key == "LG Electronics:LG ULTRAGEAR+:502NTNH45639"
+        assert hdmi.orientation_word() == "landscape"
+        assert hdmi.res_label() == "3840 × 2160"
+        assert hdmi.logical_w() > 2559.0 && hdmi.logical_w() < 2561.0
+        assert hdmi.logical_h() > 1439.0 && hdmi.logical_h() < 1441.0
+
+        let dp = mons[1]
+        assert dp.name == "DP-4"
+        assert dp.width == 1440i64 && dp.height == 2560i64
+        assert dp.raw_w == 2560i64 && dp.raw_h == 1440i64
+        assert dp.portrait
+        assert dp.ratio == "9x16"
+        assert dp.transform == 3i64
+        assert dp.key == "LG Electronics:LG ULTRAGEAR:010NTQDHH228"
+        assert dp.orientation_word() == "portrait"
+        assert dp.res_label() == "1440 × 2560"
+        assert dp.logical_w() > 1439.0 && dp.logical_w() < 1441.0
+    }
+}
+
+test "monitor parse filters and transforms" {
+    let json = r#"[
+      {"name":"OFF","width":1920,"height":1080,"disabled":true,"mirrorOf":"none"},
+      {"name":"MIR","width":1920,"height":1080,"disabled":false,"mirrorOf":"DP-1"},
+      {"name":"EMPTY-MIR","width":1920,"height":1080,"mirrorOf":""},
+      {"name":"T1","width":2560,"height":1440,"transform":1,"mirrorOf":"none"},
+      {"name":"T2","width":2560,"height":1440,"transform":2},
+      {"name":"T5","width":1920,"height":1080,"transform":5},
+      {"name":"T7","width":1920,"height":1080,"transform":7},
+      {"name":"SER","make":"Acme","model":"X1","serial":"ABC","width":3840,"height":2160},
+      {"name":"NOSER","make":"Acme","model":"X2","serial":"","width":3840,"height":2160}
+    ]"#
+    let mons = haven.core.monitors.parse(json)
+    let names: Vec<str> = []
+    for m in mons {
+        names.push(m.name.clone())
+    }
+    assert names.len() == 7u64
+    assert !names.contains("OFF") && !names.contains("MIR")
+    assert names.contains("EMPTY-MIR")
+    for m in mons {
+        if m.name == "T1" || m.name == "T5" || m.name == "T7" {
+            assert m.portrait && m.ratio == "9x16"
+            assert m.height > m.width
+        }
+        if m.name == "T2" {
+            assert !m.portrait && m.width == 2560i64 && m.height == 1440i64 && m.ratio == "16x9"
+        }
+        if m.name == "SER" {
+            assert m.key == "Acme:X1:ABC"
+        }
+        if m.name == "NOSER" {
+            assert m.key == "NOSER"
+        }
+    }
+    assert haven.core.monitors.parse("not json").len() == 0u64
+}
+
+// --- Wallhaven query builder -------------------------------------------------
+
+test "query single display modes" {
+    let mons = [mon("HDMI-A-2", 3840, 2160, "16x9"), mon("DP-4", 1440, 2560, "9x16")]
+    let q = query()
+    q.target = 1
+    let atleast = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(atleast, "atleast=3840x2160")
+    assert has_param(atleast, "ratios=16x9")
+    assert !atleast.contains("resolutions=")
+
+    q.res_mode = haven.model.ResMode.Exact
+    let exact = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(exact, "resolutions=3840x2160")
+    assert !exact.contains("atleast=") && !exact.contains("ratios=")
+
+    q.res_mode = haven.model.ResMode.Any
+    let any = haven.core.wallhaven.build_query(q, mons)
+    assert !any.contains("atleast=") && !any.contains("resolutions=") && !any.contains("ratios=")
+}
+
+test "query portrait display and all displays" {
+    let mons = [mon("HDMI-A-2", 3840, 2160, "16x9"), mon("DP-4", 1440, 2560, "9x16")]
+    let q = query()
+    q.target = 2
+    let portrait = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(portrait, "atleast=1440x2560")
+    assert has_param(portrait, "ratios=9x16")
+
+    q.target = 0
+    let all_least = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(all_least, "atleast=1440x2160")
+    assert has_param(all_least, "ratios=16x9,9x16")
+
+    q.res_mode = haven.model.ResMode.Exact
+    let all_exact = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(all_exact, "resolutions=3840x2160,1440x2560")
+
+    // Duplicate resolutions are deduped in monitor order.
+    let dups = [mon("A", 3840, 2160, "16x9"), mon("B", 3840, 2160, "16x9")]
+    let deduped = haven.core.wallhaven.build_query(q, dups)
+    assert has_param(deduped, "resolutions=3840x2160")
+    assert !deduped.contains("3840x2160,3840x2160")
+}
+
+test "query unsupported ratio and empty monitors" {
+    let odd = [mon("UW", 3440, 1440, "43x18")]
+    let q = query()
+    q.target = 1
+    let single = haven.core.wallhaven.build_query(q, odd)
+    assert has_param(single, "atleast=3440x1440")
+    assert !single.contains("ratios=")
+
+    // Mixed union keeps supported ratios only.
+    let mixed = [mon("OK", 3840, 2160, "16x9"), mon("UW", 3440, 1440, "43x18")]
+    q.target = 0
+    let union_q = haven.core.wallhaven.build_query(q, mixed)
+    assert has_param(union_q, "atleast=3440x1440")
+    assert has_param(union_q, "ratios=16x9")
+
+    // Nothing supported -> no ratios param at all.
+    let none_ok = [mon("UW", 3440, 1440, "43x18"), mon("ODD", 2000, 1000, "2x1")]
+    let no_ratios = haven.core.wallhaven.build_query(q, none_ok)
+    assert has_param(no_ratios, "atleast=2000x1000")
+    assert !no_ratios.contains("ratios=")
+
+    // Empty monitors -> no resolution constraint even in AtLeast mode.
+    let empty: [haven.model.Monitor] = []
+    let any = haven.core.wallhaven.build_query(q, empty)
+    assert !any.contains("atleast=") && !any.contains("resolutions=") && !any.contains("ratios=")
+}
+
+test "query filters sorting q and page" {
+    let mons = [mon("DP-4", 1440, 2560, "9x16")]
+    let q = query()
+    q.cats = 2u8
+    q.purity = haven.model.Purity.Sketchy
+    q.text = "dark mountains & #1 100%"
+    q.color = "cc3333"
+    q.target = 1
+    q.page = 3
+    let qs = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(qs, "categories=010")
+    assert has_param(qs, "purity=110")
+    assert has_param(qs, "sorting=date_added")
+    assert has_param(qs, "colors=cc3333")
+    assert has_param(qs, "page=3")
+    assert has_param(qs, "q=dark+mountains+%26+%231+100%25")
+    assert !qs.contains("order=") && !qs.contains("topRange=")
+    assert !qs.contains("seed=")
+
+    q.sorting = haven.model.SortKey.Top
+    let top = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(top, "sorting=toplist")
+    assert has_param(top, "order=desc")
+    assert has_param(top, "topRange=1M")
+
+    q.sorting = haven.model.SortKey.Relevance
+    let relevance = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(relevance, "sorting=relevance")
+
+    q.text = "   "
+    let relevance_empty = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(relevance_empty, "sorting=date_added")
+    assert !relevance_empty.contains("q=")
+
+    q.sorting = haven.model.SortKey.Random
+    q.seed = "AbC123"
+    let random = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(random, "sorting=random")
+    assert has_param(random, "seed=AbC123")
+
+    q.seed = ""
+    let random_no_seed = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(random_no_seed, "sorting=random")
+    assert !random_no_seed.contains("seed=")
+
+    assert haven.core.wallhaven.url_encode("café") == "caf%C3%A9"
+
+}
+
+test "query purity and categories codes" {
+    let mons = [mon("DP-4", 1440, 2560, "9x16")]
+    let q = query()
+    q.cats = 1u8
+    q.purity = haven.model.Purity.Nsfw
+    q.sorting = haven.model.SortKey.Views
+    let qs = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(qs, "categories=100")
+    assert has_param(qs, "purity=111")
+    assert has_param(qs, "sorting=views")
+    assert has_param(qs, "page=1")
+    q.purity = haven.model.Purity.Sfw
+    q.cats = 4u8
+    q.sorting = haven.model.SortKey.Favorites
+    let qs2 = haven.core.wallhaven.build_query(q, mons)
+    assert has_param(qs2, "categories=001")
+    assert has_param(qs2, "purity=100")
+    assert has_param(qs2, "sorting=favorites")
+}
+
+test "constraint labels" {
+    let mons = [mon("HDMI-A-2", 3840, 2160, "16x9"), mon("DP-4", 1440, 2560, "9x16")]
+    let q = query()
+    assert haven.core.wallhaven.constraint_label(q, mons) == "All displays ≥ 1440×2160"
+
+    q.target = 2
+    assert haven.core.wallhaven.constraint_label(q, mons) == "DP-4 ≥ 1440×2560"
+
+    q.target = 1
+    assert haven.core.wallhaven.constraint_label(q, mons) == "HDMI-A-2 ≥ 3840×2160"
+
+    q.target = 2
+    q.res_mode = haven.model.ResMode.Exact
+    assert haven.core.wallhaven.constraint_label(q, mons) == "DP-4 = 1440×2560"
+
+    q.target = 0
+    assert haven.core.wallhaven.constraint_label(q, mons) == "All displays = 2 sizes"
+
+    let same = [mon("A", 1920, 1080, "16x9"), mon("B", 1920, 1080, "16x9")]
+    assert haven.core.wallhaven.constraint_label(q, same) == "All displays = 1920×1080"
+
+    q.res_mode = haven.model.ResMode.Any
+    assert haven.core.wallhaven.constraint_label(q, mons) == "Any"
+    assert haven.core.wallhaven.constraint_label(q, []) == "Any"
+    let all_any = haven.core.wallhaven.build_query(q, mons)
+    assert !all_any.contains("atleast=") && !all_any.contains("resolutions=") && !all_any.contains("ratios=")
+}
+
+// --- Wallhaven parsing -------------------------------------------------------
+
+test "parse search fixture" {
+    provide { std.sys.Host } {
+        let body = read_fixture("search.json")?
+        let result = haven.core.wallhaven.parse_search(body)?
+        assert result.items.len() == 24u64
+        assert result.meta.page == 1u64
+        assert result.meta.last_page == 3067u64
+        assert result.meta.per_page == 24u64
+        assert result.meta.total == 73604u64
+        assert result.meta.seed == ""
+        let w = result.items[0]
+        assert w.id == "6lglqw"
+        assert w.url == "https://wallhaven.cc/w/6lglqw"
+        assert w.short_url == "https://whvn.cc/6lglqw"
+        assert w.resolution == "3840x2160"
+        assert w.width == 3840i64 && w.height == 2160i64
+        assert w.ratio == "1.78"
+        assert w.category == "general"
+        assert w.purity == "sfw"
+        assert w.file_size == 12437649i64
+        assert w.file_type == "image/png"
+        assert w.views == 320i64 && w.favorites == 1i64
+        assert w.source == ""
+        assert w.created_at == "2026-12-27 14:51:08"
+        assert w.path == "https://w.wallhaven.cc/full/6l/wallhaven-6lglqw.png"
+        assert w.thumb_large.starts_with("https://th.wallhaven.cc/lg/")
+        assert w.thumb_small.starts_with("https://th.wallhaven.cc/small/")
+        assert w.thumb_original.starts_with("https://th.wallhaven.cc/orig/")
+        assert w.colors.len() >= 5u64
+        assert w.colors[0] == "#999999"
+        assert w.tags.len() == 0u64
+    }
+}
+
+test "parse wallpaper detail fixture" {
+    provide { std.sys.Host } {
+        let body = read_fixture("detail.json")?
+        let w = haven.core.wallhaven.parse_wallpaper(body)?
+        assert w.id == "6lglqw"
+        assert w.width == 3840i64 && w.height == 2160i64
+        assert w.resolution == "3840x2160"
+        assert w.file_type == "image/png"
+        assert w.colors[0] == "#999999"
+        assert w.thumb_large == "https://th.wallhaven.cc/lg/6l/6lglqw.jpg"
+        assert w.tags.len() >= 8u64
+        assert w.tags[0] == "Red Dead Redemption 2"
+        assert w.tags.contains("canoes")
+        assert w.tags.contains("sunrise")
+    }
+}
+
+priv fn search_err(body: str) -> str {
+    let _r = haven.core.wallhaven.parse_search(body) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+priv fn wallpaper_err(body: str) -> str {
+    let _r = haven.core.wallhaven.parse_wallpaper(body) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+test "parse errors and malformed json" {
+    let err1 = search_err(r#"{"error":"Rate limit exceeded"}"#)
+    assert err1.contains("Rate limit exceeded")
+
+    let err2 = search_err("{not json")
+    assert err2.contains("unreadable")
+
+    let err3 = wallpaper_err(r#"{"error":"Not found"}"#)
+    assert err3.contains("Not found")
+
+    let err4 = wallpaper_err("[]")
+    assert err4.contains("unreadable")
+
+    let err5 = search_err("")
+    assert err5.len() > 0
+}
+
+// --- palette -----------------------------------------------------------------
+
+test "palette placeholder ramp and normalization" {
+    let empty = haven.model.Wallpaper { id: "x", colors: [] }
+    let ramp = haven.core.palette.swatches(empty)
+    assert ramp.len() == 8u64
+    for c in ramp {
+        assert c.len() == 7u64 && c.starts_with("#")
+        assert haven.core.palette.normalize_hex(c) == c
+    }
+    assert ramp[0] != ramp[1] && ramp[1] != ramp[2]
+
+    assert haven.core.palette.normalize_hex(" ABC123 ") == "#abc123"
+    assert haven.core.palette.normalize_hex("#FF9900") == "#ff9900"
+    assert haven.core.palette.normalize_hex("ff99") == ""
+    assert haven.core.palette.normalize_hex("zzzzzz") == ""
+}
+
+test "palette derives eight distinct swatches" {
+    let w = haven.model.Wallpaper {
+        id: "x",
+        colors: ["#AABBCC", "ff9900", "FF9900", "not-a-color", "#424153"],
+    }
+    let sw = haven.core.palette.swatches(w)
+    assert sw.len() == 8u64
+    assert sw[0] == "#aabbcc"
+    assert sw[1] == "#ff9900"
+    assert sw[2] == "#424153"
+    let seen: Vec<str> = []
+    for c in sw {
+        assert c.len() == 7u64 && c.starts_with("#")
+        assert !seen.contains(c.clone())
+        seen.push(c.clone())
+    }
+
+    let many = haven.model.Wallpaper {
+        id: "y",
+        colors: ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666", "#777777", "#888888", "#999999"],
+    }
+    let sw2 = haven.core.palette.swatches(many)
+    assert sw2.len() == 8u64
+    assert sw2[0] == "#111111" && sw2[7] == "#888888"
+}
+
+test "thumbnail selection keeps the wallpaper format" {
+    // Portrait 9:16: `large` is a 16:9 centre crop, so the original thumbnail
+    // (max side 300, real aspect ratio, whole image) is required.
+    let portrait = haven.model.Wallpaper {
+        id: "w5wp8q", thumb_large: "L", thumb_original: "O", width: 1440i64, height: 2560i64
+    }
+    assert !haven.core.apply.uses_wide_thumb(portrait)
+    assert haven.core.apply.thumb_url(portrait) == "O"
+    // Exact 16:9 landscape: `large` (432×243) is uncropped and sharper.
+    let wide = haven.model.Wallpaper {
+        id: "6lglqw", thumb_large: "L", thumb_original: "O", width: 3840i64, height: 2160i64
+    }
+    assert haven.core.apply.uses_wide_thumb(wide)
+    assert haven.core.apply.thumb_url(wide) == "L"
+    // 16:10 and near-16:9 landscape would be cropped by `large` -> original.
+    let ten = haven.model.Wallpaper {
+        id: "x", thumb_large: "L", thumb_original: "O", width: 2560i64, height: 1600i64
+    }
+    assert !haven.core.apply.uses_wide_thumb(ten)
+    assert haven.core.apply.thumb_url(ten) == "O"
+    let odd = haven.model.Wallpaper {
+        id: "x", thumb_large: "L", thumb_original: "O", width: 3840i64, height: 2140i64
+    }
+    assert !haven.core.apply.uses_wide_thumb(odd)
+    assert haven.core.apply.thumb_url(odd) == "O"
+    // Fallbacks: missing original -> large; missing both -> empty.
+    let no_orig = haven.model.Wallpaper { id: "x", thumb_large: "L", width: 1440i64, height: 2560i64 }
+    assert haven.core.apply.thumb_url(no_orig) == "L"
+    let none = haven.model.Wallpaper { id: "x" }
+    assert haven.core.apply.thumb_url(none) == ""
+    // Unknown dims are never treated as 16:9.
+    let unknown = haven.model.Wallpaper { id: "x", thumb_large: "L", thumb_original: "O" }
+    assert !haven.core.apply.uses_wide_thumb(unknown)
+    assert haven.core.apply.thumb_url(unknown) == "O"
+}
+
+// --- paths, store, apply helpers --------------------------------------------
+
+test "paths pure variants" {
+    assert haven.core.paths.config_dir_in("/home/u", "") == "/home/u/.config/haven"
+    assert haven.core.paths.config_dir_in("/home/u", "/cfg") == "/cfg/haven"
+    assert haven.core.paths.state_dir_in("/home/u", "") == "/home/u/.local/state/haven"
+    assert haven.core.paths.state_dir_in("/home/u", "/st") == "/st/haven"
+    assert haven.core.paths.cache_dir_in("/home/u", "") == "/home/u/.cache/haven"
+    assert haven.core.paths.cache_dir_in("/home/u", "/ca") == "/ca/haven"
+    assert haven.core.paths.wallpaper_dir_in("/home/u", "", "") == "/home/u/Pictures/Wallhaven"
+    assert haven.core.paths.wallpaper_dir_in("/home/u", "/walls", "/cfgwalls") == "/walls"
+    assert haven.core.paths.wallpaper_dir_in("/home/u", "", "/cfgwalls") == "/cfgwalls"
+    assert haven.core.paths.wallpaper_dir_in("/home/u", "", "~/Pics") == "/home/u/Pics"
+}
+
+test "apply paths and extensions" {
+    let cfg = haven.model.Config { api_key: "", wallpaper_dir: "" }
+    let png = haven.model.Wallpaper { id: "abc", file_type: "image/png", path: "" }
+    let jpg = haven.model.Wallpaper { id: "abc", file_type: "image/jpeg", path: "" }
+    let webp = haven.model.Wallpaper { id: "abc", file_type: "image/webp", path: "" }
+    let unknown = haven.model.Wallpaper { id: "abc", file_type: "", path: "https://w.wallhaven.cc/full/ab/wallhaven-abc.webp" }
+    let fallback = haven.model.Wallpaper { id: "abc", file_type: "application/octet-stream", path: "https://x/y" }
+    assert haven.core.apply.download_path(png, "/walls") == "/walls/abc.png"
+    assert haven.core.apply.download_path(jpg, "/walls") == "/walls/abc.jpg"
+    assert haven.core.apply.download_path(webp, "/walls") == "/walls/abc.webp"
+    assert haven.core.apply.download_path(unknown, "/walls") == "/walls/abc.webp"
+    assert haven.core.apply.download_path(fallback, "/walls") == "/walls/abc.jpg"
+
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/cache")
+        assert haven.core.paths.config_file() == "/cfg/haven/config.json"
+        assert haven.core.paths.backgrounds_file() == "/cfg/haven/backgrounds.json"
+        assert haven.core.paths.favorites_file() == "/state/haven/favorites.json"
+        assert haven.core.paths.library_file() == "/state/haven/library.json"
+        assert haven.core.apply.thumb_path("abc") == "/cache/haven/thumbs/abc.aspect.jpg"
+        assert haven.core.paths.wallpaper_dir(cfg) == "/home/u/Pictures/Wallhaven"
+        std.sys.Env.Test.set("HAVEN_DIR", "/envwalls")
+        assert haven.core.paths.wallpaper_dir(cfg) == "/envwalls"
+    }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CACHE_HOME", "/cache")
+        let cfg2 = haven.model.Config { api_key: "", wallpaper_dir: "/cfgwalls" }
+        assert haven.core.paths.wallpaper_dir(cfg2) == "/cfgwalls"
+    }
+}
+
+test "store config and api key" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        let cfg = haven.core.store.load_config()
+        assert cfg.api_key == "" && cfg.wallpaper_dir == ""
+
+        std.sys.Fs.make_dir_all("/cfg/haven")?
+        std.sys.write_text("/cfg/haven/config.json", r#"{"api_key":"cfgkey","wallpaper_dir":"/walls"}"#)?
+        let loaded = haven.core.store.load_config()
+        assert loaded.api_key == "cfgkey"
+        assert loaded.wallpaper_dir == "/walls"
+        assert haven.core.store.api_key(loaded) == "cfgkey"
+
+        std.sys.Env.Test.set("WALLHAVEN_API_KEY", "envkey")
+        assert haven.core.store.api_key(loaded) == "envkey"
+
+        std.sys.write_text("/cfg/haven/config.json", r#"{"api_key":"only"}"#)?
+        let partial = haven.core.store.load_config()
+        assert partial.api_key == "only" && partial.wallpaper_dir == ""
+
+        std.sys.write_text("/cfg/haven/config.json", r#"{"api_key":"k2","extra":"ignored"}"#)?
+        let extra = haven.core.store.load_config()
+        assert extra.api_key == "k2" && extra.wallpaper_dir == ""
+
+        std.sys.write_text("/cfg/haven/config.json", "not-json")?
+        let broken = haven.core.store.load_config()
+        assert broken.api_key == "" && broken.wallpaper_dir == ""
+    }
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("WALLHAVEN_API_KEY", "")
+        let cfg = haven.model.Config { api_key: "cfgonly", wallpaper_dir: "" }
+        assert haven.core.store.api_key(cfg) == "cfgonly"
+    }
+}
+
+test "store favorites and library roundtrip" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        assert haven.core.store.load_favorites().len() == 0u64
+        assert haven.core.store.load_library().len() == 0u64
+
+        let w = sample_wallpaper()
+        let list = [w.clone()]
+        assert haven.core.store.save_favorites(list)
+        let favs = haven.core.store.load_favorites()
+        assert favs.len() == 1u64
+        assert favs[0].id == "6lglqw"
+        assert favs[0].width == 3840i64
+        assert favs[0].colors.len() == 2u64 && favs[0].colors[0] == "#999999"
+        assert favs[0].tags.len() == 2u64 && favs[0].tags[1] == "sunrise"
+        assert favs[0].thumb_large == w.thumb_large
+        assert std.sys.Fs.exists("/state/haven/favorites.json")?
+
+        assert haven.core.store.save_library(list)
+        let lib = haven.core.store.load_library()
+        assert lib.len() == 1u64 && lib[0].id == "6lglqw"
+        let raw = std.sys.Fs.read_text("/state/haven/favorites.json")?
+        assert raw.contains("\"version\":1")
+        assert raw.contains("\"items\"")
+    }
+}
+
+test "store assignments set get clear" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        let m = haven.model.Monitor {
+            name: "DP-4",
+            description: "",
+            make: "LG Electronics",
+            model: "LG ULTRAGEAR",
+            serial: "010NTQDHH228",
+            x: 2560,
+            y: 0,
+            raw_w: 2560,
+            raw_h: 1440,
+            width: 1440,
+            height: 2560,
+            scale: 1.0,
+            transform: 3,
+            focused: false,
+            portrait: true,
+            key: "LG Electronics:LG ULTRAGEAR:010NTQDHH228",
+            ratio: "9x16",
+        }
+        let a0 = haven.core.store.load_assignments()
+        assert a0.version == 1u64 && a0.displays.len() == 0u64
+        assert haven.core.store.assigned_for(a0, m) is .None
+
+        let a1 = haven.core.store.set_assignment(a0, m, "6lglqw", "/walls/6lglqw.png")
+        assert a0.displays.len() == 0u64
+        assert a1.displays.len() == 2u64
+        assert a1.displays.lookup_str(m.key) is .Some(_)
+        assert a1.displays.lookup_str(m.name) is .Some(_)
+        assert haven.core.store.save_assignments(a1)
+
+        let raw = std.sys.Fs.read_text("/cfg/haven/backgrounds.json")?
+        assert raw.contains("\"version\":1")
+        assert raw.contains("\"displays\"")
+        assert raw.contains("\"id\":\"6lglqw\"")
+        assert raw.contains("\"path\":\"/walls/6lglqw.png\"")
+        assert !raw.contains("\"type\"")
+
+        let loaded = haven.core.store.load_assignments()
+        let assigned = haven.core.store.assigned_for(loaded, m)
+        assert assigned is .Some(_)
+        let entry = assigned ?? haven.model.Assignment { id: "", path: "" }
+        assert entry.id == "6lglqw" && entry.path == "/walls/6lglqw.png"
+
+        // Serial key wins over connector name.
+        let pref = haven.model.AssignmentFile { version: 1, displays: Map.new() }
+        pref.displays.insert(m.name.clone(), haven.model.Assignment { id: "conn", path: "/conn.jpg" })
+        pref.displays.insert(m.key.clone(), haven.model.Assignment { id: "ser", path: "/ser.jpg" })
+        let chosen = haven.core.store.assigned_for(pref, m) ?? haven.model.Assignment { id: "", path: "" }
+        assert chosen.id == "ser"
+
+        // Connector fallback when no serial entry exists.
+        let conn_only = haven.model.AssignmentFile { version: 1, displays: Map.new() }
+        conn_only.displays.insert(m.name.clone(), haven.model.Assignment { id: "conn", path: "/conn.jpg" })
+        let fallback = haven.core.store.assigned_for(conn_only, m) ?? haven.model.Assignment { id: "", path: "" }
+        assert fallback.id == "conn"
+
+        let a2 = haven.core.store.clear_assignment(a1, m)
+        assert a2.displays.len() == 0u64
+        assert haven.core.store.assigned_for(a2, m) is .None
+        assert a1.displays.len() == 2u64
+
+        let a3 = haven.core.store.set_assignment(a0, m, "abc", "/x.jpg")
+        let cleared = haven.core.store.clear_all_assignments(a3)
+        assert cleared.displays.len() == 0u64
+        assert cleared.version == 1u64
+    }
+}
+
+test "store tolerates malformed files" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        std.sys.Fs.make_dir_all("/cfg/haven")?
+        std.sys.Fs.make_dir_all("/state/haven")?
+        std.sys.write_text("/cfg/haven/backgrounds.json", "{oops")?
+        std.sys.write_text("/state/haven/favorites.json", "{oops")?
+        std.sys.write_text("/state/haven/library.json", "[]")?
+        assert haven.core.store.load_assignments().displays.len() == 0u64
+        assert haven.core.store.load_favorites().len() == 0u64
+        assert haven.core.store.load_library().len() == 0u64
+    }
+}
+
+// --- CLI ---------------------------------------------------------------------
+
+test "cli parse search args" {
+    let a = haven.core.cli.parse_search_args(["mountains", "--display", "DP-4", "--exact", "--page", "2", "--limit", "5"])
+    assert a is .Some(_)
+    let sa = a ?? haven.core.cli.SearchArgs {}
+    assert sa.query == "mountains"
+    assert sa.display == "DP-4"
+    assert sa.exact && !sa.any
+    assert sa.page == 2u64 && sa.limit == 5u64
+
+    let b = haven.core.cli.parse_search_args(["--any", "--target", "all", "-tag"])
+    assert b is .Some(_)
+    let sb = b ?? haven.core.cli.SearchArgs {}
+    assert sb.query == "-tag" && sb.display == "all" && sb.any && !sb.exact
+    assert sb.page == 1u64 && sb.limit == 8u64
+
+    let defaults = haven.core.cli.parse_search_args([]) ?? haven.core.cli.SearchArgs {}
+    assert defaults.query == "" && defaults.display == "" && defaults.limit == 8u64
+
+    assert haven.core.cli.parse_search_args(["--page", "abc"]) is .None
+    assert haven.core.cli.parse_search_args(["--page", "0"]) is .None
+    assert haven.core.cli.parse_search_args(["--limit", "-1"]) is .None
+    assert haven.core.cli.parse_search_args(["--exact", "--any"]) is .None
+    assert haven.core.cli.parse_search_args(["--bogus"]) is .None
+    assert haven.core.cli.parse_search_args(["one", "two"]) is .None
+    assert haven.core.cli.parse_search_args(["--display"]) is .None
+    assert haven.core.cli.parse_search_args(["--limit"]) is .None
+}
+
+test "cli parse set args" {
+    let a = haven.core.cli.parse_set_args(["6lglqw"])
+    assert a is .Some(_)
+    let sa = a ?? haven.core.cli.SetArgs {}
+    assert sa.id == "6lglqw" && sa.display == ""
+
+    let b = haven.core.cli.parse_set_args(["6lglqw", "--display", "DP-4"]) ?? haven.core.cli.SetArgs {}
+    assert b.id == "6lglqw" && b.display == "DP-4"
+
+    assert haven.core.cli.parse_set_args([]) is .None
+    assert haven.core.cli.parse_set_args(["--display", "all"]) is .None
+    assert haven.core.cli.parse_set_args(["a", "b"]) is .None
+    assert haven.core.cli.parse_set_args(["a", "--display"]) is .None
+    assert haven.core.cli.parse_set_args(["a", "--what"]) is .None
+}
+
+test "cli resolve display and output formatting" {
+    provide { std.sys.Host } {
+        let mons = haven.core.monitors.parse(read_fixture("monitors.json")?)
+        assert haven.core.cli.resolve_display(mons, "all") == .Some(0u64)
+        assert haven.core.cli.resolve_display(mons, "ALL") == .Some(0u64)
+        assert haven.core.cli.resolve_display(mons, "DP-4") == .Some(2u64)
+        assert haven.core.cli.resolve_display(mons, "dp-4") == .Some(2u64)
+        assert haven.core.cli.resolve_display(mons, "HDMI-A-2") == .Some(1u64)
+        assert haven.core.cli.resolve_display(mons, "lg electronics:lg ultragear:010ntqdhh228") == .Some(2u64)
+        assert haven.core.cli.resolve_display(mons, "1") == .Some(1u64)
+        assert haven.core.cli.resolve_display(mons, "2") == .Some(2u64)
+        assert haven.core.cli.resolve_display(mons, "0") == .Some(0u64)
+        assert haven.core.cli.resolve_display(mons, "3") is .None
+        assert haven.core.cli.resolve_display(mons, "nope") is .None
+
+        assert haven.core.cli.monitor_line(mons[0], "6lglqw") == "HDMI-A-2  3840×2160  landscape  6lglqw"
+        assert haven.core.cli.monitor_line(mons[1], "") == "DP-4  1440×2560  portrait  -"
+
+        let w = sample_wallpaper()
+        assert haven.core.cli.search_line(w) == "6lglqw  3840×2160  general  sfw  https://wallhaven.cc/w/6lglqw"
+        assert haven.core.cli.tags_text(w) == "lake\nsunrise"
+
+        let outcome = haven.core.apply.ApplyOutcome {
+            path: "/walls/6lglqw.png",
+            display_label: "all displays",
+            per_screen: false,
+            used_fallback: true,
+            assignments: haven.model.AssignmentFile { version: 1, displays: Map.new() },
+        }
+        let text = haven.core.cli.set_output(outcome)
+        assert text.contains("Set on all displays — /walls/6lglqw.png")
+        assert text.contains("per-display service not installed")
+        assert haven.core.cli.usage_text().contains("haven search")
+    }
+}

@@ -1,0 +1,122 @@
+# Omarchy / Hyprland / Quickshell — verified notes (this machine, 2026-12-27)
+
+Omarchy 4.6.3, Hyprland (Lua-configured: `~/.config/hypr/hyprland.lua`), shell =
+Quickshell (`/usr/share/omarchy/shell`, ICC via `omarchy-shell`). Session env
+has `HYPRLAND_INSTANCE_SIGNATURE`, `WAYLAND_DISPLAY=wayland-1`.
+
+## Monitors
+
+`hyprctl monitors all -j` → array of objects with: `id, name, description,
+make, model, serial, width, height, refreshRate, x, y, scale, transform,
+focused, disabled, mirrorOf, ...`.
+
+Live values on this machine:
+
+| name | raw W×H | scale | x,y | transform | effective | orientation |
+|---|---|---|---|---|---|---|
+| HDMI-A-2 | 3840×2160 | 1.5 | 0,560 | 0 | 3840×2160 | landscape (logical 2560×1440) |
+| DP-4 | 2560×1440 | 1 | 2560,0 | **3** | **1440×2560** | **portrait** (logical 1440×2560) |
+
+- `transform` in `{1,3,5,7}` = rotated 90/270° → swap width/height for the
+  on-screen (effective) pixel size. `{2,4,6}` = 180° (no swap).
+- Keep monitors with `disabled == false` and `mirrorOf` empty or `"none"`.
+- Logical layout position/size for drawing the map: `x, y` are logical
+  coordinates; logical size = effective pixels / `scale` (scale is uniform in
+  Hyprland). Our machine: HDMI-A-2 logical 2560×1440 at (0,560); DP-4 logical
+  1440×2560 at (2560,0).
+- Assignment keys: serial-first `make:model:serial` (e.g.
+  `LG Electronics:LG ULTRAGEAR:010NTQDHH228`), fallback connector `DP-4`.
+  Write assignments under both keys.
+- If `hyprctl` is missing or fails → empty monitor list, no crash.
+
+## Background service (stock)
+
+- `omarchy theme bg current` → current background name; current file is the
+  symlink `~/.local/state/omarchy/current/background`.
+- `omarchy theme bg set <abs-path>` (script `omarchy-theme-bg-set`) calls
+  `omarchy-shell shell switchBackground <path> <intro>` (falls back to
+  `omarchy-shell -q background set <path>`), repoints the current link. This
+  sets the **global** background on every screen.
+- Stock background service: `/usr/share/omarchy/shell/plugins/background/`
+  (`manifest.json` id `omarchy.background`, kind `service`, entry
+  `Background.qml`). Its `ShellIpc { target: "background" }` exposes only
+  `refresh()`, `set(path)`, `setInstant(path)`, `setSuspended(value)`,
+  `transition(from,path)`, `themeTransition(...)`, `prepare(path)` — **no
+  per-screen API**.
+- IPC: `omarchy-shell [-q] <target> <method> [args...]`; e.g.
+  `omarchy-shell -q background refresh`, `omarchy-shell shell ping`,
+  `omarchy-shell shell listPlugins`, `omarchy-shell shell rescanPlugins`.
+- `omarchy theme bg set` also works when a cloned service is enabled (our
+  plugin keeps the stock IPC target + behavior).
+
+## Per-display plugin (`haven.wallpaper`)
+
+The fork reference (in `/tmp/opencode/aether-fork`):
+`contrib/quickshell/background/Background.qml`, `docs/displays.md`,
+`contrib/quickshell/install.sh`, `internal/omarchy/displays.go`,
+`internal/platform/monitors.go`, `internal/wallhaven/`.
+
+Plugin rules:
+- Plugins live in `~/.config/omarchy/plugins/<id>/` with `manifest.json`.
+  `kinds: ["service"]`, `entryPoints: {"service": "Background.qml"}`; manifest
+  `id` must equal the installed folder id (`haven.wallpaper`). Do **not** set
+  `keepLoaded: true` (that is for lock/idle/polkit: services marked keepLoaded
+  survive plugin reloads and keep stale code alive). Use `clonedFrom` under
+  `"omarchy": {"clonedFrom": "omarchy.background"}` in the manifest.
+- Live-shell gotcha (verified 2026-12-27): omarchy-shell keeps compiled QML per
+  file URL for the life of the process. Editing an already-loaded plugin's QML
+  may not replace the running service's code even after `shell reloadPlugins`
+  for the same id; a fresh plugin id loads fresh code. Enabling a third-party
+  background service disables the first-party `omarchy.background` but not
+  other third-party clones (e.g. `aether.background`) — `install-plugin.sh`
+  disables other enabled services whose `clonedFrom` is `omarchy.background`
+  before enabling `haven.wallpaper`, and turns stock off if it stayed on.
+- `omarchy plugin validate <folder>` validates the manifest/schema.
+- Install flow (see fork `install.sh`): copy folder to
+  `~/.config/omarchy/plugins/haven.wallpaper`, then when the shell is running:
+  `omarchy-shell shell rescanPlugins`, `omarchy plugin enable haven.wallpaper`
+  (enabling a service replaces the enabled service of the same kind —
+  `omarchy.background`). `omarchy plugin list` shows states; `omarchy plugin
+  disable <id>` disables. Do **not** run enable/disable on the user's live
+  session during development — the lead decides when to install it.
+- Patch plan: clone the **current stock** `/usr/share/omarchy/shell/plugins/background/Background.qml`
+  (do not copy the older fork verbatim) and make each `PanelWindow` (in the
+  `Variants { model: Quickshell.screens }`) display the per-screen assignment
+  when present: read `~/.config/haven/backgrounds.json`:
+
+  ```json
+  { "version": 1, "displays": {
+      "LG Electronics:LG ULTRAGEAR:010NTQDHH228": { "id": "6lqlqw", "path": "/abs/file.jpg" },
+      "DP-4": { "id": "6lqlqw", "path": "/abs/file.jpg" }
+  } }
+  ```
+
+  Match screen keys serial-first (`manufacturer:model:serialNumber`) then
+  connector (`name`), exactly like the fork's `screenKeys`/`assignmentForScreen`.
+  Missing file → fall back to global. Keep stock reveal/transition behavior for
+  global changes; an assigned screen keeps showing its assignment across global
+  background changes. `refresh` (IPC) / file change should re-read the file.
+  Expose extra IPC methods `assignments()`, `setForScreen(key,path)`,
+  `clearForScreen(key)` for compatibility if cheap; the app writes the file
+  directly and calls `omarchy-shell -q background refresh`.
+- App-side capability check: per-display active iff `omarchy-shell background
+  assignments` (WITHOUT `-q` — quiet mode returns success even for a missing
+  method! stock returns exit 1 "Function not found.") exits 0. Without it,
+  applying to a display falls back to the global `omarchy theme bg set` and
+  says so in the UI.
+
+## Files Haven owns
+
+- `~/.config/haven/config.json` — optional `{ "api_key": "", "wallpaper_dir": "" }`.
+- `~/.config/haven/backgrounds.json` — per-display assignments (shared with the plugin).
+- `~/.local/state/haven/favorites.json` — `{ "version": 1, "items": [Wallpaper...] }`.
+- `~/.local/state/haven/library.json` — downloaded wallpapers, same shape.
+- `~/.cache/haven/thumbs/<id>.jpg` — thumbnail cache.
+- `~/Pictures/Wallhaven/<id>.<ext>` — downloaded full images (`HAVEN_DIR` env overrides).
+
+## Tools present
+
+`hyprctl`, `omarchy`, `omarchy-shell`, `curl`, `xdg-open`, `magick`, `qmllint`
+(check: `qmllint -I /usr/share/omarchy/shell <file.qml>`). `hyprpaper`,
+`swaybg`, `swww` are not installed. Aether 5.2.0 is installed
+(`/usr/sbin/aether`) — reference only; Haven does not call it.

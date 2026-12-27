@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "haven.wallpaper",
+  "name": "Haven wallpapers",
+  "version": "1.0.0",
+  "author": "Haven",
+  "description": "Desktop background renderer with Haven per-display wallpaper assignments",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Background.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.background"
+  }
+}

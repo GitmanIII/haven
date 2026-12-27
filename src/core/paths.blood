@@ -1,0 +1,101 @@
+namespace haven.core.paths
+
+// Filesystem locations Haven owns. Everything resolves XDG overrides first so
+// tests can isolate state with XDG_* / HAVEN_DIR without touching real config.
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty(name) {
+        .Some(v) => v,
+        .None => fallback.clone(),
+    }
+}
+
+priv fn expand_home(home: str, path: str) -> str {
+    if path == "~" {
+        return home.clone()
+    }
+    if path.starts_with("~/") {
+        return std.path.join(home, path[2..].clone())
+    }
+    path.clone()
+}
+
+pub fn home() -> str needs { std.sys.Env } {
+    env_or("HOME", "/tmp")
+}
+
+pub fn config_dir_in(home: str, xdg_config: str) -> str {
+    let base = if xdg_config.len() > 0 {
+        xdg_config.clone()
+    } else {
+        std.path.join(home, ".config")
+    }
+    std.path.join(base, "haven")
+}
+
+pub fn state_dir_in(home: str, xdg_state: str) -> str {
+    let base = if xdg_state.len() > 0 {
+        xdg_state.clone()
+    } else {
+        std.path.join(home, ".local/state")
+    }
+    std.path.join(base, "haven")
+}
+
+pub fn cache_dir_in(home: str, xdg_cache: str) -> str {
+    let base = if xdg_cache.len() > 0 {
+        xdg_cache.clone()
+    } else {
+        std.path.join(home, ".cache")
+    }
+    std.path.join(base, "haven")
+}
+
+pub fn config_dir() -> str needs { std.sys.Env } {
+    config_dir_in(home(), env_or("XDG_CONFIG_HOME", ""))
+}
+
+pub fn state_dir() -> str needs { std.sys.Env } {
+    state_dir_in(home(), env_or("XDG_STATE_HOME", ""))
+}
+
+pub fn cache_dir() -> str needs { std.sys.Env } {
+    cache_dir_in(home(), env_or("XDG_CACHE_HOME", ""))
+}
+
+pub fn thumbs_dir() -> str needs { std.sys.Env } {
+    std.path.join(cache_dir(), "thumbs")
+}
+
+/// Pure wallpaper-directory resolution: explicit HAVEN_DIR wins, then
+/// config.wallpaper_dir, then ~/Pictures/Wallhaven.
+pub fn wallpaper_dir_in(home: str, haven_dir: str, cfg_dir: str) -> str {
+    if haven_dir.len() > 0 {
+        return expand_home(home, haven_dir)
+    }
+    if cfg_dir.len() > 0 {
+        return expand_home(home, cfg_dir.trim())
+    }
+    std.path.join(home, "Pictures/Wallhaven")
+}
+
+pub fn wallpaper_dir(cfg: haven.model.Config) -> str needs { std.sys.Env } {
+    let haven_dir = env_or("HAVEN_DIR", "")
+    wallpaper_dir_in(home(), haven_dir, cfg.wallpaper_dir)
+}
+
+pub fn backgrounds_file() -> str needs { std.sys.Env } {
+    std.path.join(config_dir(), "backgrounds.json")
+}
+
+pub fn favorites_file() -> str needs { std.sys.Env } {
+    std.path.join(state_dir(), "favorites.json")
+}
+
+pub fn library_file() -> str needs { std.sys.Env } {
+    std.path.join(state_dir(), "library.json")
+}
+
+pub fn config_file() -> str needs { std.sys.Env } {
+    std.path.join(config_dir(), "config.json")
+}

@@ -1,0 +1,1004 @@
+namespace haven.ui.state
+
+// App state, pure transitions and view-model builders for Haven's shell.
+// Owned by workstream 02_ui_shell. Core calls are synchronous; runtime.blood
+// schedules them behind painted busy states and owns all IO.
+
+pub struct App {
+    // Startup + environment
+    pub started: bool = false
+    pub config: haven.model.Config = haven.model.Config {}
+    pub api_key: str = ""
+    pub service_ok: bool = false
+    pub monitors: Vec<haven.model.Monitor> = []
+    pub assignments: haven.model.AssignmentFile = haven.model.AssignmentFile {}
+
+    // Navigation + query controls
+    pub tab: haven.ui.msg.SourceTab = haven.ui.msg.SourceTab.Wallhaven
+    pub target: u64 = 0u64
+    pub res_mode: haven.model.ResMode = haven.model.ResMode.AtLeast
+    pub color_ix: u32 = 12u32
+    pub sorting: haven.model.SortKey = haven.model.SortKey.Latest
+    pub purity: haven.model.Purity = haven.model.Purity.Sfw
+    pub cats: u8 = 7u8
+    pub card_size: haven.ui.msg.CardSize = haven.ui.msg.CardSize.Medium
+    pub query: str = ""
+    pub query_box: u64 = 0u64
+    pub seed: str = ""
+
+    // Data
+    pub results: Vec<haven.model.Wallpaper> = []
+    pub meta: haven.model.SearchMeta = haven.model.SearchMeta {}
+    pub favorites: Vec<haven.model.Wallpaper> = []
+    pub library: Vec<haven.model.Wallpaper> = []
+    pub all_items: Vec<haven.model.Wallpaper> = []
+    pub visible: Vec<u64> = []
+    pub selected: Option<u64> = .None
+
+    // Search lifecycle
+    pub loading: bool = true
+    pub loading_more: bool = false
+    pub pending_append: bool = false
+    pub error_text: str = ""
+    pub loaded_once: bool = false
+
+    // Detail tags
+    pub detail_done: Map<str, bool> = Map.new<str, bool>()
+    pub detail_inflight: str = ""
+
+    // Actions + status
+    pub busy_apply: bool = false
+    pub busy_download: bool = false
+    pub pending_apply_ix: u64 = 0u64
+    pub pending_apply_display: u64 = 0u64
+    pub pending_download_ix: u64 = 0u64
+    pub pending_clear_display: u64 = 0u64
+    pub status_kind: haven.model.StatusKind = haven.model.StatusKind.None
+    pub status_text: str = ""
+
+    // Images, palettes, background work
+    pub images: Map<str, ui.ImageId> = Map.new<str, ui.ImageId>()
+    pub decode_queue: Vec<str> = []
+    pub decode_mark: Map<str, bool> = Map.new<str, bool>()
+    pub thumb_failed: Map<str, bool> = Map.new<str, bool>()
+    pub palette_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    pub tick_armed: bool = false
+}
+
+// ---------------------------------------------------------------------------
+// Query construction and labels
+// ---------------------------------------------------------------------------
+
+pub fn App.color_hex(s: App) -> str {
+    if s.color_ix >= 12u32 {
+        return ""
+    }
+    let sw = haven.model.color_swatches()
+    match sw.get_cloned(s.color_ix.to_u64()) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+pub fn App.query_of(s: App, page: u64) -> haven.model.SearchQuery {
+    haven.model.SearchQuery {
+        text: s.query.trim().clone()
+        color: s.color_hex()
+        cats: s.cats
+        purity: s.purity
+        sorting: s.sorting
+        page: page
+        seed: if s.sorting is .Random { s.seed.clone() } else { "" }
+        target: s.target
+        res_mode: s.res_mode
+    }
+}
+
+pub fn App.target_monitor(s: App) -> Option<haven.model.Monitor> {
+    if s.target == 0u64 || s.target > s.monitors.len() {
+        return .None
+    }
+    s.monitors.get_cloned(s.target - 1u64)
+}
+
+/// "DP-4" or "all displays" (button / inspector wording).
+pub fn App.target_label(s: App) -> str {
+    match s.target_monitor() {
+        .Some(m) => m.name.clone()
+        .None => "all displays"
+    }
+}
+
+/// "DP-4" or "all" (CLI `--display` argument).
+pub fn App.target_arg(s: App) -> str {
+    match s.target_monitor() {
+        .Some(m) => m.name.clone()
+        .None => "all"
+    }
+}
+
+pub fn App.command_for(s: App, id: str) -> str {
+    "haven set ${id} --display ${s.target_arg()}"
+}
+
+pub fn App.constraint_text(s: App) -> str {
+    haven.core.wallhaven.constraint_label(s.query_of(1u64), s.monitors)
+}
+
+pub fn App.assigned_for_monitor(s: App, m: haven.model.Monitor) -> Option<haven.model.Assignment> {
+    haven.core.store.assigned_for(s.assignments, m)
+}
+
+pub fn App.assigned_id(s: App, m: haven.model.Monitor) -> str {
+    match s.assigned_for_monitor(m) {
+        .Some(a) => if a.id.len() > 0 { a.id.clone() } else { "" }
+        .None => ""
+    }
+}
+
+pub fn App.assigned_count(s: App) -> u64 {
+    let n: u64 = 0u64
+    for m in s.monitors {
+        if s.assigned_id(m).len() > 0 {
+            n += 1u64
+        }
+    }
+    n
+}
+
+/// Group an integer count with thousands separators ("50,738").
+pub fn count_label(n: u64) -> str {
+    let raw = "${n}"
+    let len = raw.len()
+    if len <= 3u64 {
+        return raw
+    }
+    let out: str = ""
+    for i in 0..len {
+        let rem = len - i
+        if i > 0u64 && rem % 3u64 == 0u64 {
+            out.push(",")
+        }
+        out.push(raw[i..i + 1u64])
+    }
+    out
+}
+
+pub fn App.subtitle(s: App) -> str {
+    match s.tab {
+        .Wallhaven => "${count_label(s.visible.len())} shown · ${count_label(s.meta.total)} on Wallhaven"
+        .Favorites => "Favorites · ${count_label(s.favorites.len())} saved"
+        .Local => "Local · ${count_label(s.library.len())} downloaded"
+        .All => "All · ${count_label(s.all_items.len())} shown"
+    }
+}
+
+pub fn App.is_favorite(s: App, id: str) -> bool {
+    let i: u64 = 0u64
+    while i < s.favorites.len() {
+        if s.favorites[i].id == id {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+pub fn App.is_local(s: App, id: str) -> bool {
+    let i: u64 = 0u64
+    while i < s.library.len() {
+        if s.library[i].id == id {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+pub fn App.source_label(s: App, w: haven.model.Wallpaper) -> str {
+    match s.tab {
+        .Local => "Local"
+        .Favorites => "Favorite"
+        .Wallhaven => "Wallhaven"
+        .All => if s.is_favorite(w.id) {
+            "Favorite"
+        } else if s.is_local(w.id) {
+            "Local"
+        } else {
+            "Wallhaven"
+        }
+    }
+}
+
+pub fn res_label_of(w: haven.model.Wallpaper) -> str {
+    if w.width > 0 && w.height > 0 {
+        return haven.model.pixels_label(w.width, w.height)
+    }
+    if w.resolution.len() > 0 {
+        return w.resolution.replace("x", " × ")
+    }
+    "—"
+}
+
+// ---------------------------------------------------------------------------
+// Lists, filtering and selection
+// ---------------------------------------------------------------------------
+
+fn merge_wall(mut out: Vec<haven.model.Wallpaper>, src: haven.model.Wallpaper) {
+    let i: u64 = 0u64
+    while i < out.len() {
+        if out[i].id == src.id {
+            if out[i].tags.is_empty() && !src.tags.is_empty() {
+                out[i].tags = src.tags.clone()
+            }
+            if out[i].colors.is_empty() && !src.colors.is_empty() {
+                out[i].colors = src.colors.clone()
+            }
+            return
+        }
+        i += 1u64
+    }
+    out.push(src.clone())
+}
+
+pub fn App.merged_items(s: App) -> Vec<haven.model.Wallpaper> {
+    let out: Vec<haven.model.Wallpaper> = []
+    for w in s.results {
+        merge_wall(mut out, w.clone())
+    }
+    for w in s.library {
+        merge_wall(mut out, w.clone())
+    }
+    for w in s.favorites {
+        merge_wall(mut out, w.clone())
+    }
+    out
+}
+
+fn hay_has(text: str, needle_lower: str) -> bool {
+    if text.len() == 0 {
+        return false
+    }
+    std.text.lower(text).contains(needle_lower)
+}
+
+pub fn matches_text(w: haven.model.Wallpaper, needle_lower: str) -> bool {
+    if needle_lower.len() == 0 {
+        return true
+    }
+    if hay_has(w.id, needle_lower) {
+        return true
+    }
+    if hay_has(w.resolution, needle_lower) {
+        return true
+    }
+    if hay_has(w.category, needle_lower) {
+        return true
+    }
+    if hay_has(w.purity, needle_lower) {
+        return true
+    }
+    for t in w.tags {
+        if hay_has(t, needle_lower) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn App.populate_palettes(mut s: App) {
+    let i: u64 = 0u64
+    while i < s.all_items.len() {
+        let w = s.all_items[i].clone()
+        if !s.palette_cache.contains(w.id) {
+            let p = haven.core.palette.swatches(w.clone())
+            s.palette_cache.insert(w.id.clone(), p)
+        }
+        i += 1u64
+    }
+}
+
+/// Build `all_items` for the current tab, then `visible` with the live text
+/// filter for client-side tabs. Selection is left untouched.
+pub fn App.rebuild_lists(mut s: App) {
+    match s.tab {
+        .Wallhaven => { s.all_items = s.results.clone() }
+        .Local => { s.all_items = s.library.clone() }
+        .Favorites => { s.all_items = s.favorites.clone() }
+        .All => { s.all_items = s.merged_items() }
+    }
+    s.visible = []
+    let needle = if s.tab is .Wallhaven { "" } else { std.text.lower(s.query.trim()) }
+    let i: u64 = 0u64
+    while i < s.all_items.len() {
+        if needle.len() == 0 || matches_text(s.all_items[i], needle) {
+            s.visible.push(i)
+        }
+        i += 1u64
+    }
+    s.populate_palettes()
+}
+
+pub fn App.first_visible(s: App) -> Option<u64> {
+    if s.visible.len() == 0 {
+        return .None
+    }
+    .Some(s.visible[0])
+}
+
+pub fn App.find_visible_by_id(s: App, id: str) -> Option<u64> {
+    if id.len() == 0 {
+        return .None
+    }
+    for k in 0..s.visible.len() {
+        let ix = s.visible[k]
+        if ix < s.all_items.len() && s.all_items[ix].id == id {
+            return .Some(ix)
+        }
+    }
+    .None
+}
+
+pub fn App.selected_id(s: App) -> str {
+    match s.selected {
+        .Some(ix) => if ix < s.all_items.len() { s.all_items[ix].id.clone() } else { "" }
+        .None => ""
+    }
+}
+
+pub fn App.selected_wallpaper(s: App) -> Option<haven.model.Wallpaper> {
+    match s.selected {
+        .Some(ix) => if ix < s.all_items.len() { s.all_items.get_cloned(ix) } else { .None }
+        .None => .None
+    }
+}
+
+pub fn App.fix_selection(mut s: App) {
+    let keep: Option<u64> = .None
+    if s.selected is .Some(ix) {
+        if ix < s.all_items.len() && s.visible.contains(ix) {
+            keep = .Some(ix)
+        }
+    }
+    match keep {
+        .Some(ix) => { s.selected = .Some(ix) }
+        .None => { s.selected = s.first_visible() }
+    }
+}
+
+/// Rebuild lists and keep the selected wallpaper by id when it is still
+/// visible; otherwise select the first visible card.
+pub fn App.rebuild_preserve(mut s: App) {
+    let keep_id = s.selected_id()
+    s.rebuild_lists()
+    match s.find_visible_by_id(keep_id) {
+        .Some(ix) => { s.selected = .Some(ix) }
+        .None => { s.selected = s.first_visible() }
+    }
+}
+
+pub fn App.set_tab(mut s: App, tab: haven.ui.msg.SourceTab) {
+    s.tab = tab
+    s.rebuild_preserve()
+}
+
+/// Rail navigation. Wallpapers always lands on the All tab (so Favorites ->
+/// Wallpapers goes straight back to the overview, and Favorites -> Displays ->
+/// Wallpapers would too); Favorites selects the Favorites tab. Both live in
+/// the single Wallpapers view.
+pub fn App.nav(mut s: App, nav: haven.ui.msg.Nav) {
+    match nav {
+        .Wallpapers => s.set_tab(haven.ui.msg.SourceTab.All),
+        .Favorites => s.set_tab(haven.ui.msg.SourceTab.Favorites),
+    }
+}
+
+pub fn App.set_query(mut s: App, text: str) {
+    s.query = text.clone()
+    if !(s.tab is .Wallhaven) {
+        s.rebuild_preserve()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pure control transitions (return true when state changed)
+// ---------------------------------------------------------------------------
+
+pub fn App.set_target(mut s: App, target: u64) -> bool {
+    let next: u64 = if target <= s.monitors.len() { target } else { 0u64 }
+    if next == s.target {
+        return false
+    }
+    s.target = next
+    true
+}
+
+pub fn App.set_res_mode(mut s: App, mode: haven.model.ResMode) -> bool {
+    if mode == s.res_mode {
+        return false
+    }
+    s.res_mode = mode
+    true
+}
+
+pub fn App.set_color(mut s: App, ix: u32) -> bool {
+    let next: u32 = if ix >= 12u32 || ix == s.color_ix { 12u32 } else { ix }
+    if next == s.color_ix {
+        return false
+    }
+    s.color_ix = next
+    true
+}
+
+pub fn App.cycle_sort(mut s: App) -> bool {
+    s.sorting = haven.model.sort_next(s.sorting)
+    s.seed = ""
+    true
+}
+
+pub fn App.cycle_purity(mut s: App) -> bool {
+    s.purity = haven.model.purity_next(s.purity)
+    true
+}
+
+pub fn App.cycle_cats(mut s: App) -> bool {
+    s.cats = haven.model.cats_next(s.cats)
+    true
+}
+
+pub fn App.set_card_size(mut s: App, size: haven.ui.msg.CardSize) {
+    s.card_size = size
+}
+
+pub fn App.select_index(mut s: App, ix: u64) -> bool {
+    if ix >= s.all_items.len() {
+        return false
+    }
+    if !s.visible.contains(ix) {
+        return false
+    }
+    if s.selected is .Some(cur) && cur == ix {
+        return false
+    }
+    s.selected = .Some(ix)
+    true
+}
+
+pub fn App.schedule_tick(mut s: App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) {
+    if s.tick_armed || !s.tick_has_work() {
+        return
+    }
+    s.tick_armed = true
+    cmds.after(std.time.millis(40), haven.ui.msg.Msg.Tick)
+}
+
+pub fn App.schedule_detail(mut s: App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) {
+    if !s.has_detail_work() {
+        return
+    }
+    let id = match s.selected_wallpaper() {
+        .Some(w) => w.id.clone()
+        .None => ""
+    }
+    if id.len() == 0 {
+        return
+    }
+    s.detail_inflight = id
+    cmds.after(std.time.millis(16), haven.ui.msg.Msg.RunDetail)
+}
+
+pub fn App.begin_query(mut s: App) {
+    s.loading = true
+    s.error_text = ""
+}
+
+pub fn App.active_filter(s: App) -> bool {
+    return s.tab is .Wallhaven || s.tab is .All
+}
+
+// ---------------------------------------------------------------------------
+// Search results + details + favorites
+// ---------------------------------------------------------------------------
+
+pub fn App.apply_search_result(mut s: App, move res: haven.model.SearchResult, append: bool) {
+    if !append {
+        s.results = []
+    }
+    let meta = res.meta
+    for w in move res.items {
+        s.results.push(move w)
+    }
+    s.meta = meta
+    if s.sorting is .Random && s.meta.seed.len() > 0 {
+        s.seed = s.meta.seed.clone()
+    }
+    s.loading = false
+    s.loading_more = false
+    s.error_text = ""
+    s.loaded_once = true
+    s.rebuild_preserve()
+}
+
+pub fn App.apply_search_error(mut s: App, text: str, append: bool) {
+    s.loading = false
+    s.loading_more = false
+    if append && s.results.len() > 0 {
+        s.status_kind = haven.model.StatusKind.Bad
+        s.status_text = text.clone()
+        return
+    }
+    s.error_text = text.clone()
+    s.results = []
+    s.meta = haven.model.SearchMeta {}
+    s.seed = ""
+    s.rebuild_preserve()
+}
+
+pub fn App.classify_error(text: str) -> (str, str) {
+    if text.contains("API key") {
+        return ("Wallhaven needs an API key for Sketchy or NSFW.", "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.")
+    }
+    if text.starts_with("Wallhaven didn't answer") {
+        return ("Wallhaven didn't answer.", "Check your connection and try again.")
+    }
+    (text.clone(), "")
+}
+
+fn update_wall_copy(mut items: Vec<haven.model.Wallpaper>, d: haven.model.Wallpaper) {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i].id == d.id {
+            if !d.tags.is_empty() {
+                items[i].tags = d.tags.clone()
+            }
+            if !d.colors.is_empty() {
+                items[i].colors = d.colors.clone()
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Store fetched detail fields in all copies of the wallpaper.
+pub fn App.merge_detail(mut s: App, d: haven.model.Wallpaper) {
+    update_wall_copy(mut s.results, d.clone())
+    update_wall_copy(mut s.favorites, d.clone())
+    update_wall_copy(mut s.library, d.clone())
+    update_wall_copy(mut s.all_items, d.clone())
+    if !d.colors.is_empty() && d.id.len() > 0 {
+        s.palette_cache.insert(d.id.clone(), haven.core.palette.swatches(d))
+    }
+    if s.tab is .Wallhaven {
+        s.all_items = s.results.clone()
+    }
+}
+
+pub fn App.toggle_favorite_at(mut s: App, ix: u64) -> bool {
+    if ix >= s.all_items.len() {
+        return false
+    }
+    let w = s.all_items[ix].clone()
+    let pos: Option<u64> = .None
+    let i: u64 = 0u64
+    while i < s.favorites.len() {
+        if s.favorites[i].id == w.id {
+            pos = .Some(i)
+        }
+        i += 1u64
+    }
+    if pos is .Some(at) {
+        try {
+            let _ = s.favorites.remove(at)?
+        } catch { std.NotFound { .. } => {} }
+    } else {
+        s.favorites.push(w.clone())
+        if !s.palette_cache.contains(w.id) {
+            let p = haven.core.palette.swatches(w.clone())
+            s.palette_cache.insert(w.id.clone(), p)
+        }
+    }
+    s.rebuild_preserve()
+    true
+}
+
+/// Add `w` to the downloaded library if missing; returns true when added.
+pub fn App.ensure_in_library(mut s: App, w: haven.model.Wallpaper) -> bool {
+    if s.is_local(w.id) {
+        return false
+    }
+    let copy = match s.selected_wallpaper_where(w.id) {
+        .Some(found) => found
+        .None => w.clone()
+    }
+    s.library.push(copy.clone())
+    if !s.palette_cache.contains(copy.id) {
+        let p = haven.core.palette.swatches(copy.clone())
+        s.palette_cache.insert(copy.id.clone(), p)
+    }
+    true
+}
+
+/// Find a wallpaper by id in any in-memory list.
+pub fn App.selected_wallpaper_where(s: App, id: str) -> Option<haven.model.Wallpaper> {
+    let i: u64 = 0u64
+    while i < s.all_items.len() {
+        if s.all_items[i].id == id {
+            return s.all_items.get_cloned(i)
+        }
+        i += 1u64
+    }
+    i = 0u64
+    while i < s.results.len() {
+        if s.results[i].id == id {
+            return s.results.get_cloned(i)
+        }
+        i += 1u64
+    }
+    i = 0u64
+    while i < s.library.len() {
+        if s.library[i].id == id {
+            return s.library.get_cloned(i)
+        }
+        i += 1u64
+    }
+    i = 0u64
+    while i < s.favorites.len() {
+        if s.favorites[i].id == id {
+            return s.favorites.get_cloned(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+pub fn App.find_wallpaper(s: App, id: str) -> Option<haven.model.Wallpaper> {
+    s.selected_wallpaper_where(id)
+}
+
+// ---------------------------------------------------------------------------
+// Thumbnails / image uploads
+// ---------------------------------------------------------------------------
+
+pub fn App.image_of(s: App, id: str) -> ui.ImageId {
+    if id.len() == 0 {
+        return ui.ImageId.none()
+    }
+    match s.images.lookup(id) {
+        .Some(img) => img
+        .None => ui.ImageId.none()
+    }
+}
+
+pub fn thumb_url(id: str) -> str {
+    if id.len() < 2u64 {
+        return ""
+    }
+    let prefix = id[0u64..2u64]
+    // Fallback for entries without metadata (e.g. an assigned id missing from
+    // every list): the format-preserving original thumbnail URL.
+    "https://th.wallhaven.cc/orig/${prefix}/${id}.jpg"
+}
+
+pub fn App.palette_of(s: App, w: haven.model.Wallpaper) -> Vec<str> {
+    match s.palette_cache.get_cloned(w.id) {
+        .Some(p) => p
+        .None => haven.core.palette.swatches(w)
+    }
+}
+
+/// True when the wallpaper is currently set on the active target display
+/// (or any display when target = All).
+pub fn App.is_assigned_to_target(s: App, id: str) -> bool {
+    if id.len() == 0 {
+        return false
+    }
+    if s.target == 0u64 {
+        for m in s.monitors {
+            if s.assigned_id(m) == id {
+                return true
+            }
+        }
+        return false
+    }
+    match s.target_monitor() {
+        .Some(m) => s.assigned_id(m) == id
+        .None => false
+    }
+}
+
+fn push_thumb_candidate(s: App, mut out: Vec<haven.model.Wallpaper>, mut seen: Map<str, bool>, w: haven.model.Wallpaper) {
+    if w.id.is_empty() || seen.contains(w.id) {
+        return
+    }
+    if s.images.contains(w.id) || s.decode_mark.contains(w.id) || s.thumb_failed.contains(w.id) {
+        return
+    }
+    let cand = w.clone()
+    if cand.thumb_large.is_empty() {
+        cand.thumb_large = thumb_url(cand.id)
+    }
+    seen.insert(cand.id.clone(), true)
+    out.push(cand)
+}
+
+/// Wallpapers whose thumbnails should be fetched/decoded next (visible grid,
+/// selected item, assigned display wallpapers), highest priority first.
+pub fn App.thumb_candidates(s: App) -> Vec<haven.model.Wallpaper> {
+    let out: Vec<haven.model.Wallpaper> = []
+    let seen: Map<str, bool> = Map.new<str, bool>()
+    for k in 0..s.visible.len() {
+        let ix = s.visible[k]
+        if ix < s.all_items.len() {
+            push_thumb_candidate(s, mut out, mut seen, s.all_items[ix].clone())
+        }
+    }
+    match s.selected_wallpaper() {
+        .Some(w) => push_thumb_candidate(s, mut out, mut seen, w)
+        .None => {}
+    }
+    for m in s.monitors {
+        let id = s.assigned_id(m)
+        if id.len() == 0 {
+            continue
+        }
+        match s.find_wallpaper(id) {
+            .Some(w) => push_thumb_candidate(s, mut out, mut seen, w)
+            .None => {
+                let synth = haven.model.Wallpaper { id: id.clone(), thumb_large: thumb_url(id) }
+                push_thumb_candidate(s, mut out, mut seen, synth)
+            }
+        }
+    }
+    out
+}
+
+pub fn App.tick_has_work(s: App) -> bool {
+    s.thumb_candidates().len() > 0
+}
+
+pub fn App.enqueue_decode(mut s: App, id: str) {
+    if id.len() == 0 || s.decode_mark.contains(id) {
+        return
+    }
+    s.decode_mark.insert(id.clone(), true)
+    s.decode_queue.push(id.clone())
+}
+
+pub fn App.reset_thumb_failures(mut s: App) {
+    s.thumb_failed = Map.new<str, bool>()
+}
+
+pub fn App.has_detail_work(s: App) -> bool {
+    match s.selected_wallpaper() {
+        .Some(w) => !s.detail_done.contains(w.id) && w.tags.is_empty() && s.detail_inflight != w.id
+        .None => false
+    }
+}
+
+// ---------------------------------------------------------------------------
+// View models
+// ---------------------------------------------------------------------------
+
+pub fn App.card_vms(s: App) -> Vec<haven.ui.vm.CardVm> {
+    let out: Vec<haven.ui.vm.CardVm> = []
+    for k in 0..s.visible.len() {
+        let ix = s.visible[k]
+        if ix >= s.all_items.len() {
+            continue
+        }
+        let w = s.all_items[ix].clone()
+        let is_sel = match s.selected {
+            .Some(sel) => sel == ix
+            .None => false
+        }
+        out.push(haven.ui.vm.CardVm {
+            index: ix
+            id: w.id.clone()
+            resolution: res_label_of(w.clone())
+            width: w.width
+            height: w.height
+            source: s.source_label(w.clone())
+            palette: s.palette_of(w.clone())
+            favorite: s.is_favorite(w.id)
+            selected: is_sel
+            assigned: s.is_assigned_to_target(w.id)
+            image: s.image_of(w.id)
+        })
+    }
+    out
+}
+
+pub fn App.inspector_displays(s: App, wallpaper_id: str) -> Vec<haven.ui.vm.InspectorDisplayVm> {
+    let out: Vec<haven.ui.vm.InspectorDisplayVm> = []
+    for i in 0..s.monitors.len() {
+        let m = s.monitors[i].clone()
+        let aid = s.assigned_id(m.clone())
+        let shows = wallpaper_id.len() > 0 && aid == wallpaper_id
+        out.push(haven.ui.vm.InspectorDisplayVm {
+            index: i + 1u64
+            name: m.name.clone()
+            resolution: haven.model.pixels_label(m.width, m.height)
+            orientation: m.orientation_word()
+            is_target: s.target == i + 1u64
+            shows_this: shows
+            assigned_id: aid.clone()
+            image: s.image_of(aid)
+        })
+    }
+    out
+}
+
+pub fn App.inspector_vm(s: App) -> Option<haven.ui.vm.InspectorVm> {
+    let ix = match s.selected {
+        .Some(v) => v
+        .None => 0u64
+    }
+    if s.selected is .None || ix >= s.all_items.len() {
+        return .None
+    }
+    let w = s.all_items[ix].clone()
+    let tags_loaded = s.detail_done.contains(w.id) || w.tags.len() > 0
+    .Some(haven.ui.vm.InspectorVm {
+        index: ix
+        wallpaper: w.clone()
+        palette: s.palette_of(w.clone())
+        image: s.image_of(w.id)
+        favorite: s.is_favorite(w.id)
+        is_local: s.is_local(w.id)
+        tags_loaded: tags_loaded
+        command: s.command_for(w.id)
+        target_label: s.target_label()
+        target_is_all: s.target == 0u64
+        displays: s.inspector_displays(w.id)
+        service_ok: s.service_ok
+        busy_apply: s.busy_apply
+        busy_download: s.busy_download
+        status_kind: s.status_kind
+        status_text: s.status_text.clone()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Tab counts + layout math
+// ---------------------------------------------------------------------------
+
+pub fn App.tab_count(s: App, tab: haven.ui.msg.SourceTab) -> u64 {
+    match tab {
+        .All => s.merged_items().len()
+        .Wallhaven => s.results.len()
+        .Local => s.library.len()
+        .Favorites => s.favorites.len()
+    }
+}
+
+pub fn card_min_width(size: haven.ui.msg.CardSize) -> f32 {
+    match size {
+        .Small => 210.0
+        .Medium => 286.0
+        .Large => 390.0
+    }
+}
+
+pub fn grid_cols(avail: f32, min_w: f32) -> u64 {
+    let gap: f32 = 14.0
+    let raw = (avail + gap) / (min_w + gap)
+    if raw < 1.0 {
+        return 1u64
+    }
+    raw.to_u64()
+}
+
+pub fn card_width_for(avail: f32, cols: u64) -> f32 {
+    if cols == 0u64 {
+        return avail
+    }
+    let gap: f32 = 14.0
+    let used = (cols - 1u64).to_f32() * gap
+    let w = (avail - used) / cols.to_f32()
+    if w < 1.0 { 1.0 } else { w }
+}
+
+/// Column geometry + shared image long-side for the card masonry. A 16:9 card
+/// and its 9:16 counterpart have the same image long side (`img_long`), so the
+/// tile is the same size, just flipped 90° (and stays at the thumbnail's pixel
+/// scale instead of blowing a 168×300 original up to 290×515).
+@derive(Copy, Eq)
+pub struct GridGeometry {
+    pub cols: u64
+    pub col_w: f32
+    pub img_long: f32
+    pub portrait: bool
+}
+
+priv fn portrait_factor(w: i64, h: i64) -> f32 {
+    if w <= 0i64 || h <= 0i64 || h <= w { return 0.5625 }
+    let f = w.to_f32() / h.to_f32()
+    std.num.max<f32>(0.54, std.num.min<f32>(1.0, f))
+}
+
+/// True when at least one card has known dimensions and every card with known
+/// dimensions is portrait. Mixed or unknown-only sets are landscape-laid-out.
+pub fn cards_all_portrait(cards: [haven.ui.vm.CardVm]) -> bool {
+    let any = false
+    for c in cards {
+        if c.width > 0i64 && c.height > 0i64 {
+            if c.height <= c.width {
+                return false
+            }
+            any = true
+        }
+    }
+    any
+}
+
+/// Layout for a known orientation hint (used for the loading skeleton):
+/// portrait columns use the 9:16 tile (`min_long * 0.5625 + 16` wide), giving
+/// more, narrower columns whose long side matches the landscape layout.
+pub fn grid_layout_hint(avail: f32, size: haven.ui.msg.CardSize, portrait: bool) -> GridGeometry {
+    let min_long: f32 = std.num.max<f32>(1.0, card_min_width(size) - 16.0)
+    if portrait {
+        let min_col = min_long * 0.5625 + 16.0
+        let cols = grid_cols(avail, min_col)
+        let col_w = card_width_for(avail, cols)
+        let img_long = std.num.max<f32>(1.0, (col_w - 16.0) / 0.5625)
+        GridGeometry { cols: cols, col_w: col_w, img_long: img_long, portrait: true }
+    } else {
+        let cols = grid_cols(avail, card_min_width(size))
+        let col_w = card_width_for(avail, cols)
+        GridGeometry { cols: cols, col_w: col_w, img_long: std.num.max<f32>(1.0, col_w - 16.0), portrait: false }
+    }
+}
+
+/// Layout for the current visible cards: portrait columns only when every
+/// sized card is portrait; mixed sets (All displays) keep landscape columns
+/// and centre the narrower portrait cards inside them.
+pub fn grid_layout(avail: f32, size: haven.ui.msg.CardSize, cards: [haven.ui.vm.CardVm]) -> GridGeometry {
+    let portrait = cards_all_portrait(cards)
+    let base = grid_layout_hint(avail, size, portrait)
+    if !portrait {
+        return base
+    }
+    // Fatter portrait sets (2:3, 10:16, …) widen the factor so no card
+    // overflows its column; 9:16 keeps exactly 0.5625 and the landscape scale.
+    let factor: f32 = 0.5625
+    for c in cards {
+        factor = std.num.max<f32>(factor, portrait_factor(c.width, c.height))
+    }
+    let img_long = std.num.max<f32>(1.0, (base.col_w - 16.0) / factor)
+    GridGeometry { cols: base.cols, col_w: base.col_w, img_long: img_long, portrait: true }
+}
+
+// ---------------------------------------------------------------------------
+// Action helpers (pending data for scheduled .Run* messages)
+// ---------------------------------------------------------------------------
+
+pub fn App.begin_apply(mut s: App, index: u64, display_1based: u64) -> bool {
+    if index >= s.all_items.len() || s.busy_apply {
+        return false
+    }
+    s.pending_apply_ix = index
+    s.pending_apply_display = if display_1based > 0u64 { display_1based } else { s.target }
+    s.busy_apply = true
+    s.status_kind = haven.model.StatusKind.None
+    s.status_text = ""
+    true
+}
+
+pub fn App.begin_download(mut s: App, index: u64) -> bool {
+    if index >= s.all_items.len() || s.busy_download || s.is_local(s.all_items[index].id) {
+        return false
+    }
+    s.pending_download_ix = index
+    s.busy_download = true
+    true
+}
+
+pub fn App.set_status(mut s: App, kind: haven.model.StatusKind, text: str) {
+    s.status_kind = kind
+    s.status_text = text.clone()
+}
+
+pub fn App.clear_status(mut s: App) {
+    s.status_kind = haven.model.StatusKind.None
+    s.status_text = ""
+}

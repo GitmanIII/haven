@@ -1,0 +1,210 @@
+namespace haven.core.apply
+
+// Downloading wallpapers and applying them per display (Haven background
+// plugin) or globally (omarchy theme bg set fallback).
+
+priv fn cmd_ok(program: str, args: [str], timeout_s: u64) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        cmd.args.push(a.clone())
+    }
+    cmd.timeout_ns = timeout_s * 1_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return false
+    }
+    r.status is std.sys.Exit.Code { code: 0 }
+}
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => return false
+    }
+}
+
+priv fn image_ext(w: haven.model.Wallpaper) -> str {
+    let ft = w.file_type
+    if ft == "image/png" {
+        return "png"
+    }
+    if ft == "image/webp" {
+        return "webp"
+    }
+    if ft == "image/jpeg" || ft == "image/jpg" {
+        return "jpg"
+    }
+    let p = std.text.ascii_lower_str(w.path)
+    if p.ends_with(".png") {
+        return "png"
+    }
+    if p.ends_with(".webp") {
+        return "webp"
+    }
+    if p.ends_with(".jpg") || p.ends_with(".jpeg") {
+        return "jpg"
+    }
+    "jpg"
+}
+
+/// Pure destination path: <dir>/<id>.<ext> (jpg/png/webp, default jpg).
+pub fn download_path(w: haven.model.Wallpaper, dir: str) -> str {
+    let ext = image_ext(w)
+    let name = "${w.id}.${ext}"
+    if dir.len() == 0 {
+        name
+    } else {
+        std.path.join(dir, name)
+    }
+}
+
+/// Wallhaven's `large` thumbnail (432×243) is a 16:9 centre crop; only exact
+/// 16:9 landscape wallpapers (3840×2160, 2560×1440, …) fill it without any
+/// cropping. Everything else (portrait 9:16, 16:10, ultrawide, …) must use
+/// `thumbs.original`, which keeps the wallpaper's real aspect ratio (max side
+/// 300 px) and shows the whole image.
+pub fn uses_wide_thumb(w: haven.model.Wallpaper) -> bool {
+    w.width > 0i64 && w.height > 0i64 && w.width * 9i64 == w.height * 16i64
+}
+
+/// Format-true thumbnail URL for a wallpaper: `thumbs.large` for exact 16:9
+/// landscape wallpapers, otherwise `thumbs.original` (falling back to
+/// `thumbs.large` when the original URL is missing).
+pub fn thumb_url(w: haven.model.Wallpaper) -> str {
+    if uses_wide_thumb(w) && w.thumb_large.len() > 0 {
+        return w.thumb_large.clone()
+    }
+    if w.thumb_original.len() > 0 {
+        return w.thumb_original.clone()
+    }
+    w.thumb_large.clone()
+}
+
+/// Cache file for a decoded wallpaper thumbnail. `.aspect.jpg` is the
+/// format-true thumbnail cache; older `.jpg` files were 16:9 crops and are
+/// deliberately not reused.
+pub fn thumb_path(id: str) -> str needs { std.sys.Env } {
+    std.path.join(haven.core.paths.thumbs_dir(), "${id}.aspect.jpg")
+}
+
+/// Download the format-true thumbnail to the cache if missing.
+pub fn fetch_thumb(w: haven.model.Wallpaper) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let dest = thumb_path(w.id)
+    if file_exists(dest) {
+        return true
+    }
+    let url = thumb_url(w)
+    if url.len() == 0 {
+        return false
+    }
+    haven.core.net.download(url, dest, 30) && file_exists(dest)
+}
+
+/// Download the full-resolution wallpaper unless already present; returns the
+/// absolute path on disk.
+pub fn fetch_image(w: haven.model.Wallpaper, cfg: haven.model.Config) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let dir = haven.core.paths.wallpaper_dir(cfg)
+    let dest = download_path(w, dir)
+    if !file_exists(dest) {
+        if w.path.len() == 0 {
+            fail haven.model.err("This wallpaper has no downloadable image.")
+        }
+        let ok = haven.core.net.download(w.path, dest, 120)
+        if !ok || !file_exists(dest) {
+            fail haven.model.err("Couldn't download wallpaper ${w.id}.")
+        }
+    }
+    std.path.resolve(dest) catch {
+        std.sys.IoError { .. } => dest.clone()
+    }
+}
+
+/// True when the running shell exposes Haven's per-display background API.
+/// Must be called WITHOUT -q: quiet mode exits 0 even when the method is
+/// missing, while plain mode exits 1 ("Function not found.").
+pub fn service_available() -> bool needs { std.sys.Process } {
+    cmd_ok("omarchy-shell", ["background", "assignments"], 3)
+}
+
+@derive(Eq)
+pub struct ApplyOutcome {
+    pub path: str,
+    pub display_label: str,
+    pub per_screen: bool,
+    pub used_fallback: bool,
+    pub assignments: haven.model.AssignmentFile,
+}
+
+/// Apply `w` to monitor `m`: save both assignment keys, then either refresh the
+/// per-display service or fall back to the global `omarchy theme bg set`.
+pub fn apply_display(m: haven.model.Monitor, w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let path = fetch_image(w, cfg)?
+    let current = haven.core.store.load_assignments()
+    let updated = haven.core.store.set_assignment(current, m, w.id, path)
+    if !haven.core.store.save_assignments(updated) {
+        fail haven.model.err("Couldn't save the display assignment.")
+    }
+    let service = service_available()
+    let used_fallback = !service
+    if service {
+        let _ = cmd_ok("omarchy-shell", ["-q", "background", "refresh"], 5)
+    } else {
+        let _ = cmd_ok("omarchy", ["theme", "bg", "set", path.clone()], 20)
+    }
+    ApplyOutcome {
+        path: path,
+        display_label: m.name.clone(),
+        per_screen: service,
+        used_fallback: used_fallback,
+        assignments: updated,
+    }
+}
+
+/// Apply `w` globally: fetch, clear all per-display assignments, set the global
+/// background through omarchy (fallback: the background IPC directly).
+pub fn apply_all(w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let path = fetch_image(w, cfg)?
+    let current = haven.core.store.load_assignments()
+    let cleared = haven.core.store.clear_all_assignments(current)
+    if !haven.core.store.save_assignments(cleared) {
+        fail haven.model.err("Couldn't save the display assignments.")
+    }
+    let per_screen = service_available()
+    if !cmd_ok("omarchy", ["theme", "bg", "set", path.clone()], 20) {
+        if !cmd_ok("omarchy-shell", ["-q", "background", "set", path.clone()], 10) {
+            fail haven.model.err("Couldn't set the wallpaper on all displays.")
+        }
+    }
+    ApplyOutcome {
+        path: path,
+        display_label: "all displays",
+        per_screen: per_screen,
+        used_fallback: false,
+        assignments: cleared,
+    }
+}
+
+/// Remove a display's assignments, save, and refresh the background service.
+pub fn clear_display(m: haven.model.Monitor) -> haven.model.AssignmentFile needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let current = haven.core.store.load_assignments()
+    let updated = haven.core.store.clear_assignment(current, m)
+    if !haven.core.store.save_assignments(updated) {
+        fail haven.model.err("Couldn't save the display assignment.")
+    }
+    let _ = cmd_ok("omarchy-shell", ["-q", "background", "refresh"], 5)
+    updated
+}
+
+pub fn download_only(w: haven.model.Wallpaper, cfg: haven.model.Config) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    fetch_image(w, cfg)?
+}
+
+/// Best-effort xdg-open in the background; never blocks the app.
+pub fn open_url(url: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    cmd.args.push("-c")
+    cmd.args.push("xdg-open '${url}' >/dev/null 2>&1 &")
+    cmd.timeout_ns = 2_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return false
+    }
+    r.status is std.sys.Exit.Code { code: 0 }
+}

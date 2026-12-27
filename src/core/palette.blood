@@ -1,0 +1,131 @@
+namespace haven.core.palette
+
+// Always returns eight #rrggbb swatches for the palette strip/inspector.
+
+const HEX_DIGITS: str = "0123456789abcdef"
+
+priv fn hex_val(c: u8) -> i64 {
+    if c >= '0' && c <= '9' {
+        return (c - '0').to_i64()
+    }
+    if c >= 'a' && c <= 'f' {
+        return (c - 'a').to_i64() + 10
+    }
+    if c >= 'A' && c <= 'F' {
+        return (c - 'A').to_i64() + 10
+    }
+    -1
+}
+
+/// Trim, drop an optional leading '#', require 6 hex digits, lowercase.
+pub fn normalize_hex(raw: str) -> str {
+    let s = raw.trim()
+    let start: u64 = if s.len() > 0 && s.byte(0) == '#' { 1 } else { 0 }
+    if s.len() - start != 6 {
+        return ""
+    }
+    let out: str = "#"
+    for i in start..s.len() {
+        let c = std.text.ascii_lower(s.byte(i))
+        if c >= 128 || hex_val(c) < 0 {
+            return ""
+        }
+        out.push_byte(c)
+    }
+    out
+}
+
+priv fn parse_rgb(hex: str) -> (i64, i64, i64) {
+    let r = hex_val(hex.byte(1)) * 16 + hex_val(hex.byte(2))
+    let g = hex_val(hex.byte(3)) * 16 + hex_val(hex.byte(4))
+    let b = hex_val(hex.byte(5)) * 16 + hex_val(hex.byte(6))
+    (r, g, b)
+}
+
+priv fn push_hex_byte(mut out: str, value: i64) {
+    let v = value
+    if v < 0 {
+        v = 0
+    }
+    if v > 255 {
+        v = 255
+    }
+    let hi = (v / 16).to_u64()
+    let lo = (v % 16).to_u64()
+    out.push(HEX_DIGITS[hi..hi + 1])
+    out.push(HEX_DIGITS[lo..lo + 1])
+}
+
+priv fn to_hex(r: i64, g: i64, b: i64) -> str {
+    let out: str = "#"
+    push_hex_byte(mut out, r)
+    push_hex_byte(mut out, g)
+    push_hex_byte(mut out, b)
+    out
+}
+
+priv fn mix_channel(c: i64, target: i64, amount: i64) -> i64 {
+    (c * (100 - amount) + target * amount + 50) / 100
+}
+
+/// Mix `hex` toward `target` (0 black / 255 white) by `amount` percent.
+pub fn mix_toward(hex: str, target: i64, amount: i64) -> str {
+    let norm = normalize_hex(hex)
+    if norm.len() != 7 {
+        return "#808080"
+    }
+    let (r, g, b) = parse_rgb(norm)
+    let t = if target >= 128 { 255 } else { 0 }
+    to_hex(mix_channel(r, t, amount), mix_channel(g, t, amount), mix_channel(b, t, amount))
+}
+
+fn neutral_ramp() -> Vec<str> {
+    ["#161c28", "#1f2838", "#2a3548", "#3a475e", "#52627c", "#6f809b", "#96a5bd", "#c4cfdf"]
+}
+
+/// Eight swatches: normalized wallpaper colors first (deduped), padded with
+/// derived light/dark tones, or a neutral ramp when there are no colors.
+pub fn swatches(w: haven.model.Wallpaper) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = w.colors.len()
+    for i in 0..n {
+        let norm = normalize_hex(w.colors[i])
+        if norm.len() == 7 && !out.contains(norm.clone()) {
+            out.push(norm)
+        }
+        if out.len() == 8 {
+            return out
+        }
+    }
+    if out.len() == 0 {
+        return neutral_ramp()
+    }
+    let src = out.clone()
+    let src_n = src.len()
+    let attempt = 0u64
+    while out.len() < 8 && attempt < 200 {
+        attempt += 1
+        let idx = (attempt - 1) % src_n
+        let level = (attempt - 1) / src_n
+        let toward = if level % 2 == 0 { 255 } else { 0 }
+        let amount = 25 + 12 * (level / 2).to_i64()
+        let capped = if amount > 97 { 97 } else { amount }
+        let candidate = mix_toward(src[idx], toward, capped)
+        if !out.contains(candidate.clone()) {
+            out.push(candidate)
+        }
+    }
+    if out.len() < 8 {
+        let ramp = neutral_ramp()
+        let rn = ramp.len()
+        for i in 0..rn {
+            if out.len() >= 8 {
+                break
+            }
+            if !out.contains(ramp[i].clone()) {
+                out.push(ramp[i].clone())
+            }
+        }
+    }
+    out
+}

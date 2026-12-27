@@ -1,0 +1,26 @@
+namespace haven.tests
+
+test "ratio helpers" {
+    assert haven.model.ratio_of(3840i64, 2160i64) == "16x9"
+    assert haven.model.ratio_of(1440i64, 2560i64) == "9x16"
+    assert haven.model.ratio_supported("16x9")
+    assert haven.model.ratio_supported("9x16")
+    assert !haven.model.ratio_supported("11x5")
+}
+
+test "labels" {
+    assert haven.model.pixels_label(2560i64, 1440i64) == "2560 × 1440"
+    assert haven.model.bytes_label(12437649i64) == "11.9 MB"
+    assert haven.model.file_ext_label("image/png") == "PNG"
+    assert haven.model.purity_code(haven.model.Purity.Nsfw) == 111u64
+    assert haven.model.cats_code(7u8) == "111"
+    assert haven.model.cats_code(2u8) == "010"
+}
+
+test "swatches and hex" {
+    let sw = haven.model.color_swatches()
+    assert sw.len() == 12u64
+    let c = haven.ui.theme.hex("#7aa2f7")
+    assert c.a > 0.9
+    assert haven.ui.theme.hash_hex("cc3333") == "#cc3333"
+}

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Haven
+GenericName=Wallpaper Manager
+Comment=Wallhaven wallpapers for every Omarchy display
+Exec=haven
+Icon=haven
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=wallpaper;wallhaven;omarchy;hyprland;display;
+StartupNotify=false

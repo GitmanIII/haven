@@ -1,0 +1,55 @@
+namespace haven.ui.vm
+
+// View models built by the app shell (02_ui_shell) from App state and handed to
+// the presentation modules (03_ui_cards: cards.blood, inspector.blood).
+// Lead-owned contract: keep fields stable.
+
+/// One wallpaper card in the results grid.
+@derive(Eq)
+pub struct CardVm {
+    pub index: u64            // index into App.all_items -> sent back in Msg.Select / Favorite / Apply
+    pub id: str
+    pub resolution: str       // "3840 × 2160"
+    pub width: i64            // wallpaper pixel width (drives the card's aspect format)
+    pub height: i64           // wallpaper pixel height
+    pub source: str           // "Wallhaven" | "Local" | "Favorite"
+    pub palette: Vec<str>     // 8 hex colors "#rrggbb"
+    pub favorite: bool
+    pub selected: bool
+    pub assigned: bool        // currently shown on the target display (or any display when target=all)
+    pub image: ui.ImageId
+}
+
+/// Per-display row inside the inspector ("SET FOR A DISPLAY").
+@derive(Eq)
+pub struct InspectorDisplayVm {
+    pub index: u64            // 1-based
+    pub name: str
+    pub resolution: str       // "3840 × 2160"
+    pub orientation: str      // "landscape" | "portrait"
+    pub is_target: bool
+    pub shows_this: bool      // this wallpaper is currently assigned to this display
+    pub assigned_id: str
+    pub image: ui.ImageId     // that display's current thumb, or none
+}
+
+/// Everything the inspector needs for the selected wallpaper.
+@derive(Eq)
+pub struct InspectorVm {
+    pub index: u64
+    pub wallpaper: haven.model.Wallpaper
+    pub palette: Vec<str>     // 8 hex colors "#rrggbb"
+    pub image: ui.ImageId
+    pub favorite: bool
+    pub is_local: bool
+    pub tags_loaded: bool
+    pub command: str          // "haven set 6lqlqw --display DP-4" / "--display all"
+    pub target_label: str     // "DP-4" or "all displays"
+    pub target_is_all: bool
+    pub displays: Vec<InspectorDisplayVm>
+    pub service_ok: bool      // per-display background service is active
+    pub busy_apply: bool
+    pub busy_download: bool
+    pub status_kind: haven.model.StatusKind
+    pub status_text: str
+}

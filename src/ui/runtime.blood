@@ -1,0 +1,451 @@
+namespace haven.ui.runtime
+
+// Runner loop, startup wiring, message update, and between-turn thumbnail
+// decode/upload pump (DESIGN.md §7, MODEL.md "02_ui_shell").
+
+fn shell(s: haven.ui.state.App, mut sh: ui.app.Shell<ui.app.Main, haven.ui.msg.Msg>) {
+    sh.window_with(ui.app.MAIN, "Haven", ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size.new(1440.0, 900.0)
+            min: .Some(ui.app.Size.new(1100.0, 700.0))
+        }
+    })
+    if !s.started {
+        sh.at("boot", 0u64, haven.ui.msg.Msg.Tick)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { ui.WindowHost } {
+            let r = ui.app.Runner.open<ui.app.Main, haven.ui.msg.Msg>()
+            defer r.close()
+            let st = haven.ui.state.App {}
+            st.query_box = std.hot.box_new<str>("")
+            defer std.hot.box_drop<str>(st.query_box)
+
+            // Dev hooks for screenshots, read once at startup.
+            match std.sys.Env.var("HAVEN_TAB") {
+                .Some(v) => {
+                    if v == "favorites" {
+                        st.tab = haven.ui.msg.SourceTab.Favorites
+                    } else if v == "local" {
+                        st.tab = haven.ui.msg.SourceTab.Local
+                    } else if v == "all" {
+                        st.tab = haven.ui.msg.SourceTab.All
+                    } else if v == "wallhaven" {
+                        st.tab = haven.ui.msg.SourceTab.Wallhaven
+                    }
+                }
+                .None => {}
+            }
+            match std.sys.Env.var("HAVEN_TARGET") {
+                .Some(v) => {
+                    let n = std.num.parse_u64(v) ?? 0u64
+                    st.target = n
+                }
+                .None => {}
+            }
+            match std.sys.Env.var("HAVEN_RES") {
+                .Some(v) => {
+                    if v == "exact" {
+                        st.res_mode = haven.model.ResMode.Exact
+                    } else if v == "any" {
+                        st.res_mode = haven.model.ResMode.Any
+                    } else if v == "atleast" || v == "at_least" {
+                        st.res_mode = haven.model.ResMode.AtLeast
+                    }
+                }
+                .None => {}
+            }
+
+            while r.next(
+                mut st,
+                shell,
+                haven.ui.shell.draw,
+                { mut s, move msg, mut cmds => {
+                    match move msg {
+                        .Quit => cmds.quit(),
+                        .Tick => {
+                            if !s.started {
+                                s.started = true
+                                s.config = haven.core.store.load_config()
+                                s.api_key = haven.core.store.api_key(s.config.clone())
+                                s.favorites = haven.core.store.load_favorites()
+                                s.library = haven.core.store.load_library()
+                                s.assignments = haven.core.store.load_assignments()
+                                s.monitors = haven.core.monitors.load()
+                                if s.target > s.monitors.len() {
+                                    s.target = 0u64
+                                }
+                                s.service_ok = haven.core.apply.service_available()
+                                s.rebuild_preserve()
+                                s.loading = true
+                                s.error_text = ""
+                                s.schedule_detail(mut cmds)
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            } else {
+                                s.tick_armed = false
+                                let cands = s.thumb_candidates()
+                                let limit = std.num.min<u64>(4u64, cands.len())
+                                for i in 0..limit {
+                                    let w = cands[i].clone()
+                                    let id = w.id.clone()
+                                    if haven.core.apply.fetch_thumb(w) {
+                                        s.enqueue_decode(id)
+                                    } else {
+                                        s.thumb_failed.insert(id, true)
+                                    }
+                                }
+                                if s.has_detail_work() {
+                                    s.schedule_detail(mut cmds)
+                                }
+                                if s.tick_has_work() {
+                                    s.tick_armed = true
+                                    cmds.after(std.time.millis(40), .Tick)
+                                }
+                            }
+                        }
+                        .Nav(nav) => {
+                            s.nav(nav)
+                            s.schedule_detail(mut cmds)
+                            s.schedule_tick(mut cmds)
+                        }
+                        .Tab(tab) => {
+                            s.set_tab(tab)
+                            s.schedule_detail(mut cmds)
+                            s.schedule_tick(mut cmds)
+                        }
+                        .CardSize(size) => {
+                            s.set_card_size(size)
+                        }
+                        .Target(t) => {
+                            if s.set_target(t) {
+                                if s.active_filter() {
+                                    s.begin_query()
+                                    cmds.after(std.time.millis(16), .RunSearch)
+                                }
+                            }
+                        }
+                        .ResMode(mode) => {
+                            if s.set_res_mode(mode) {
+                                if s.active_filter() {
+                                    s.begin_query()
+                                    cmds.after(std.time.millis(16), .RunSearch)
+                                }
+                            }
+                        }
+                        .Color(ix) => {
+                            if s.set_color(ix) {
+                                if s.active_filter() {
+                                    s.begin_query()
+                                    cmds.after(std.time.millis(16), .RunSearch)
+                                }
+                            }
+                        }
+                        .CycleSort => {
+                            let _ = s.cycle_sort()
+                            if s.active_filter() {
+                                s.begin_query()
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            }
+                        }
+                        .CyclePurity => {
+                            let _ = s.cycle_purity()
+                            if s.active_filter() {
+                                s.begin_query()
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            }
+                        }
+                        .CycleCats => {
+                            let _ = s.cycle_cats()
+                            if s.active_filter() {
+                                s.begin_query()
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            }
+                        }
+                        .QueryEdited => {
+                            if s.query_box != 0u64 {
+                                let text = std.hot.with_box_mut<str, str>(s.query_box, |mut cell| cell.clone())
+                                s.set_query(text)
+                                if !(s.tab is .Wallhaven) {
+                                    s.schedule_detail(mut cmds)
+                                    s.schedule_tick(mut cmds)
+                                }
+                            }
+                        }
+                        .QuerySubmit => {
+                            if s.query_box != 0u64 {
+                                let text = std.hot.with_box_mut<str, str>(s.query_box, |mut cell| cell.clone())
+                                s.set_query(text)
+                            }
+                            if s.tab is .Wallhaven || s.tab is .All {
+                                s.begin_query()
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            } else {
+                                s.schedule_detail(mut cmds)
+                                s.schedule_tick(mut cmds)
+                            }
+                        }
+                        .SearchMore => {
+                            if s.meta.page < s.meta.last_page && !s.loading_more && !s.loading {
+                                s.pending_append = true
+                                s.loading_more = true
+                                cmds.after(std.time.millis(16), .RunSearch)
+                            }
+                        }
+                        .Refresh => {
+                            s.reset_thumb_failures()
+                            s.monitors = haven.core.monitors.load()
+                            if s.target > s.monitors.len() {
+                                s.target = 0u64
+                            }
+                            s.assignments = haven.core.store.load_assignments()
+                            s.service_ok = haven.core.apply.service_available()
+                            s.begin_query()
+                            cmds.after(std.time.millis(16), .RunSearch)
+                        }
+                        .Select(ix) => {
+                            if s.select_index(ix) {
+                                s.schedule_detail(mut cmds)
+                                s.schedule_tick(mut cmds)
+                            }
+                        }
+                        .Favorite(ix) => {
+                            if s.toggle_favorite_at(ix) {
+                                let _ = haven.core.store.save_favorites(s.favorites)
+                                s.schedule_detail(mut cmds)
+                                s.schedule_tick(mut cmds)
+                            }
+                        }
+                        .Apply(ix) => {
+                            if s.begin_apply(ix, 0u64) {
+                                cmds.after(std.time.millis(16), .RunApply)
+                            }
+                        }
+                        .ApplyTo(ix, display_ix) => {
+                            if display_ix >= 1u64 && display_ix <= s.monitors.len() {
+                                if s.begin_apply(ix, display_ix) {
+                                    cmds.after(std.time.millis(16), .RunApply)
+                                }
+                            }
+                        }
+                        .Download(ix) => {
+                            if s.begin_download(ix) {
+                                cmds.after(std.time.millis(16), .RunDownload)
+                            }
+                        }
+                        .OpenPage(ix) => {
+                            if ix < s.all_items.len() {
+                                let id = s.all_items[ix].id.clone()
+                                let url0 = s.all_items[ix].url.clone()
+                                let url = if url0.len() > 0 { url0 } else { "https://wallhaven.cc/w/${id}" }
+                                let _ = haven.core.apply.open_url(url)
+                            }
+                        }
+                        .ClearDisplay(d) => {
+                            if d >= 1u64 && d <= s.monitors.len() {
+                                s.pending_clear_display = d
+                                s.status_kind = haven.model.StatusKind.None
+                                s.status_text = ""
+                                cmds.after(std.time.millis(16), .RunClearDisplay)
+                            }
+                        }
+                        .RunSearch => {
+                            let append = s.pending_append
+                            s.pending_append = false
+                            let page = if append { s.meta.page + 1u64 } else { 1u64 }
+                            if !append {
+                                s.seed = ""
+                            }
+                            let q = s.query_of(page)
+                            let outcome = try haven.core.wallhaven.search(q, s.monitors, s.api_key.clone())
+                            match outcome {
+                                .Ok(res) => {
+                                    s.apply_search_result(move res, append)
+                                    s.schedule_tick(mut cmds)
+                                    s.schedule_detail(mut cmds)
+                                },
+                                .Err(err) => {
+                                    let text = match err {
+                                        haven.model.CoreError.Message { text } => text
+                                    }
+                                    s.apply_search_error(text, append)
+                                    s.schedule_tick(mut cmds)
+                                    s.schedule_detail(mut cmds)
+                                },
+                            }
+                        }
+                        .RunDetail => {
+                            let id = if s.detail_inflight.len() > 0 {
+                                s.detail_inflight.clone()
+                            } else {
+                                s.selected_id()
+                            }
+                            s.detail_inflight = ""
+                            if id.len() > 0 && !s.detail_done.contains(id) {
+                                let outcome = try haven.core.wallhaven.detail(id.clone(), s.api_key.clone())
+                                match outcome {
+                                    .Ok(w) => {
+                                        s.merge_detail(w)
+                                        if s.favorites.len() > 0 {
+                                            let _ = haven.core.store.save_favorites(s.favorites)
+                                        }
+                                        if s.library.len() > 0 {
+                                            let _ = haven.core.store.save_library(s.library)
+                                        }
+                                    },
+                                    .Err(_err) => {},
+                                }
+                                s.detail_done.insert(id, true)
+                            }
+                            s.schedule_detail(mut cmds)
+                        }
+                        .RunApply => {
+                            let ix = s.pending_apply_ix
+                            let d = s.pending_apply_display
+                            if ix < s.all_items.len() {
+                                let w = s.all_items[ix].clone()
+                                if d >= 1u64 && d <= s.monitors.len() {
+                                    let m = s.monitors[d - 1u64].clone()
+                                    let outcome = try haven.core.apply.apply_display(m, w.clone(), s.config.clone())
+                                    match outcome {
+                                        .Ok(out) => {
+                                            s.assignments = out.assignments
+                                            let text = "✓ Set on ${out.display_label} — ${out.path}"
+                                            s.set_status(haven.model.StatusKind.Good, text)
+                                            let added = s.ensure_in_library(w.clone())
+                                            if added {
+                                                let _ = haven.core.store.save_library(s.library)
+                                                s.rebuild_preserve()
+                                            }
+                                            let id = w.id.clone()
+                                            let _ = s.thumb_failed.remove(id)
+                                        },
+                                        .Err(err) => {
+                                            let text = match err {
+                                                haven.model.CoreError.Message { text } => text
+                                            }
+                                            s.set_status(haven.model.StatusKind.Bad, text)
+                                        },
+                                    }
+                                } else {
+                                    let outcome = try haven.core.apply.apply_all(w.clone(), s.config.clone())
+                                    match outcome {
+                                        .Ok(out) => {
+                                            s.assignments = out.assignments
+                                            let text = "✓ Set on ${out.display_label} — ${out.path}"
+                                            s.set_status(haven.model.StatusKind.Good, text)
+                                            let added = s.ensure_in_library(w.clone())
+                                            if added {
+                                                let _ = haven.core.store.save_library(s.library)
+                                                s.rebuild_preserve()
+                                            }
+                                        },
+                                        .Err(err) => {
+                                            let text = match err {
+                                                haven.model.CoreError.Message { text } => text
+                                            }
+                                            s.set_status(haven.model.StatusKind.Bad, text)
+                                        },
+                                    }
+                                }
+                            } else {
+                                s.set_status(haven.model.StatusKind.Bad, "Couldn't apply — wallpaper is no longer listed.")
+                            }
+                            s.busy_apply = false
+                            s.schedule_tick(mut cmds)
+                            s.schedule_detail(mut cmds)
+                        }
+                        .RunDownload => {
+                            let ix = s.pending_download_ix
+                            if ix < s.all_items.len() {
+                                let w = s.all_items[ix].clone()
+                                let outcome = try haven.core.apply.download_only(w.clone(), s.config.clone())
+                                match outcome {
+                                    .Ok(path) => {
+                                        let text = "✓ Downloaded ${path}"
+                                        s.set_status(haven.model.StatusKind.Good, text)
+                                        let added = s.ensure_in_library(w.clone())
+                                        if added {
+                                            let _ = haven.core.store.save_library(s.library)
+                                            s.rebuild_preserve()
+                                        }
+                                    },
+                                    .Err(err) => {
+                                        let text = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                        s.set_status(haven.model.StatusKind.Bad, text)
+                                    },
+                                }
+                            }
+                            s.busy_download = false
+                            s.schedule_tick(mut cmds)
+                            s.schedule_detail(mut cmds)
+                        }
+                        .RunClearDisplay => {
+                            let d = s.pending_clear_display
+                            if d >= 1u64 && d <= s.monitors.len() {
+                                let m = s.monitors[d - 1u64].clone()
+                                let name = m.name.clone()
+                                let outcome = try haven.core.apply.clear_display(m)
+                                match outcome {
+                                    .Ok(file) => {
+                                        s.assignments = file
+                                        let text = "✓ Cleared ${name}"
+                                        s.set_status(haven.model.StatusKind.Good, text)
+                                    },
+                                    .Err(err) => {
+                                        let text = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                        s.set_status(haven.model.StatusKind.Bad, text)
+                                    },
+                                }
+                            }
+                        }
+                    }
+                } },
+            ) {
+                // Between turns: decode + upload at most 3 queued thumbnails.
+                let pumped: u64 = 0u64
+                let changed = false
+                while pumped < 3u64 && !st.decode_queue.is_empty() {
+                    let popped = try st.decode_queue.pop()
+                    match popped {
+                        .Ok(id) => {
+                            let path = haven.core.apply.thumb_path(id.clone())
+                            let read_res = try std.sys.Fs.read(path)
+                            match read_res {
+                                .Ok(bytes) => {
+                                    let decoded = try image.decode(bytes.view_of(), image.Caps.default())
+                                    match decoded {
+                                        .Ok(img) => {
+                                            let ok = r.with_window(ui.app.MAIN, { mut sh => {
+                                                let iw = img.w.to_u64()
+                                                let ih = img.h.to_u64()
+                                                let image_id = sh.upload_image(img.pixels.view_of(), iw, ih)
+                                                st.images.insert(id.clone(), image_id)
+                                                changed = true
+                                            } })
+                                            let _ = ok
+                                        },
+                                        .Err(_e) => {}
+                                    }
+                                },
+                                .Err(_e) => {}
+                            }
+                            pumped += 1u64
+                        },
+                        .Err(_e) => { pumped = 3u64 }
+                    }
+                }
+                if changed {
+                    r.invalidate(ui.app.MAIN)
+                }
+            }
+            0u8
+        }
+    }
+}

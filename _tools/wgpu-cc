@@ -1,0 +1,8 @@
+#!/bin/sh
+# Clang wrapper used as BLOOD_CC by _tools/blood: adds an rpath to
+# ~/.local/wgpu-native/lib on link steps so bin/haven finds libwgpu_native.so
+# without LD_LIBRARY_PATH (desktop launchers, CLI, tests).
+case " $* " in
+  *" -c "*|*" -S "*|*" -E "*) exec clang "$@" ;;
+  *) exec clang -Wl,-rpath,"${HOME}/.local/wgpu-native/lib" "$@" ;;
+esac

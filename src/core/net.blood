@@ -1,0 +1,75 @@
+namespace haven.core.net
+
+// Synchronous network helpers backed by curl (no TLS or HTTP stack in core).
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { .. } => return
+    }
+}
+
+/// GET a URL and return its body. Any curl failure (network, HTTP error,
+/// timeout) becomes a readable CoreError.
+pub fn get(url: str, timeout_s: u64) -> str needs { std.sys.Process } fails { haven.model.CoreError } {
+    let cmd = std.sys.command("curl")
+    cmd.args.push("-fsSL")
+    cmd.args.push("--max-time")
+    cmd.args.push("${timeout_s}")
+    cmd.args.push(url.clone())
+    cmd.timeout_ns = (timeout_s + 5) * 1_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => fail haven.model.err("Network request failed (curl could not run).")
+    }
+    if r.status is std.sys.Exit.Code { code: 0 } {
+        r.stdout.clone()
+    } else {
+        let detail = r.stderr.trim()
+        if detail.len() > 0 {
+            fail haven.model.err("Network request failed: ${detail}")
+        } else {
+            fail haven.model.err("Network request failed.")
+        }
+    }
+}
+
+/// Download `url` to `dest` (creating parent directories). True only when
+/// curl exited 0 and the file exists afterwards.
+pub fn download(url: str, dest: str, timeout_s: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let parent: str = std.path.parent(dest) ?? ""
+    if parent.len() > 0 {
+        std.sys.Fs.make_dir_all(parent) catch {
+            std.sys.IoError { .. } => return false
+        }
+    }
+    let cmd = std.sys.command("curl")
+    cmd.args.push("-fsSL")
+    cmd.args.push("--max-time")
+    cmd.args.push("${timeout_s}")
+    cmd.args.push("-o")
+    cmd.args.push(dest.clone())
+    cmd.args.push(url.clone())
+    cmd.timeout_ns = (timeout_s + 5) * 1_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return false
+    }
+    if r.status is std.sys.Exit.Code { code: 0 } {
+        std.sys.Fs.exists(dest) catch {
+            std.sys.IoError { .. } => return false
+        }
+    } else {
+        remove_quiet(dest)
+        false
+    }
+}
+
+/// Download several URLs in order; returns how many succeeded.
+pub fn download_many(urls: [str], dests: [str], timeout_s: u64) -> u64 needs { std.sys.Fs, std.sys.Process } {
+    let count = 0u64
+    let n = if urls.len() < dests.len() { urls.len() } else { dests.len() }
+    for i in 0..n {
+        if download(urls[i], dests[i], timeout_s) {
+            count += 1
+        }
+    }
+    count
+}

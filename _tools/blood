@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run Blood with wgpu-native v29 bind-mounted at /usr/local for pkg/ui's C build.
+# (pkg/ui's own build flags look in /usr/local/include and /usr/local/lib; we
+# cannot write /usr/local on this machine, so a private user+mount namespace
+# stands in. _tools/wgpu-cc also adds an rpath so binaries find libwgpu_native
+# in ~/.local/wgpu-native/lib at runtime. See _shared/research/BLOOD.md.)
+set -e
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+export PATH="$HOME/.blood/bin:$PATH"
+w="${HOME}/.local/wgpu-native"
+if [ ! -f "$w/include/webgpu/webgpu.h" ] || [ ! -f "$w/lib/libwgpu_native.so" ]; then
+  echo "_tools/blood: wgpu-native v29 missing at $w (run _tools/setup-wgpu.sh)" >&2
+  exit 1
+fi
+export BLOOD_CC="${BLOOD_CC:-$root/_tools/wgpu-cc}"
+exec unshare -r -m sh -c '
+  mount --bind "$HOME/.local/wgpu-native/include" /usr/local/include
+  mount --bind "$HOME/.local/wgpu-native/lib" /usr/local/lib
+  exec blood "$@"
+' sh "$@"

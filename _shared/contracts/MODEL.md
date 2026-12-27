@@ -1,0 +1,396 @@
+# Haven build contracts — modules, owners, interfaces
+
+Lead-owned integration contract. Every worker owns its files exclusively; do not
+edit files owned by another workstream. If an interface must change, message the
+lead (address in `_swarm/lead.md`: `hc send <address> "…"`) and keep compiling
+against the current one meanwhile.
+
+## Ownership map
+
+| Path | Owner | Purpose |
+|---|---|---|
+| `AGENTS.md`, `CONTEXT.md`, `_shared/**`, `_tools/**`, `workstreams/**`, `main.blood`, `package.blood`, `package.lock`, `assets/**`, `README.md` | Lead | routing, design, contracts, tools, entry wiring |
+| `src/model.blood`, `src/ui/theme.blood`, `src/ui/msg.blood`, `src/ui/vm.blood` | Lead (frozen) | shared types, tokens, messages, view models |
+| `src/core/*`, `tests/core_tests.blood`, `tests/fixtures/**`, `shell-plugin/**`, `_tools/install-plugin.sh` | 01_core (`core`) | monitors, Wallhaven, store, palette, apply, CLI, Quickshell plugin |
+| `src/ui/state.blood`, `src/ui/widgets.blood`, `src/ui/shell.blood`, `src/ui/runtime.blood`, `tests/ui_shell_tests.blood` | 02_ui_shell (`ui-shell`) | app state, shell layout, update logic, Runner loop, image pump |
+| `src/ui/cards.blood`, `src/ui/inspector.blood`, `tests/ui_cards_tests.blood` | 03_ui_cards (`ui-cards`) | format-true masonry cards + grid states, inspector with per-display Set/Clear rows |
+| `workstreams/04_integration/**`, `README.md`, final wiring & install | 04_integration (lead) | assemble, verify, package, docs |
+
+Rules:
+- All Blood commands go through `_tools/blood`, `_tools/check.sh`,
+  `_tools/test.sh`, `_tools/build.sh`, `_tools/look.sh` (wgpu wrapper — see
+  `_shared/research/BLOOD.md`). Never run bare `blood` for ui builds.
+- Read `_shared/design/DESIGN.md` (the look + behavior), your workstream
+  `CONTEXT.md`, and the relevant `_shared/research/*.md` before coding.
+- Never spawn sub-agents. Report to the lead with `hc send <address from _swarm/lead.md> "<short report>"`
+  when done, blocked, or if a contract is wrong. Keep the report under ~15 lines
+  and name files/tests/screenshots.
+- `src/ui/msg.blood`, `src/ui/vm.blood`, `src/model.blood`, `src/ui/theme.blood`
+  are frozen. Missing helper? Put it in your own module.
+
+## Shared model (`haven.model`, `src/model.blood`)
+
+- Enums: `Orientation {Landscape, Portrait, Square}`, `Purity {Sfw, Sketchy,
+  Nsfw}`, `SortKey {Latest, Relevance, Top, Views, Favorites, Random}`,
+  `ResMode {AtLeast, Exact, Any}`, `StatusKind {None, Info, Good, Bad}`,
+  `CoreError.Message { text }` (+ `err(text)` helper).
+- `Monitor { name, description, make, model, serial, x, y, raw_w, raw_h,
+  width, height, scale, transform, focused, portrait, key, ratio }`
+  (`width`/`height` are effective pixels after rotation; `key` = serial-first
+  `make:model:serial` else `name`; `ratio` = "16x9"/"9x16"). Helpers:
+  `m.orientation()`, `m.res_label()`, `m.logical_w()`, `m.logical_h()`,
+  `m.orientation_word()`.
+- `Wallpaper { id, url, short_url, path, thumb_large, thumb_small,
+  thumb_original, resolution, width, height, ratio, category, purity,
+  file_size, file_type, created_at, views, favorites, colors, tags, source }`
+  (`@derive(Eq, std.Json)`).
+- `SearchQuery { text, color, cats, purity, sorting, page, seed, target,
+  res_mode }` — `color` is a Wallhaven hex without `#` or `""`; `cats` bitmask
+  (1 general, 2 anime, 4 people); `seed` empty unless random paging; `target` 0
+  = all displays, i+1 = monitor i.
+- `SearchMeta { page, last_page, per_page, total, seed }`,
+  `SearchResult { items, meta }`.
+- `Assignment { id, path }`, `AssignmentFile { version, displays: Map<str,
+  Assignment> }`, `LibraryFile { version, items }`, `Config { api_key,
+  wallpaper_dir }`.
+- Helpers: `ratio_of(w,h)`, `ratio_supported(r)`, `color_swatches()` (12),
+  `pixels_label`, `bytes_label`, `file_ext_label`, `category_label`,
+  `*_label/next/code` for filters, `cats_code/label/next`.
+
+## 01_core API (worker `core`, namespace prefix `haven.core.`)
+
+All functions are synchronous. Network ones shell out to `curl` via
+`std.sys.Process` (`_shared/research/BLOOD.md` has the verified snippet).
+`fails { haven.model.CoreError }` for fallible ones (`catch { haven.model.CoreError.Message { text } => … }`
+or `e => e.text`? — catch variant or `ee => ee.text`; check language guide).
+
+### `src/core/monitors.blood` — `haven.core.monitors`
+- `pub fn parse(json: str) -> Vec<haven.model.Monitor>` — pure; `hyprctl
+  monitors all -j` array → enabled, non-mirrored monitors; transforms
+  1/3/5/7 swap raw w/h; portrait = effective h > w; key/ratio as above.
+- `pub fn load() -> Vec<haven.model.Monitor>` — runs `hyprctl monitors all -j`;
+  empty Vec on any failure (no crash without Hyprland).
+
+### `src/core/wallhaven.blood` — `haven.core.wallhaven`
+- `pub fn build_query(q: haven.model.SearchQuery, monitors: [haven.model.Monitor]) -> str`
+  — pure URL query string (no leading `?`, no `apikey`): always includes
+  `categories`, `purity`, `sorting`; `sorting=relevance` with empty trimmed
+  `q` becomes `date_added`; adds `order=desc`, `topRange=1M` only for toplist;
+  `q` when non-empty; `colors` when non-empty; constraint per DESIGN §6
+  (`atleast`/`resolutions`/`ratios`); `page`; `seed` when sort is random and
+  seed non-empty. URL-encode `q` (spaces `+` or `%20`, `&`/`#`/`%` escaped).
+- `pub fn constraint_label(q: haven.model.SearchQuery, monitors: [haven.model.Monitor]) -> str`
+  — pure: `"DP-4 ≥ 2560×1440"`, `"DP-4 = 1440×2560"`, `"All displays ≥ 1440×2160"`,
+  `"All displays = 2 sizes"` (n distinct resolutions when >1, else `= 1440×2560`),
+  `"Any"`; empty monitors → `"Any"`.
+- `pub fn parse_search(body: str) -> haven.model.SearchResult fails { haven.model.CoreError }`
+  — pure JSON parse of a Wallhaven search body (all data/meta fields; missing
+  optional fields default; error JSON `{"error": …}` → CoreError with readable
+  message; malformed JSON → CoreError).
+- `pub fn search(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_key: str) -> haven.model.SearchResult fails { haven.model.CoreError }`
+  — GET `https://wallhaven.cc/api/v1/search?<build_query>` + `&apikey=` when
+  non-empty; on HTTP/network failure → CoreError "Wallhaven didn't answer. …".
+- `pub fn parse_wallpaper(body: str) -> haven.model.Wallpaper fails { haven.model.CoreError}`
+  — parse a `/w/<id>` detail body (same fields plus `tags` names).
+- `pub fn detail(id: str, api_key: str) -> haven.model.Wallpaper fails { haven.model.CoreError }`
+  — GET `/api/v1/w/<id>`.
+
+### `src/core/net.blood` — `haven.core.net`
+- `pub fn get(url: str, timeout_s: u64) -> str fails { haven.model.CoreError }`
+- `pub fn download(url: str, dest: str, timeout_s: u64) -> bool` — creates
+  parent dirs, `curl -fsSL --max-time N -o dest url`, true if file exists and
+  curl exited 0.
+- `pub fn download_many(urls: [str], dests: [str], timeout_s: u64) -> u64` —
+  count of successes (loop or curl `--parallel`).
+
+### `src/core/paths.blood` — `haven.core.paths`
+- `home()`, `config_dir()`, `state_dir()`, `cache_dir()`, `thumbs_dir()`,
+  `wallpaper_dir(cfg: haven.model.Config) -> str`, `backgrounds_file()`,
+  `favorites_file()`, `library_file()`, `config_file()` (respect
+  `XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME`, `HOME`, and `HAVEN_DIR`
+  for wallpaper_dir; all `needs { std.sys.Env }`; pure `*_in(base, …)` variants
+  welcome for tests).
+
+### `src/core/store.blood` — `haven.core.store`
+- `pub fn load_config() -> haven.model.Config` (env `WALLHAVEN_API_KEY` is
+  resolved separately by `api_key(cfg)`; missing/invalid JSON → defaults).
+- `pub fn api_key(cfg: haven.model.Config) -> str` — `WALLHAVEN_API_KEY` env if
+  non-empty, else `cfg.api_key`.
+- `pub fn load_favorites() -> Vec<haven.model.Wallpaper>` /
+  `pub fn save_favorites(items: [haven.model.Wallpaper]) -> bool`
+- `pub fn load_library() -> Vec<haven.model.Wallpaper>` /
+  `pub fn save_library(items: [haven.model.Wallpaper]) -> bool`
+- `pub fn load_assignments() -> haven.model.AssignmentFile` /
+  `pub fn save_assignments(a: haven.model.AssignmentFile) -> bool`
+- `pub fn assigned_for(a: haven.model.AssignmentFile, m: haven.model.Monitor) -> Option<haven.model.Assignment>`
+  — serial key first, then connector name.
+- `pub fn set_assignment(a: haven.model.AssignmentFile, m: haven.model.Monitor, key_id: str, path: str) -> haven.model.AssignmentFile`
+  — pure-ish (returns updated file; does not write): sets both `m.key` and
+  `m.name` to `{id, path}`.
+- `pub fn clear_assignment(a: haven.model.AssignmentFile, m: haven.model.Monitor) -> haven.model.AssignmentFile`
+  — removes both keys.
+- `pub fn clear_all_assignments(a: haven.model.AssignmentFile) -> haven.model.AssignmentFile`.
+- Files: `~/.local/state/haven/favorites.json` and `library.json` as
+  `LibraryFile`; `~/.config/haven/backgrounds.json` as `AssignmentFile`
+  (`{ "version": 1, "displays": { "<key>": { "id": "...", "path": "/abs" } } }`
+  — no `type` field; the plugin reads `id`/`path`).
+
+### `src/core/palette.blood` — `haven.core.palette`
+- `pub fn swatches(w: haven.model.Wallpaper) -> Vec<str>` — always 8 strings
+  `#rrggbb`: start from `w.colors` (normalize with leading `#`, lowercase),
+  then pad with derived tones (mix toward white/black, distinct) to 8; empty
+  colors → neutral 8-step placeholder ramp.
+
+### `src/core/apply.blood` — `haven.core.apply`
+- `pub fn download_path(w: haven.model.Wallpaper, dir: str) -> str` — pure:
+  `<dir>/<id>.<ext>` (`jpg`/`png`/`webp` from `file_type`/`path`, default `jpg`).
+- `pub fn uses_wide_thumb(w: haven.model.Wallpaper) -> bool` — true only for
+  exact 16:9 landscape wallpapers (`width * 9 == height * 16`, dims > 0), the
+  only ones Wallhaven's `thumbs.large` (432×243) shows uncropped.
+- `pub fn thumb_url(w: haven.model.Wallpaper) -> str` — `thumb_large` for
+  `uses_wide_thumb`, else `thumb_original` (format-preserving, whole image,
+  max side 300), falling back to the other; empty when neither exists.
+- `pub fn thumb_path(id: str) -> str` — `~/.cache/haven/thumbs/<id>.aspect.jpg`
+  (format-true cache generation; old `.jpg` crops are never reused).
+- `pub fn fetch_thumb(w: haven.model.Wallpaper) -> bool` — download
+  `thumb_url(w)` to thumb_path if missing; true if present afterwards.
+- `pub fn fetch_image(w: haven.model.Wallpaper, cfg: haven.model.Config) -> str fails { haven.model.CoreError }`
+  — download full image to download_path unless already present; returns abs path.
+- `pub fn service_available() -> bool` — `omarchy-shell background assignments`
+  (WITHOUT `-q`!) exits 0 (per-display plugin active). Verified: quiet `-q`
+  returns success even when the method is missing; stock returns exit 1 with
+  "Function not found." So call it without `-q` and check status/exit code.
+- `@derive(Eq) pub struct ApplyOutcome { pub path: str, pub display_label: str,
+  pub per_screen: bool, pub used_fallback: bool, pub assignments:
+  haven.model.AssignmentFile }`
+- `pub fn apply_display(m: haven.model.Monitor, w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome fails { haven.model.CoreError }`
+  — fetch image; load assignments; set both keys; save backgrounds.json; if
+  `service_available()`: `omarchy-shell -q background refresh` (per_screen=true,
+  used_fallback=false); else: `omarchy theme bg set <path>` (used_fallback=true,
+  per_screen=false; keep the saved assignment too so installing the plugin
+  later picks it up); display_label = `m.name`; returns outcome.
+- `pub fn apply_all(w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome fails { haven.model.CoreError }`
+  — fetch image; clear all assignments + save; `omarchy theme bg set <path>`
+  (fallback `omarchy-shell -q background set <path>`); display_label = "all
+  displays"; per_screen = service_available(); used_fallback=false.
+- `pub fn clear_display(m: haven.model.Monitor) -> haven.model.AssignmentFile fails { haven.model.CoreError }`
+  — clear keys for m, save, `omarchy-shell -q background refresh`; returns file.
+- `pub fn download_only(w: haven.model.Wallpaper, cfg: haven.model.Config) -> str fails { haven.model.CoreError }`
+  — fetch image, return path.
+- `pub fn open_url(url: str) -> bool` — `xdg-open <url>` best effort (short timeout, don't block app: `sh -c "xdg-open '<url>' >/dev/null 2>&1 &"` via run_status).
+
+### `src/core/cli.blood` — `haven.core.cli`
+- `pub fn main() -> u8` — own entry so `_tools/blood run haven.core.cli.main --
+  monitors` works while `haven.main` is still a stub. Provides `std.sys.Host`
+  internally. Reads `std.os.args()`.
+  - no args / `--help`: usage.
+  - `monitors` (alias `displays`): one line per monitor:
+    `<name>  <W>×<H>  <orientation>  <assigned id or ->`.
+  - `search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]`:
+    prints `<id>  <W>×<H>  <category>  <purity>  <url>` lines (limit default 8);
+    `--display NAME` sets target to that monitor (match name or serial key,
+    case-insensitive), `all` = 0.
+  - `set <id> [--display NAME|all]`: detail(id) → apply_display(m) /
+    apply_all; prints `Set on <label> — <path>` (and a note line when
+    used_fallback); exit 1 with message on error.
+  - `tags <id>`: print tag names.
+- Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
+  (lead wires it).
+
+### Quickshell plugin (`shell-plugin/background/`, owned by `core`)
+- `manifest.json`: schemaVersion 1, id `haven.wallpaper`, name "Haven
+  wallpapers", kinds ["service"], no `keepLoaded`, entryPoints.service
+  `Background.qml`, `omarchy.clonedFrom: "omarchy.background"`.
+- `Background.qml`: clone the **current stock**
+  `/usr/share/omarchy/shell/plugins/background/Background.qml` and add
+  per-display assignments read from `~/.config/haven/backgrounds.json` (match
+  serial key `manufacturer:model:serialNumber` first, then connector `name`;
+  each screen's panel shows its assigned image if the entry has a non-empty
+  `path` and the file exists, else the global background; global changes,
+  transitions and stock IPC (`set`, `setInstant`, `refresh`, `prepare`,
+  `transition`, `themeTransition`, `setSuspended`) still work; assignments
+  should be re-read on `refresh` and when the file changes). Add IPC methods
+  `assignments()` (returns JSON string), `setForScreen(key, path)`,
+  `clearForScreen(key)` if cheap. Missing/unreadable assignments file behaves
+  like stock.
+- `_tools/install-plugin.sh`: validate (`omarchy plugin validate
+  shell-plugin/background`, `qmllint -I /usr/share/omarchy/shell …`), copy to
+  `~/.config/omarchy/plugins/haven.wallpaper`; only with `--enable` run
+  `omarchy-shell shell rescanPlugins` + `omarchy plugin enable
+  haven.wallpaper`. **Do not run `--enable` during development** — the lead
+  decides when to switch the live desktop service.
+- Check: plugin validates + qmllint clean + unit test evidence for the
+  assignment-matching logic (JS snippet mirrors or documented).
+
+## 03_ui_cards API (worker `ui-cards`, namespace prefix `haven.ui.`)
+
+Files: `src/ui/cards.blood` (`haven.ui.cards`), `src/ui/inspector.blood`
+(`haven.ui.inspector`). (The Displays view and `display_map.blood` were removed
+in the 2026-12-27 follow-up; the display strip and the inspector's per-display
+rows carry all monitor targeting.) Import lead tokens as `theme.*`, messages as
+`msg.Msg`, view models as `vm.*` (relative names resolve inside `haven.ui.*`),
+model as `haven.model.*`.
+
+```blood
+// cards.blood
+pub fn card_image_size(card: vm.CardVm, img_long: f32) -> (f32, f32)
+pub fn card_width(card: vm.CardVm, img_long: f32) -> f32
+pub fn grid(mut v: ui.View<msg.Msg>, key: str, cards: [vm.CardVm], cols: u64, col_w: f32, img_long: f32)
+pub fn skeleton(mut v: ui.View<msg.Msg>, key: str, cols: u64, col_w: f32, img_long: f32, portrait_cols: bool, count: u64)
+pub fn empty_state(mut v: ui.View<msg.Msg>, key: str, glyph: str, title: str, hint: str, action_label: str, action: Option<msg.Msg>)
+
+// inspector.blood
+pub fn draw(mut v: ui.View<msg.Msg>, key: str, m: vm.InspectorVm)
+pub fn empty(mut v: ui.View<msg.Msg>, key: str)
+```
+- **One tile scale, flipped:** `card_image_size(card, img_long)` returns the
+  image box for the shared long side `L = img_long`: landscape `(L, L·h/w)`,
+  portrait `(L·w/h, L)`, short/long clamped 0.54–1.0, unknown dims →
+  `(L, 0.5625L)`. So 16:9 landscape (L×0.5625L) and 9:16 portrait
+  (0.5625L×L) are the same tile rotated 90° and stay at the thumbnail's pixel
+  scale. `card_width = image_w + 16` (card box, capped at `col_w`).
+- `cards.grid` renders a masonry of `cols` top-aligned columns (`col_w` each,
+  14px gaps, cross-axis centred), dealing cards round-robin (`col = i % cols`,
+  slot = `i / cols`); no scroll container. Landscape cards fill their column;
+  narrow portrait cards are centred in it. Click on a card →
+  `Msg.Select(card.index)`; heart → `Msg.Favorite(card.index)` (not also select;
+  headless test).
+- `cards.skeleton` lays placeholders out in the same column geometry: image
+  height = `img_long` for portrait columns, `img_long * 0.5625` otherwise.
+- `cards.empty_state`: centered muted glyph (use simple unicode glyphs that
+  render in the default font, e.g. "◌", "♡", "▦" — verify in screenshot),
+  title 15 semibold, hint 12 muted, optional accent/raised button when
+  `action_label != ""` / `action is .Some`.
+- `inspector.draw`: per DESIGN §5.3; all interactions emit the messages listed
+  there; busy flags make primary/secondary buttons non-interactive and show
+  busy labels; `displays` rows rendered only when non-empty; a row whose
+  `shows_this` is true gets a success dot by the name and (when not
+  `busy_apply`) a `Clear` button emitting `Msg.ClearDisplay(d.index)`; status
+  line only when `status_kind != .None`. The whole inspector is a `v.col` sized
+  to fill height; the shell wraps it in a scroll container — C keeps content
+  hugging height (no `.Fill` on the root except width).
+- Tests: `tests/ui_cards_tests.blood` (namespace `haven.tests.cards`) with
+  headless `ui.Scene.open` + `ui.FakeShell` + `ui.OutlineText`:
+  - masonry: mixed grid (3 columns, col_w 324, img_long 308): landscape image
+    box 308×173.25, portrait image box 173.25×308 (identical tile flipped,
+    centred, card box 189.25 wide); tops align; 4th card stacks under column 0
+    with 14px gap; portrait-only grid uses narrow 188.4px columns with image
+    172.4×306.5; skeleton respects portrait/landscape image heights.
+  - card click sends `Msg.Select(i)`; heart click sends `Msg.Favorite(i)` and
+    not `Msg.Select` (landscape and portrait cards).
+  - inspector primary button sends `Msg.Apply(index)`; display row Set sends
+    `Msg.ApplyTo(index, d.index)`; Clear (only when `shows_this`) sends
+    `Msg.ClearDisplay(d.index)`; busy state hides/disables clicks.
+  - Rendering works with empty images (`ui.ImageId.none()`) and empty
+    palettes.
+- Check: `_tools/test.sh -k "haven.tests.cards"` + `_tools/check.sh` +
+  screenshot evidence (ask lead/self via a small scratch harness or once the
+  shell compiles: `_tools/look.sh shots/ui-cards.png 3`).
+
+## 02_ui_shell (worker `ui-shell`, namespace prefix `haven.ui.`)
+
+Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
+(`haven.ui.widgets`), `src/ui/shell.blood` (`haven.ui.shell`),
+`src/ui/runtime.blood` (`haven.ui.runtime`, entry `pub fn main() -> u8`),
+`tests/ui_shell_tests.blood`.
+
+- `runtime.blood`: `ui.app.Runner` loop (see BLOOD.md pattern). Shell callback
+  declares window via `sh.window_with(ui.app.MAIN, "Haven",
+  ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(1440.0,
+  900.0), min: .Some(ui.app.Size.new(1100.0, 700.0)) } })`. `draw` =
+  `shell.draw`. `update` = state transition fn + scheduling via
+  `cmds.after`/`cmds.send`/`cmds.quit`. Between `r.next` turns: decode queued
+  thumbnails from disk with `image.decode` and upload via
+  `r.with_window(ui.app.MAIN, { mut sh => … sh.upload_image(rgba.view_of(), w,
+  h) })`, store `ImageId` in state, `r.invalidate(ui.app.MAIN)`.
+- `update` implements every `Msg` per DESIGN §5–§7:
+  - startup (first `.Tick` from `cmds.after`): load config/favorites/library/
+    assignments/monitors, service_available, initial search, select first
+    result, schedule detail + thumbnails.
+  - `.RunSearch` / `.RunSearchMore`: call `core.wallhaven.search`; handle
+    errors with the copy deck; update `results`, `meta`, `all_items`, visible
+    list, selection, thumb queue.
+  - `.RunDetail`: `core.wallhaven.detail(id)` → store tags in the all_items
+    entry and in favorites/library copies if present; mark fetched so failures
+    don't loop.
+  - `.RunApply` / `.RunDownload` / `.RunClearDisplay`: call `core.apply.*`,
+    update assignments/library/local ids, status text/kind, refresh assigned
+    thumbs.
+  - `.Favorite`: toggle in `fav_ids`/favorites, save via `core.store`.
+  - `.Nav` (via `App.nav`): `Nav.Wallpapers` → `set_tab(All)` always (so
+    Favorites → rail Wallpapers returns straight to the All overview);
+    `Nav.Favorites` → `set_tab(Favorites)`. No Displays view or `BrowseDisplay`.
+  - `.Tab`, `.CardSize`, `.Target`, `.ResMode`, `.Color`, `.Cycle*`,
+    `.QueryEdited`, `.QuerySubmit`, `.SearchMore`, `.Refresh`, `.Select`,
+    `.Apply`, `.ApplyTo`, `.Download`, `.OpenPage`, `.ClearDisplay`.
+  - Grid geometry lives in `state.blood`: `cards_all_portrait(cards)`,
+    `grid_layout_hint(avail, size, portrait)` (landscape: S/M/L min card
+    210/286/390 → 4/3/2 columns; portrait: `min_col = min_long*0.5625+16` →
+    6/5/4 narrow columns, same long side ± rounding), and
+    `grid_layout(avail, size, cards)` returning `GridGeometry { cols, col_w,
+    img_long, portrait }` (widens the factor for portrait sets fatter than
+    9:16 so no card overflows; mixed sets use landscape columns). `results_view`
+    passes `geom` to `cards.grid`/`cards.skeleton`; skeleton portrait hint =
+    target monitor is portrait and res_mode is not Any.
+  - `.Tick`: bounded background work: download missing thumb files (max 4 per
+    tick via `core.apply.fetch_thumb`), ensure selected detail is requested,
+    re-arm `cmds.after(std.time.millis(40), .Tick)` while work remains (guard
+    with `tick_armed` so only one tick chain exists). The decode/upload pump in
+    `runtime.blood` handles GPU upload between turns (max 3 decodes per turn).
+- Workspace notes:
+  - `v.on_click` on containers + nested button (heart) must not double-fire —
+    verify in a headless test; if nested clicks bubble, place heart as an
+    overlay sibling with `blocks_input` handled properly or use `v.stack`.
+  - Text field: `v.field("search", "", s.query, ui.FieldSpec { w: .Fixed { pt:
+    250.0 }, h: .Fixed { pt: 34.0 }, font: .Some(theme.small_font()), style:
+    v.style(ui.Style { … }) }, |move text| { … })` — field state is internal
+    (simple field), `send` is called with the new value; return a Msg that
+    carries no text (store to state? send runs before update; cannot mutate
+    state in draw!). Solution: use `v.text_field` with a `ui.TextField` held
+    in state, or `send` can only return a Msg — since Msg payloads are Copy
+    scalars, keep the query in a state-owned `ui.TextField` (`v.text_field(key,
+    "", f: ui.TextField, spec, send: |move ui.FieldChange| -> Msg)`) and apply
+    the change in `update` via `state.search_field.apply_change(change)`? Check
+    `ui.TextField` API (`blood show --docs ui.TextField`, `FieldChange`) or use
+    `v.field` with a static shared holder. Probe first; simplest working path
+    wins, as long as typing in the search box updates state and Enter (via
+    `.QuerySubmit` or key binding) runs the search.
+  - Dev env hooks (read once at startup): `HAVEN_TAB=favorites|local|all|wallhaven`
+    starts on that tab; `HAVEN_TARGET=<1-based display index>` starts targeting
+    that monitor (0 = all displays); `HAVEN_RES=atleast|exact|any` starts in
+    that resolution mode. No `HAVEN_VIEW` hook anymore.
+- Tests `tests/ui_shell_tests.blood` (`haven.tests.shell`): state logic tests
+  (visible lists per tab, counts, target cycling/query scheduling, favorite
+  toggling with `std.sys.MemFs` or a temp state dir, apply message state
+  transitions with a fake? core apply touches real files — avoid real applies in
+  tests; test pure state helpers instead). At least: tab visibility, query
+  text filter in Favorites/Local, cats/sort/purity next helpers used, target
+  label, selection fallback. Real UI check: `_tools/build.sh` + `_tools/look.sh
+  shots/browse.png 3`; must show populated cards with real thumbnails and the
+  inspector (needs network for the initial search; 3 s is enough).
+- The shell must work when `monitors` is empty (no display strip chips; target
+  0; inspector display rows hidden; resolution label "Any").
+- Keep an eye on compile time and `blood check` errors across owners; run
+  `_tools/check.sh` on your files (`_tools/check.sh src/ui/state.blood …`).
+
+## Entry wiring (lead, at integration)
+
+`main.blood` (`namespace haven`, `pub fn main() -> u8`) will dispatch:
+- args present (`std.os.args().len() > 0`) → `haven.core.cli.main()` (CLI).
+- else → `haven.ui.runtime.main()` (GUI, provides `ui.WindowHost`).
+The lead wires and tests both; until then `main.blood` is a stub returning 0.
+Do not edit `main.blood` yourself.
+
+## Integration checklist (lead)
+
+1. `_tools/check.sh` clean for the whole package.
+2. `_tools/test.sh` all green (core + shell + cards + model).
+3. `_tools/build.sh` → `bin/haven`; `_tools/look.sh shots/browse.png 4` shows
+   the designed layout with real data; inspect the PNG.
+4. CLI: `_tools/run.sh monitors`, `_tools/run.sh search mountains --display
+   1`, tags; verify query URLs/counts.
+5. Plugin: `omarchy plugin validate shell-plugin/background`; decide (with the
+   user) whether to install/enable it live; E2E apply check only if enabled /
+   restore prior wallpaper afterwards.
+6. README + desktop entry + icon (`assets/haven.svg`, `assets/haven.desktop`,
+   `_tools/install.sh` optional).
