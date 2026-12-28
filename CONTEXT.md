@@ -9,10 +9,12 @@ attached display (size + orientation) and sets wallpapers per display.
   CLI (`haven monitors | search | set | tags | theme`).
 - `shell-plugin/background/` — Omarchy Quickshell service `haven.wallpaper`
   (per-display background rendering, stock-compatible) + `_tools/install-plugin.sh`.
-- `~/.config/haven/theme/colors.toml` — generated palette overlay from the
-  palette extractor, applied with
-  `~/.local/lib/haven/haven-theme-apply` without adding an Omarchy theme
-  entry.
+- `~/.config/haven/themes/<id>/` — saved Haven themes, one folder per theme
+  (`theme.json` 16-color metadata + generated `colors.toml`), auto-saved by
+  `Apply theme` / `haven theme`, selectable under Favorites → SAVED THEMES, and
+  applied with `~/.local/lib/haven/haven-theme-apply` without adding an
+  Omarchy theme entry.
+- `~/Pictures/Haven/` — downloaded full-resolution wallpapers (default).
 - `shots/` — screenshots proving the UI; `workstreams/*/check.md` — verdicts.
 
 ## How work flows
@@ -49,10 +51,11 @@ exact inputs, owned files, check command and expected outputs; status is on disk
    `theme --display DP-4` / `--display all`.
 4. Theme palette: inspector `THEME PALETTE` shows the extracted 16-color ANSI
    palette and source chips (`Mixed`, each display); selecting a display or
-   `Mixed` re-extracts; `Apply theme` writes
-   `~/.config/haven/theme/colors.toml` and applies the palette overlay on the
-   active Omarchy runtime theme without adding a theme to Omarchy's picker,
-   changing `theme.name`, or changing the background (rollback documented).
+   `Mixed` re-extracts; `Apply theme` saves a Haven theme folder under
+   `~/.config/haven/themes/<id>/` and applies its palette overlay on the active
+   Omarchy runtime theme without adding a theme to Omarchy's picker, changing
+   `theme.name`, or changing the background; saved themes are listed and
+   re-applicable under Favorites → SAVED THEMES (rollback documented).
 5. Plugin validates (`omarchy plugin validate shell-plugin/background`),
    installs via `_tools/install-plugin.sh` and (with the user's go-ahead) is
    enabled live as `haven.wallpaper`; rollback documented.

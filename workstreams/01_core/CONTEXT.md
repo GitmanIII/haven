@@ -69,10 +69,10 @@ display/plugin notes, the whole Blood repo. Do not edit `src/ui/**` or
 
 One job: add `haven.core.extract` (Aether normal-mode palette extraction,
 single image or equal-weight multi-image blend, dark/light) and
-`haven.core.theme` (display wallpaper paths, `colors.toml` generation, writing
-`~/.config/haven/theme/colors.toml`, applying with the Haven palette overlay
-helper `~/.local/lib/haven/haven-theme-apply` without creating an Omarchy
-theme) plus the `haven theme` CLI command.
+`haven.core.theme` (display wallpaper paths, `colors.toml` generation, saved
+theme folders under `~/.config/haven/themes/<id>/`, applying with the Haven
+palette overlay helper `~/.local/lib/haven/haven-theme-apply` without creating
+an Omarchy theme) plus the `haven theme` CLI command.
 
 - Read: `../../_shared/research/COLOR.md`, the frozen contracts
   (`src/model.blood`, `src/ui/msg.blood`, `src/ui/vm.blood`), and the live Go
@@ -89,11 +89,11 @@ theme) plus the `haven theme` CLI command.
 - Tests: pure color math (OKLab roundtrip, contrast, darken/lighten), synthetic
   pixel palettes (dark/light; mono vs chromatic), equal-weight blend, fixture
   image extraction through `magick`, `colors.toml` derivations vs Aether's
-  `BuildVariables`/`colors.v4.toml`, `source_paths`/fallback/`write_theme`
+  `BuildVariables`/`colors.v4.toml`, `source_paths`/fallback/`save_theme`/saved-theme folders
   (MemFs/Env.Test, never live), CLI arg parsing.
 - Manual smoke (no live apply): `_tools/blood run haven.core.cli.main -- theme
   --display DP-4 --preview` and compare with `/usr/sbin/aether --extract-palette
-  ~/Pictures/Wallhaven/d8mgjj.jpg --json` (same palette shape; hexes may differ
+  ~/Pictures/Haven/d8mgjj.jpg --json` (same palette shape; hexes may differ
   by a few units).
 - Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.core"`; write
   `workstreams/01_core/check.md` first line `pass`/`fail: <why>`, message lead.

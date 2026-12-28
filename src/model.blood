@@ -127,6 +127,15 @@ pub struct LibraryFile {
     pub items: Vec<Wallpaper> = []
 }
 
+/// One saved Haven theme (~/.config/haven/themes/<id>/theme.json).
+@derive(Eq, std.Json)
+pub struct SavedTheme {
+    pub id: str
+    pub name: str
+    pub light: bool = false
+    pub colors: Vec<str> = []
+}
+
 /// Optional ~/.config/haven/config.json.
 @derive(Eq, std.Json)
 pub struct Config {

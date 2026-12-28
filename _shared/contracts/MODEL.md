@@ -229,7 +229,11 @@ below are pure and exported for tests/theme.
 
 Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
 
-- `pub fn theme_dir_in(home: str) -> str` — `<home>/.config/haven/theme`.
+- `pub fn themes_dir_in(home: str) -> str` — `<home>/.config/haven/themes`.
+- `pub fn theme_folder_in(home: str, id: str) -> str`,
+  `theme_colors_path(home: str, id: str) -> str` (`colors.toml`),
+  `theme_meta_path(home: str, id: str) -> str` (`theme.json`) — pure path
+  helpers.
 - `pub fn helper_path_in(home: str, env_override: str) -> str` — pure;
   `env_override` when non-empty (used by dev runners/install), else
   `<home>/.local/lib/haven/haven-theme-apply`.
@@ -246,20 +250,31 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
   `colors.toml` text from 16 ANSI colors using Aether
   `templates/colors.v4.toml` + `BuildVariables` derivations (see COLOR.md).
   Empty string if palette has < 16 entries.
-- `pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
-  — validate palette (≥16 valid hexes), make `theme_dir_in(home)`, write
-  `~/.config/haven/theme/colors.toml` atomically; returns the Haven theme
-  directory. Never creates `~/.config/omarchy/themes/*` and never touches stock
-  `/usr/share/omarchy/themes/*`. Does not call omarchy.
-- `pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
-  — `write_theme`, then run `helper_path_in(home, HAVEN_THEME_HELPER)` with the
-  colors.toml path (timeout ~60 s). The helper stages the active Omarchy theme
-  from its own source, overlays Haven's colors, renders Omarchy's templates,
-  swaps only `~/.local/state/omarchy/current/theme`, and retints apps; it never
-  changes `theme.name`, the background link, or the Omarchy theme list.
-  Missing helper/Io/nonzero failure → readable CoreError
+- `pub fn load_saved_themes_in(home: str) -> Vec<haven.model.SavedTheme> needs { std.sys.Fs }`
+  / `pub fn load_saved_themes() -> Vec<haven.model.SavedTheme>` — scan
+  `~/.config/haven/themes/*/theme.json`, skip unreadable/invalid entries.
+- `pub fn save_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
+  — validate and normalize 16 hex colors; reuse existing saved theme when
+  palette + mode match; otherwise allocate `theme-NNN` / `Theme N`, make its
+  folder, write `theme.json` (`SavedTheme { id, name, light, colors }`) and
+  `colors.toml` atomically. Never creates `~/.config/omarchy/themes/*` or
+  touches stock themes; does not call omarchy.
+- `pub fn active_saved_theme_id(themes: [SavedTheme]) -> str needs { std.sys.Fs, std.sys.Env }`
+  — id of the saved theme whose generated `colors.toml` matches the runtime
+  `~/.local/state/omarchy/current/theme/colors.toml`, else `""`.
+- `pub fn apply_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
+  — `save_theme`, then run `helper_path_in(home, HAVEN_THEME_HELPER)` with the
+  saved theme's `colors.toml` (timeout ~60 s); returns the saved theme.
+- `pub fn apply_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
+  — validate/read `<id>/theme.json`, ensure `<id>/colors.toml` exists
+  (regenerate from stored colors if missing), run the helper, return theme
+  name. The helper stages the active Omarchy theme from its own source,
+  overlays Haven's colors, renders Omarchy's templates, swaps only
+  `~/.local/state/omarchy/current/theme`, and retints apps; it never changes
+  `theme.name`, the background link, or the Omarchy theme list. Missing
+  helper/Io/nonzero failure → readable CoreError
   (`"Haven palette helper isn't installed — run _tools/install.sh."` /
-  `"Couldn't apply the Haven palette."`); returns `"haven"`.
+  `"Couldn't apply the Haven palette."`).
 
 ### `src/core/cli.blood` — `haven.core.cli`
 - `pub fn main() -> u8` — own entry so `_tools/blood run haven.core.cli.main --
@@ -280,7 +295,8 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
     (`all`/default = `PaletteSource.Mixed`, else monitor index/name/serial),
     `source_paths` → `extract_palette(paths, light)`; `--preview` prints 16
     lines `<index>: <#rrggbb>` and exits 0 without touching theme files;
-    otherwise calls `apply_theme` and prints `Haven palette applied`.
+    otherwise calls `apply_theme` (saving a Haven theme folder) and prints
+    `Theme applied — <name>`.
     Update `usage_text()` with the command.
 - Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
   (lead wires it).
@@ -477,7 +493,7 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     `v.field` with a static shared holder. Probe first; simplest working path
     wins, as long as typing in the search box updates state and Enter (via
     `.QuerySubmit` or key binding) runs the search.
-  - Dev env hooks (read once at startup): `HAVEN_TAB=favorites|local|all|wallhaven`
+  - Dev env hooks (read once at startup): `HAVEN_TAB=favorites|all|wallhaven`
     starts on that tab; `HAVEN_TARGET=<1-based display index>` starts targeting
     that monitor (0 = all displays); `HAVEN_RES=atleast|exact|any` starts in
     that resolution mode. No `HAVEN_VIEW` hook anymore.
@@ -486,7 +502,7 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
   toggling with `std.sys.MemFs` or a temp state dir, apply message state
   transitions with a fake? core apply touches real files — avoid real applies in
   tests; test pure state helpers instead). At least: tab visibility, query
-  text filter in Favorites/Local, cats/sort/purity next helpers used, target
+  text filter in Favorites/All, cats/sort/purity next helpers used, target
   label, selection fallback. Real UI check: `_tools/build.sh` + `_tools/look.sh
   shots/browse.png 3`; must show populated cards with real thumbnails and the
   inspector (needs network for the initial search; 3 s is enough).
@@ -508,7 +524,24 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
   []` (16 colors shown), `theme_key: str = ""` (key of displayed palette),
   `theme_request_key: str = ""`, `theme_loading: bool = false`,
   `theme_busy: bool = false`, `theme_error: str = ""`,
-  `theme_cache: Map<str, Vec<str>> = Map.new()`.
+  `theme_cache: Map<str, Vec<str>> = Map.new()`, plus saved-theme state
+  `saved_themes: Vec<haven.model.SavedTheme> = []`, `active_theme_id: str = ""`,
+  `pending_saved_theme: u64 = 0`, `theme_lib_error: str = ""`.
+- `SourceTab` is `{ All, Wallhaven, Favorites }` (no `Local`); local library
+  entries never appear in Wallpapers/All unless favorited. `All` merges
+  results + favorites only. Favorites tab shows saved themes above favorite
+  wallpapers; `tab_count(Favorites)` and subtitle include saved themes.
+- Saved-theme helpers: `App.upsert_saved_theme(theme)`;
+  `App.begin_apply_saved_theme(ix) -> bool` (blocked while `theme_busy` or out
+  of range; sets busy/pending/clears error+status);
+  `App.finish_apply_saved_theme(ok, text, active_id)` (clears busy, sets/keeps
+  active id, status Good/Bad and `theme_lib_error` on failure).
+  `Msg.ApplySavedTheme(u64)` schedules `Msg.RunApplySavedTheme`, which calls
+  `haven.core.theme.apply_saved_theme(id)`. Startup loads `saved_themes` and
+  derives `active_theme_id`. `.RunThemeApply` upserts the saved theme returned
+  by `apply_theme` and sets its active id; success copy is
+  `Theme applied — <name>`. The display strip no longer has a Resolution
+  segmented control (only the filter-bar Resolution chip cycles mode).
 - State helpers (names exact):
   - `App.fix_theme_source(mut s)` — if `Display(i)` is out of range
     (`i < 1 || i > monitors.len()`) reset to `Mixed`.
@@ -581,7 +614,7 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     `ensure_theme_palette(cmds)` after busy clears (picks that became Local
     re-key the palette). `App.finish_apply_theme_picks(theme_ok, theme_text,
     applied, failures)` clears `theme_busy` and composes the status: no picks
-    keeps `Haven palette applied`; picks add
+    keeps `Theme applied — <name>`; picks add
     `· wallpapers set on <labels>`; partial/full failures are `Bad` and include
     both the theme result and failed `"<display>: <error>"` entries.
     `finish_apply_theme(ok, text)` delegates to it with empty lists.
@@ -681,9 +714,10 @@ Do not edit `main.blood` yourself.
    `_tools/install.sh` optional), README documents theme palette/apply/rollback.
 7. Theme palette: `haven theme --display DP-4 --preview` matches Aether's
    palette shape; mixed palette differs coherently from each single display;
-   `haven theme --display DP-4` writes `~/.config/haven/theme/colors.toml`
-   and applies the palette overlay live while leaving `theme.name`, the
+   `haven theme --display DP-4` saves `~/.config/haven/themes/theme-NNN/` and
+   applies the palette overlay live while leaving `theme.name`, the
    background, and the Omarchy theme list untouched (restore the previous
-   colors with `omarchy theme refresh`); `_tools/look.sh shots/browse.png 5`
+   colors with `omarchy theme refresh`); saved themes are applicable from
+   Favorites → SAVED THEMES; `_tools/look.sh shots/browse.png 5`
    shows the inspector's
    `THEME PALETTE` swatches/source chips/`Apply theme`; tests green.

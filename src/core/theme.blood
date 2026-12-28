@@ -1,13 +1,25 @@
 namespace haven.core.theme
 
-// Theme palette sources and Haven-owned palette writing/apply.
-// Never writes ~/.config/omarchy/themes or stock themes; the palette lives
-// under ~/.config/haven/theme/colors.toml and is applied as an overlay on the
-// active Omarchy runtime theme by the Haven helper script. The Omarchy theme
-// name, background, and theme picker list stay untouched.
+// Theme palette sources and Haven-owned saved themes.
+// Saved themes live one folder per theme under ~/.config/haven/themes/<id>/
+// (theme.json + colors.toml), never in ~/.config/omarchy/themes. Applying a
+// palette overlays it on the active Omarchy runtime theme via Haven's helper;
+// the Omarchy theme name, background, and picker list stay untouched.
 
-pub fn theme_dir_in(home: str) -> str {
-    std.path.join(home, ".config/haven/theme")
+pub fn themes_dir_in(home: str) -> str {
+    std.path.join(home, ".config/haven/themes")
+}
+
+pub fn theme_folder_in(home: str, id: str) -> str {
+    std.path.join(themes_dir_in(home), id)
+}
+
+pub fn theme_colors_path(home: str, id: str) -> str {
+    std.path.join(theme_folder_in(home, id), "colors.toml")
+}
+
+pub fn theme_meta_path(home: str, id: str) -> str {
+    std.path.join(theme_folder_in(home, id), "theme.json")
 }
 
 /// Path to the helper that applies a Haven palette without registering a theme.
@@ -141,37 +153,150 @@ pub fn colors_toml(palette: [str], light: bool) -> str {
     out
 }
 
-/// Validate + write ~/.config/haven/theme/colors.toml. This is Haven's own
-/// palette storage; it does not create an Omarchy theme.
-pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError } {
+priv fn normalized_palette(palette: [str]) -> Vec<str> fails { haven.model.CoreError } {
     if palette.len() < 16u64 {
         fail haven.model.err("Theme palette needs 16 colors.")
     }
+    let out: Vec<str> = []
     for i in 0..16u64 {
-        if haven.core.palette.normalize_hex(palette[i]).len() != 7u64 {
+        let norm = haven.core.palette.normalize_hex(palette[i])
+        if norm.len() != 7u64 {
             fail haven.model.err("Theme palette contains an invalid color.")
         }
+        out.push(norm)
     }
-    let text = colors_toml(palette, light)
+    out
+}
+
+priv fn same_palette(a: [str], b: [str]) -> bool {
+    if a.len() < 16u64 || b.len() < 16u64 {
+        return false
+    }
+    for i in 0..16u64 {
+        if haven.core.palette.normalize_hex(a[i]) != haven.core.palette.normalize_hex(b[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn pad3(n: u64) -> str {
+    if n < 10u64 {
+        return "00${n}"
+    }
+    if n < 100u64 {
+        return "0${n}"
+    }
+    "${n}"
+}
+
+priv fn max_theme_num(home: str) -> u64 needs { std.sys.Fs } {
+    let max_n = 0u64
+    let entries = std.sys.Fs.list(themes_dir_in(home)) catch {
+        std.sys.IoError { .. } => return 0u64
+    }
+    for e in entries {
+        if !e.name.starts_with("theme-") || e.name.len() <= 6u64 {
+            continue
+        }
+        let n = std.num.parse_u64(e.name[6..e.name.len()]) ?? 0u64
+        if n > max_n {
+            max_n = n
+        }
+    }
+    max_n
+}
+
+/// Load every saved Haven theme folder under ~/.config/haven/themes (each with
+/// a readable theme.json); bad or incomplete folders are skipped.
+pub fn load_saved_themes_in(home: str) -> Vec<haven.model.SavedTheme> needs { std.sys.Fs } {
+    let out: Vec<haven.model.SavedTheme> = []
+    let entries = std.sys.Fs.list(themes_dir_in(home)) catch {
+        std.sys.IoError { .. } => return out
+    }
+    for e in entries {
+        if e.kind != std.sys.FileKind.Dir {
+            continue
+        }
+        let meta = std.path.join(theme_folder_in(home, e.name.clone()), "theme.json")
+        let text = std.sys.Fs.read_text(meta) catch {
+            std.sys.IoError { .. } => continue,
+            std.Malformed { .. } => continue,
+        }
+        let theme = std.json.decode<haven.model.SavedTheme>(text) catch {
+            std.json.Bad { .. } => continue,
+        }
+        if theme.id.len() > 0u64 && theme.name.len() > 0u64 && theme.colors.len() >= 16u64 {
+            out.push(theme)
+        }
+    }
+    out
+}
+
+pub fn load_saved_themes() -> Vec<haven.model.SavedTheme> needs { std.sys.Fs, std.sys.Env } {
+    load_saved_themes_in(haven.core.paths.home())
+}
+
+/// Save a 16-color palette as a Haven theme folder. Reuses an existing saved
+/// theme with the same colors/mode; otherwise allocates Theme N + theme-NNN/.
+pub fn save_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError } {
+    let colors = normalized_palette(palette)?
+    let text = colors_toml(colors.view_of(), light)
     if text.len() == 0u64 {
         fail haven.model.err("Theme palette needs 16 colors.")
     }
     let home = haven.core.paths.home()
-    let dir = theme_dir_in(home)
+    let existing = load_saved_themes_in(home)
+    for theme in existing {
+        if theme.light == light && same_palette(theme.colors.view_of(), colors.view_of()) {
+            return theme.clone()
+        }
+    }
+    let n = max_theme_num(home) + 1u64
+    let id = "theme-${pad3(n)}"
+    let theme = haven.model.SavedTheme {
+        id: id.clone()
+        name: "Theme ${n}"
+        light: light
+        colors: colors.clone()
+    }
+    let dir = theme_folder_in(home, id.clone())
     std.sys.Fs.make_dir_all(dir) catch {
-        std.sys.IoError { .. } => fail haven.model.err("Couldn't create the Haven theme directory.")
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't create the Haven theme folder.")
     }
-    let colors_path = std.path.join(dir, "colors.toml")
+    let meta = theme_meta_path(home, id.clone())
+    std.sys.Fs.write_atomic(meta, std.json.encode(theme.clone())) catch {
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't save the Haven theme.")
+    }
+    let colors_path = theme_colors_path(home, id)
     std.sys.Fs.write_atomic(colors_path, text) catch {
-        std.sys.IoError { .. } => fail haven.model.err("Couldn't write the Haven palette.")
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't write the saved theme colors.")
     }
-    dir
+    theme
 }
 
-/// Write the palette, then apply it as an overlay on the active Omarchy theme
-/// via Haven's helper. Never touches Omarchy theme folders or theme.name.
-pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
-    let dir = write_theme(palette, light)?
+/// Id of the saved theme whose generated colors match the active Omarchy
+/// runtime theme; empty when the active theme is not a saved Haven theme.
+pub fn active_saved_theme_id(themes: [haven.model.SavedTheme]) -> str needs { std.sys.Fs, std.sys.Env } {
+    let home = haven.core.paths.home()
+    let current_path = std.path.join(home, ".local/state/omarchy/current/theme/colors.toml")
+    let current = std.sys.Fs.read_text(current_path) catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
+    if current.len() == 0u64 {
+        return ""
+    }
+    for theme in themes {
+        let text = colors_toml(theme.colors.view_of(), theme.light)
+        if text.len() > 0u64 && text == current {
+            return theme.id.clone()
+        }
+    }
+    ""
+}
+
+priv fn run_palette_helper(colors_path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
     let home = haven.core.paths.home()
     let env_helper = match std.sys.Env.var_non_empty("HAVEN_THEME_HELPER") {
         .Some(v) => v,
@@ -185,17 +310,58 @@ pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.s
         fail haven.model.err("Haven palette helper isn't installed — run _tools/install.sh.")
     }
     let cmd = std.sys.command(helper)
-    cmd.args.push(std.path.join(dir, "colors.toml"))
+    cmd.args.push(colors_path.clone())
     cmd.timeout_ns = 60_000_000_000u64
     let r = std.sys.Process.run_status(cmd) catch {
         std.sys.IoError { .. } => fail haven.model.err("Couldn't apply the Haven palette.")
     }
     if r.status is std.sys.Exit.Code { code: 0 } {
-        return "haven"
+        return
     }
     let detail = r.stderr.trim()
     if detail.len() > 0u64 {
         fail haven.model.err("Couldn't apply the Haven palette. ${detail}")
     }
     fail haven.model.err("Couldn't apply the Haven palette.")
+}
+
+/// Save the palette as a Haven theme, then apply it as an overlay on the
+/// active Omarchy theme via Haven's helper. Never touches Omarchy theme folders
+/// or theme.name. Returns the saved theme.
+pub fn apply_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let theme = save_theme(palette, light)?
+    let colors_path = theme_colors_path(haven.core.paths.home(), theme.id.clone())
+    run_palette_helper(colors_path)?
+    theme
+}
+
+/// Apply a previously saved Haven theme folder; returns its display name.
+pub fn apply_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    if id.len() == 0u64 || id.contains("/") || id.starts_with(".") {
+        fail haven.model.err("Saved theme not found.")
+    }
+    let home = haven.core.paths.home()
+    let meta = theme_meta_path(home, id.clone())
+    let text = std.sys.Fs.read_text(meta) catch {
+        std.sys.IoError { .. } => fail haven.model.err("Saved theme not found."),
+        std.Malformed { .. } => fail haven.model.err("Saved theme is unreadable."),
+    }
+    let theme = std.json.decode<haven.model.SavedTheme>(text) catch {
+        std.json.Bad { .. } => fail haven.model.err("Saved theme is unreadable."),
+    }
+    let colors_path = theme_colors_path(home, theme.id.clone())
+    let exists = std.sys.Fs.exists(colors_path) catch {
+        std.sys.IoError { .. } => false
+    }
+    if !exists {
+        let generated = colors_toml(theme.colors.view_of(), theme.light)
+        if generated.len() == 0u64 {
+            fail haven.model.err("Saved theme has no valid colors.")
+        }
+        std.sys.Fs.write_atomic(colors_path, generated) catch {
+            std.sys.IoError { .. } => fail haven.model.err("Couldn't write the saved theme colors.")
+        }
+    }
+    run_palette_helper(colors_path)?
+    theme.name
 }

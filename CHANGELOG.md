@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Saved Haven themes under Favorites** — applying a palette now saves it as
+  a Haven-owned theme folder `~/.config/haven/themes/theme-NNN/` (`theme.json`
+  with id/name/light/16 colors + generated `colors.toml`); identical
+  palettes/modes reuse the existing folder, otherwise themes are auto-named
+  `Theme 1`, `Theme 2`, …. The Favorites tab shows a `SAVED THEMES` section
+  (16-swatch preview + `Apply`/`Active` badge; clicking re-applies with the
+  Haven overlay helper and updates the active id). Converted the existing
+  current palette into `theme-001` and removed the old single
+  `~/.config/haven/theme/` file. Status/CLI copy is `Theme applied — Theme N`.
+- **`~/Pictures/Haven` for downloads** — default wallpaper directory changed
+  from `~/Pictures/Wallhaven` to `~/Pictures/Haven`; moved the existing folder
+  and updated live assignment paths.
+- **Local images out of Wallpapers** — removed the `Local` tab; local library
+  downloads are no longer merged into `All`/Wallpapers and never labeled
+  `Local` (still stored for `is_local`, downloaded state and palette paths;
+  favorited local items show only via Favorites).
+- **Resolution control de-duplicated** — removed the redundant
+  `Resolution At least Exact Any` segmented control from the display strip;
+  the filter-bar `Resolution` chip remains the single mode selector.
+- **Tests/docs** — 72 Blood tests (core saved-theme folders/load/dedupe/active detection + apply_theme/apply_saved_theme helper invocation + new default output dir; shell saved-theme lifecycle/scene, local tab/count removals), DESIGN/MODEL/README/CONTEXT/COLOR/OMARCHY updated; live
+  screenshots checked (Wallpapers without Local, Favorites with Theme 1
+  Active, no display-strip Resolution control).
+
 - **Haven no longer registers a theme in Omarchy** — `Apply theme` /
   `haven theme` now writes Haven-owned `~/.config/haven/theme/colors.toml` and
   applies it as a palette overlay on the active Omarchy runtime theme through

@@ -192,7 +192,6 @@ pub fn top_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
         v.row("tabs", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: track_st }) { mut v =>
             tab_button(mut v, "tab_all", "All", s.tab_count(haven.ui.msg.SourceTab.All), s.tab is .All, .Tab(haven.ui.msg.SourceTab.All))
             tab_button(mut v, "tab_wallhaven", "Wallhaven", s.tab_count(haven.ui.msg.SourceTab.Wallhaven), s.tab is .Wallhaven, .Tab(haven.ui.msg.SourceTab.Wallhaven))
-            tab_button(mut v, "tab_local", "Local", s.tab_count(haven.ui.msg.SourceTab.Local), s.tab is .Local, .Tab(haven.ui.msg.SourceTab.Local))
             tab_button(mut v, "tab_favorites", "Favorites", s.tab_count(haven.ui.msg.SourceTab.Favorites), s.tab is .Favorites, .Tab(haven.ui.msg.SourceTab.Favorites))
         }
         search_box(mut v, s)
@@ -273,15 +272,6 @@ pub fn display_strip(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
         color: .Some(haven.ui.theme.dim())
         font: ui.Font { scale: 0.74, letter_spacing: 0.8 }
     })
-    let label_st = v.style(ui.Style {
-        color: .Some(haven.ui.theme.dim())
-        font: haven.ui.theme.tiny_font()
-    })
-    let track_st = v.style(ui.Style {
-        bg: .Some(haven.ui.theme.input())
-        radius: 6.0
-        pad: ui.Insets.all(2.0)
-    })
     v.row("display_strip", ui.Box { w: .Fill, h: .Fixed(48.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(16.0, 0.0), style: strip_st }) { mut v =>
         v.text("caps", "DISPLAYS", caps_st)
         v.spacer("gap0", .Fixed(1.0), .Fixed(1.0))
@@ -308,13 +298,6 @@ pub fn display_strip(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
         for i in 0..s.monitors.len() {
             let m = s.monitors[i].clone()
             display_chip(mut v, "chip_m${i}", s, m, s.target == i + 1u64, .Target(i + 1u64))
-        }
-        v.space()
-        v.text("res_label", "Resolution", label_st)
-        v.row("res_seg", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: track_st }) { mut v =>
-            seg_button(mut v, "seg_atleast", "At least", s.res_mode is .AtLeast, .ResMode(haven.model.ResMode.AtLeast))
-            seg_button(mut v, "seg_exact", "Exact", s.res_mode is .Exact, .ResMode(haven.model.ResMode.Exact))
-            seg_button(mut v, "seg_any", "Any", s.res_mode is .Any, .ResMode(haven.model.ResMode.Any))
         }
     }
 }
@@ -408,16 +391,115 @@ pub fn filter_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avail
 // Results area (scroll + grid states)
 // ---------------------------------------------------------------------------
 
+priv fn draw_saved_themes(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
+    let lab_st = v.style(ui.Style {
+        color: .Some(haven.ui.theme.dim())
+        font: ui.Font { scale: 0.74, letter_spacing: 0.8 }
+    })
+    let count_st = v.style(ui.Style {
+        color: .Some(haven.ui.theme.dim())
+        font: haven.ui.theme.meta_font()
+    })
+    let hint_st = v.style(ui.Style {
+        color: .Some(haven.ui.theme.muted())
+        font: haven.ui.theme.small_font()
+    })
+    let count_txt = if s.saved_themes.len() == 1u64 { "1 saved" } else { "${s.saved_themes.len()} saved" }
+    v.col("saved_themes", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.row("themes_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.text("label", "SAVED THEMES", lab_st)
+            v.space()
+            v.text("count", count_txt, count_st)
+        }
+        if s.saved_themes.len() == 0u64 {
+            v.text("empty_themes", "Apply a theme in the inspector to save it here.", hint_st)
+        }
+        for i in 0..s.saved_themes.len() {
+            let th = s.saved_themes[i].clone()
+            let active = th.id == s.active_theme_id
+            let row_st = v.style(ui.Style {
+                bg: .Some(if active { haven.ui.theme.selected() } else { haven.ui.theme.surface() })
+                hover_bg: .Some(if active { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
+                pressed_bg: .Some(haven.ui.theme.selected())
+                border_w: 1.0
+                border: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.border() })
+                hover_border: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.border_strong() })
+                radius: 10.0
+                pad: ui.Insets.all(10.0)
+            })
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center, style: row_st }) { mut v =>
+                if !s.theme_busy {
+                    v.on_click(.ApplySavedTheme(i))
+                    v.describe_click_label("Apply ${th.name}")
+                }
+                v.col("swatches", ui.Box { w: .Fixed(176.0), h: .Hug, gap: 3.0 }) { mut v =>
+                    for r in 0..2u64 {
+                        v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(16.0), gap: 3.0 }) { mut v =>
+                            for c in 0..8u64 {
+                                let ix = r * 8u64 + c
+                                let col = if ix < th.colors.len() {
+                                    haven.ui.theme.hex(th.colors[ix].clone())
+                                } else {
+                                    haven.ui.theme.border()
+                                }
+                                let sw_st = v.style(ui.Style { bg: .Some(col), radius: 3.0 })
+                                v.col_ix(c, ui.Box { w: .Fill, h: .Fill, style: sw_st }) { mut _v => }
+                            }
+                        }
+                    }
+                }
+                v.col("info", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    let name_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.text())
+                        font: semibold(1.0)
+                    })
+                    v.text("name", th.name.clone(), name_st)
+                    let mode_txt = if th.light { "Light" } else { "Dark" }
+                    let meta_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.muted())
+                        font: haven.ui.theme.meta_font()
+                    })
+                    v.text("meta", "16 colors · ${mode_txt}", meta_st)
+                }
+                let badge_st = v.style(ui.Style {
+                    bg: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.raised() })
+                    border_w: 1.0
+                    border: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.border_strong() })
+                    radius: 7.0
+                    opacity: if s.theme_busy { 0.6 } else { 1.0 }
+                })
+                let badge_lbl = v.style(ui.Style {
+                    color: .Some(if active { haven.ui.theme.accent_ink() } else { haven.ui.theme.text() })
+                    font: ui.Font.aligned(11.0, ui.FACE_SEMIBOLD, .Center)
+                })
+                v.row("badge", ui.Box { w: .Fixed(64.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
+                    v.text("label", if active { "Active" } else { "Apply" }, badge_lbl)
+                }
+            }
+        }
+        if s.theme_lib_error.len() > 0u64 {
+            let err_st = v.style(ui.Style {
+                color: .Some(haven.ui.theme.danger())
+                font: ui.Font { scale: 11.5 / 13.0, line_height: 15.0 }
+            })
+            v.text_box("theme_error", s.theme_lib_error.clone(), .Fill, .Hug, err_st)
+        }
+    }
+}
+
 pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, center_w: f32) {
     v.scroll("results_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("results_inner", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.all(16.0) }) { mut v =>
             let avail = std.num.max<f32>(1.0, center_w - 32.0)
-            if s.error_text.len() > 0 && s.visible.len() == 0 {
+            if s.tab is .Favorites {
+                draw_saved_themes(mut v, s)
+            }
+            if !(s.tab is .Favorites) && s.error_text.len() > 0 && s.visible.len() == 0 {
                 let (title, hint) = haven.ui.state.App.classify_error(s.error_text)
                 haven.ui.cards.empty_state(mut v, "grid_error", "!", title, hint, "Retry", .Some(.Refresh))
                 return
             }
-            if s.loading && s.visible.len() == 0 {
+            if (s.tab is .Wallhaven || s.tab is .All) && s.loading && s.visible.len() == 0 {
                 let cap_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.muted())
                     font: haven.ui.theme.small_font()
@@ -435,10 +517,15 @@ pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, cen
             if s.visible.len() == 0 {
                 match s.tab {
                     .Favorites => {
-                        haven.ui.cards.empty_state(mut v, "empty_fav", "♡", "No favorites yet.", "Tap the heart on a wallpaper to keep it here.", "", .None)
-                    }
-                    .Local => {
-                        haven.ui.cards.empty_state(mut v, "empty_local", "◌", "Nothing downloaded yet.", "Set or download a wallpaper and it will live here.", "", .None)
+                        if s.saved_themes.len() == 0u64 {
+                            haven.ui.cards.empty_state(mut v, "empty_fav", "♡", "No favorites yet.", "Tap the heart on a wallpaper to keep it here.", "", .None)
+                        } else {
+                            let no_fav_st = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.muted())
+                                font: haven.ui.theme.small_font()
+                            })
+                            v.text("empty_fav_inline", "No favorite wallpapers yet.", no_fav_st)
+                        }
                     }
                     _ => {
                         haven.ui.cards.empty_state(mut v, "empty_results", "◌", "No wallpapers match these filters.", "Try Any resolution or another target display.", "", .None)
@@ -446,14 +533,21 @@ pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, cen
                 }
                 return
             }
-            if s.loading && s.visible.len() > 0 {
+            if s.tab is .Favorites {
+                let fav_lab = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.dim())
+                    font: ui.Font { scale: 0.74, letter_spacing: 0.8 }
+                })
+                v.text("fav_label", "FAVORITE WALLPAPERS", fav_lab)
+            }
+            if s.loading && s.visible.len() > 0 && !(s.tab is .Favorites) {
                 let busy_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.muted())
                     font: haven.ui.theme.small_font()
                 })
                 v.text("loading_caption_inline", "Searching Wallhaven…", busy_st)
             }
-            if s.error_text.len() > 0 {
+            if s.error_text.len() > 0 && !(s.tab is .Favorites) {
                 let (title, _hint) = haven.ui.state.App.classify_error(s.error_text)
                 let err_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.danger())

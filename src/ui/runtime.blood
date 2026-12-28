@@ -22,6 +22,8 @@ fn handle_tick(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) n
         s.api_key = haven.core.store.api_key(s.config.clone())
         s.favorites = haven.core.store.load_favorites()
         s.library = haven.core.store.load_library()
+        s.saved_themes = haven.core.theme.load_saved_themes()
+        s.active_theme_id = haven.core.theme.active_saved_theme_id(s.saved_themes)
         s.assignments = haven.core.store.load_assignments()
         s.monitors = haven.core.monitors.load()
         if s.target > s.monitors.len() {
@@ -81,9 +83,7 @@ pub fn main() -> u8 {
                 .Some(v) => {
                     if v == "favorites" {
                         st.tab = haven.ui.msg.SourceTab.Favorites
-                    } else if v == "local" {
-                        st.tab = haven.ui.msg.SourceTab.Local
-                    } else if v == "all" {
+                    } else if v == "walls" || v == "all" {
                         st.tab = haven.ui.msg.SourceTab.All
                     } else if v == "wallhaven" {
                         st.tab = haven.ui.msg.SourceTab.Wallhaven
@@ -274,6 +274,11 @@ pub fn main() -> u8 {
                         .ApplyTheme => {
                             if s.begin_apply_theme() {
                                 cmds.after(std.time.millis(16), .RunThemeApply)
+                            }
+                        }
+                        .ApplySavedTheme(ix) => {
+                            if s.begin_apply_saved_theme(ix) {
+                                cmds.after(std.time.millis(16), .RunApplySavedTheme)
                             }
                         }
                         .Apply(ix) => {
@@ -542,13 +547,16 @@ pub fn main() -> u8 {
                             }
                             // Haven palette overlay runs after the wallpapers
                             // and leaves the Omarchy theme/background untouched.
+                            // Applying also saves the palette as a Haven theme.
                             let theme_ok = false
                             let theme_text = ""
                             let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
                             match outcome {
-                                .Ok(_name) => {
+                                .Ok(theme) => {
                                     theme_ok = true
-                                    theme_text = "Haven palette applied"
+                                    theme_text = "Theme applied — ${theme.name}"
+                                    s.active_theme_id = theme.id.clone()
+                                    s.upsert_saved_theme(theme)
                                 },
                                 .Err(err) => {
                                     theme_text = match err {
@@ -563,6 +571,26 @@ pub fn main() -> u8 {
                             // after busy clears.
                             s.ensure_theme_palette(mut cmds)
                             s.schedule_tick(mut cmds)
+                        }
+                        .RunApplySavedTheme => {
+                            let ix = s.pending_saved_theme
+                            if ix < s.saved_themes.len() {
+                                let th = s.saved_themes[ix].clone()
+                                let outcome = try haven.core.theme.apply_saved_theme(th.id.clone())
+                                match outcome {
+                                    .Ok(name) => {
+                                        s.finish_apply_saved_theme(true, "Theme applied — ${name}", th.id.clone())
+                                    },
+                                    .Err(err) => {
+                                        let text = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                        s.finish_apply_saved_theme(false, text, "")
+                                    },
+                                }
+                            } else {
+                                s.finish_apply_saved_theme(false, "Saved theme not found.", "")
+                            }
                         }
                     }
                 } },

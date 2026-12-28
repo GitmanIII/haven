@@ -13,12 +13,15 @@ palette output (`aether --extract-palette <image> --json`).
   all displays' chosen/current wallpapers.
 - Preview it in the inspector (`THEME PALETTE`, 8×2 swatches, `COLORS FROM`
   chips `Mixed` / each display, `Apply theme`).
-- Save and apply it as Haven's own palette overlay
-  (`~/.config/haven/theme/colors.toml`) without adding a theme to Omarchy's
-  theme picker, changing `theme.name` or the background link, or touching
-  stock themes in `/usr/share/omarchy/themes`; per-display assignments stay
-  intact. Selecting any Omarchy theme or running `omarchy theme refresh`
-  rebuilds the runtime theme and clears the overlay.
+- Save and apply it as Haven's own saved theme folder
+  (`~/.config/haven/themes/theme-NNN/{theme.json,colors.toml}`, auto-named
+  `Theme N`, identical palettes/dedupe) and apply it as a palette overlay
+  without adding a theme to Omarchy's theme picker, changing `theme.name` or
+  the background link, or touching stock themes in `/usr/share/omarchy/themes`;
+  per-display assignments stay intact. Saved themes are listed under
+  Favorites → SAVED THEMES and re-applicable by clicking their card. Selecting
+  any Omarchy theme or running `omarchy theme refresh` rebuilds the runtime
+  theme and clears the overlay.
 
 In scope: Aether's `normal` extraction mode (auto mono/chromatic), dark mode
 by default, `--light` in the core/CLI, equal-weight multi-image blend.
@@ -99,10 +102,10 @@ synthetic pixel sets (≥ 100 pixels).
 Reference palettes from installed Aether (`--extract-palette <path> --json`,
 dark/normal) on this machine's wallpapers:
 
-- `/home/emil/Pictures/Wallhaven/d8mgjj.jpg`:
+- `/home/emil/Pictures/Haven/d8mgjj.jpg`:
   `#0C0A0A #b88886 #eab699 #ffe0c4 #9f7086 #d897a5 #ffce99 #C6E1DF
    #686060 #d69a97 #ffc8a3 #ffdbb9 #bb819c #faa7b9 #ffe1a0 #fff1f1`
-- `/home/emil/Pictures/Wallhaven/xed683.jpg`:
+- `/home/emil/Pictures/Haven/xed683.jpg`:
   `#1D0804 #c8876b #f3ba73 #ffe295 #b76973 #f29085 #ffd666 #F1C9AA
    #6e6764 #e99775 #ffcc6c #ffd975 #d77784 #ff9d8f #ffe854 #fef2ed`
 

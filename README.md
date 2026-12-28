@@ -59,24 +59,30 @@ orientation, and sets a different wallpaper per monitor.
   switch displays to pick one per monitor, and `Mixed` blends the chosen
   wallpapers (or applied/global fallback) equally, each weighted 1/N. `Apply
   theme` applies each display's pending chosen wallpaper to that display
-  first, then writes Haven's own `~/.config/haven/theme/colors.toml` and
-  applies the 16-color ANSI palette as an overlay on the currently selected
-  Omarchy runtime theme. It never adds a theme to Omarchy's theme picker,
-  never changes the active Omarchy theme name or background, and never touches
-  stock themes; selecting any Omarchy theme or running `omarchy theme refresh`
-  clears the overlay. The same extractor is available from the CLI
-  (`haven theme`).
-- **Favorites, Local downloads and an All tab** merged with dedupe, all in one
-  Wallpapers view. The rail has just **Wallpapers** (always returns to the All
-  overview, even from Favorites) and **Favorites** (the Favorites tab); there is
-  no separate Displays view — the display strip and inspector rows handle
-  monitor targeting and clearing.
+  first, then saves the 16-color ANSI palette as a Haven theme folder
+  `~/.config/haven/themes/theme-NNN/` (`theme.json` + `colors.toml`, auto-named
+  `Theme N`; identical palettes dedupe) and applies it as an overlay on the
+  currently selected Omarchy runtime theme. It never adds a theme to Omarchy's
+  theme picker, never changes the active Omarchy theme name or background, and
+  never touches stock themes; selecting any Omarchy theme or running `omarchy
+  theme refresh` clears the overlay. Saved themes are listed under
+  **Favorites → SAVED THEMES** and can be re-applied with one click. The same
+  extractor is available from the CLI (`haven theme`).
+- **Favorites, saved themes and an All tab.** The rail has just **Wallpapers**
+  (always returns to the All overview, even from Favorites) and **Favorites**
+  (saved themes + favorite wallpapers); there is no separate Displays view —
+  the display strip and inspector rows handle monitor targeting and clearing.
+  `All` merges Wallhaven results + favorites with dedupe. Local downloads are
+  stored under `~/Pictures/Haven` and are not mixed into Wallpapers, labeled
+  `Local`, or shown in a Local tab.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
 | Wallpapers overview (All displays) | Portrait target (DP-4, flipped portrait tiles) |
 |---|---|
 | ![Wallpapers overview](shots/browse.png) | ![DP-4 portrait target](shots/target-dp4.png) |
+
+![Favorites — saved Haven themes and favorite wallpapers](shots/favorites.png)
 
 ## How it works
 
@@ -94,7 +100,8 @@ orientation, and sets a different wallpaper per monitor.
   extraction (OKLab median-cut, chroma boost, mono/chromatic auto-detect,
   accent normalization; single image or equal-weight multi-image pixel blend),
   **`src/core/theme.blood`** — display source paths, Omarchy v4 `colors.toml`
-  generation and theme write/apply (`haven`).
+  generation, saved Haven theme folders (`~/.config/haven/themes/`) and
+  palette overlay apply.
 - **`src/ui/runtime.blood`** — a `ui.app.Runner` loop. `update` handles every
   `Msg` (search, target/resolution changes, filters, favorites, apply/download,
   clear, theme source/extract/apply) and schedules slow work one frame later so a busy state paints first;
@@ -180,7 +187,7 @@ Set and theme read WALLHAVEN_API_KEY / ~/.config/haven/config.json as needed.
   monitor index; `all` (default) targets every display.
 - `search` defaults to the `At least` constraint for the target and prints
   `id  W×H  category  purity  url` lines (`--limit` defaults to 8).
-- `set` downloads the full image to `~/Pictures/Wallhaven/`, writes
+- `set` downloads the full image to `~/Pictures/Haven/`, writes
   `backgrounds.json`, and refreshes the per-display service. A single-display
   `set` requires that service: without it `haven set <id> --display DP-4`
   reports `Per-display service isn't installed — can't set DP-4 without
@@ -190,8 +197,9 @@ Set and theme read WALLHAVEN_API_KEY / ~/.config/haven/config.json as needed.
   with its effective resolution, orientation and current wallpaper id.
 - `theme` extracts a 16-color palette from the chosen display's current
   wallpaper (or every display blended equally with `--display all`), prints it
-  with `--preview`, or writes and applies the Omarchy theme `haven` (colors
-  only; wallpapers untouched). `--light` generates a light variant.
+  with `--preview`, or saves it as a new Haven theme folder (colors only;
+  wallpapers untouched) and applies it as a Haven palette overlay. `--light`
+  generates a light variant.
 
 Examples:
 
@@ -224,8 +232,8 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
 
 ```json
 { "version": 1, "displays": {
-    "LG Electronics:LG ULTRAGEAR:010NTQDHH228": { "id": "d8mgjj", "path": "/home/emil/Pictures/Wallhaven/d8mgjj.jpg" },
-    "DP-4": { "id": "d8mgjj", "path": "/home/emil/Pictures/Wallhaven/d8mgjj.jpg" }
+    "LG Electronics:LG ULTRAGEAR:010NTQDHH228": { "id": "d8mgjj", "path": "/home/emil/Pictures/Haven/d8mgjj.jpg" },
+    "DP-4": { "id": "d8mgjj", "path": "/home/emil/Pictures/Haven/d8mgjj.jpg" }
 } }
 ```
 
@@ -237,7 +245,7 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   `clearForScreen(key)`.
 - Haven checks `omarchy-shell background assignments` (without `-q`, whose
   quiet mode succeeds even when the method is missing). When present, `Set for
-  <display>` saves the image under `~/Pictures/Wallhaven/`, writes both keys to
+  <display>` saves the image under `~/Pictures/Haven/`, writes both keys to
   `backgrounds.json` and calls `omarchy-shell -q background refresh`; other
   displays' assignments are untouched. When absent, a single-display Set fails
   with the readable error `Per-display service isn't installed — can't set
@@ -290,36 +298,41 @@ your wallpapers:
   quantizing, so two differently colored wallpapers produce one coherent
   palette without applying either. `--light` and a light mode in the core/CLI
   are supported; the inspector previews dark.
-- **Save a Haven palette (and apply chosen wallpapers).** `Apply theme` first
-  applies every display's pending chosen wallpaper to that display (download
-  if needed, write both keys in `backgrounds.json`, refresh the per-display
-  service), leaving displays without a pending choice untouched. It then
-  writes Haven's own `~/.config/haven/theme/colors.toml` (the Omarchy v4
-  semantic palette derived from the 16 colors) and runs the small installed
-  helper `~/.local/lib/haven/haven-theme-apply`, which stages the active
-  Omarchy theme from its source, overlays Haven's colors, renders Omarchy's
-  app templates, swaps only the runtime `~/.local/state/omarchy/current/theme`,
-  and retints apps. It never creates or writes `~/.config/omarchy/themes/*`,
-  never changes `theme.name` or the background link, and adds nothing to
-  Omarchy's theme picker. The busy state stays until both the chosen
-  wallpapers and the palette finish. Status reports
-  `✓ Haven palette applied` when no choices were pending, or
-  `✓ Haven palette applied · wallpapers set on HDMI-A-2, DP-4` when choices
+- **Save a Haven theme folder (and apply chosen wallpapers).** `Apply theme`
+  first applies every display's pending chosen wallpaper to that display
+  (download if needed, write both keys in `backgrounds.json`, refresh the
+  per-display service), leaving displays without a pending choice untouched.
+  It then saves the palette as a Haven-owned theme folder
+  `~/.config/haven/themes/theme-NNN/` (`theme.json` with id/name/light/16
+  colors + generated `colors.toml`), reusing the existing folder when the same
+  palette/mode was already saved. It runs the small installed helper
+  `~/.local/lib/haven/haven-theme-apply` on that `colors.toml`, which stages
+  the active Omarchy theme from its source, overlays Haven's colors, renders
+  Omarchy's app templates, swaps only the runtime
+  `~/.local/state/omarchy/current/theme`, and retints apps. It never creates or
+  writes `~/.config/omarchy/themes/*`, never changes `theme.name` or the
+  background link, and adds nothing to Omarchy's theme picker. The busy state
+  stays until both the chosen wallpapers and the palette finish. Status reports
+  `✓ Theme applied — Theme 1` when no choices were pending, or
+  `✓ Theme applied — Theme 1 · wallpapers set on HDMI-A-2, DP-4` when choices
   were applied; partial failures are reported readably (for example
-  `✕ Haven palette applied; wallpaper set failed: DP-4: …`). The palette
-  source refreshes after picks become downloaded Local files.
+  `✕ Theme applied — Theme 1; wallpaper set failed: DP-4: …`). The new saved
+  theme appears under **Favorites → SAVED THEMES** immediately; clicking a saved
+  theme card re-applies it (active one marked `Active`). The palette source
+  refreshes after picks become downloaded Local files.
 - **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
   `N: #rrggbb` without touching the theme; `haven theme --display DP-4` (or
-  `--display all` for the mixed palette) writes and applies the Haven palette.
+  `--display all` for the mixed palette) saves a Haven theme folder, applies
+  it, and prints `Theme applied — Theme N`.
 - **Rollback / switching.** Selecting any Omarchy theme (or running `omarchy
   theme refresh`) rebuilds the runtime theme from its source and clears the
   Haven palette overlay; your Omarchy theme selection and background are never
-  replaced by Haven. `~/.config/haven/theme/colors.toml` is Haven-owned and
+  replaced by Haven. Saved themes live under `~/.config/haven/themes/` and are
   easy to inspect or delete.
 
-Not included yet: Aether's extra extraction modes, adjustment sliders,
-blueprints/saved theme history, or per-app template editing (Omarchy generates
-its own app configs from `colors.toml`).
+Not included yet: Aether's extra extraction modes, adjustment sliders, theme
+renaming/history, or per-app template editing (Omarchy generates its own app
+configs from `colors.toml`).
 
 ## Files Haven owns
 
@@ -330,9 +343,9 @@ its own app configs from `colors.toml`).
 | `~/.local/state/haven/favorites.json` | starred wallpapers (Wallpaper records) |
 | `~/.local/state/haven/library.json` | downloaded wallpapers |
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
-| `~/Pictures/Wallhaven/<id>.<ext>` | full-resolution downloads (`HAVEN_DIR` overrides) |
-| `~/.config/haven/theme/colors.toml` | Haven-owned palette written by `Apply theme` / `haven theme` |
-| `~/.local/lib/haven/haven-theme-apply` | helper that overlays Haven's palette on the active Omarchy runtime theme (no Omarchy theme entry) |
+| `~/Pictures/Haven/<id>.<ext>` | full-resolution wallpaper downloads (`HAVEN_DIR` overrides) |
+| `~/.config/haven/themes/<id>/` | saved Haven themes, one folder each (`theme.json` metadata + `colors.toml`); listed under Favorites → SAVED THEMES |
+| `~/.local/lib/haven/haven-theme-apply` | helper that overlays a saved/current Haven palette on the active Omarchy runtime theme (no Omarchy theme entry) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
 (`WALLHAVEN_API_KEY` or `api_key` in `config.json`). API limit is 45 requests
@@ -357,7 +370,7 @@ folder structure carries the orchestration.
 | `src/ui/{state,widgets,shell,runtime}.blood` | app state, shell layout, Runner loop, image pump |
 | `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display rows + theme palette |
 | `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) |
-| `tests/` | 63 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
+| `tests/` | 72 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
 | `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
 | `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install scripts, `links.py` |
 | `shots/` | screenshots taken while verifying |
@@ -366,7 +379,7 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 69 tests: model, core, shell, cards
+_tools/test.sh                                    # 72 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
@@ -379,7 +392,7 @@ python3 -I _tools/links.py                        # every docs link/input resolv
 node shell-plugin/assignment_logic_test.mjs       # plugin key-matching logic
 ```
 
-The `HAVEN_TAB` (favorites|local|all|wallhaven), `HAVEN_TARGET` (1-based
+The `HAVEN_TAB` (favorites|all|wallhaven), `HAVEN_TARGET` (1-based
 display index), `HAVEN_RES` (atleast|exact|any) and `HAVEN_THEME_SOURCE`
 (mixed or a 1-based display index) environment variables are development hooks
 for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
@@ -404,16 +417,18 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   `colors` (padded to 8 tones). The separate `THEME PALETTE` / `haven theme`
   extractor uses Aether's normal mode only (no adjustment sliders, blueprint
   history or alternate extraction modes); `Apply theme` changes app/shell
-  colors through Omarchy's theme system, not Haven's own UI colors.
+  colors through Omarchy's runtime theme pipeline, not Haven's own UI colors.
 - `Apply theme` applies each display's pending chosen wallpaper first, then
-  writes Haven's palette to `~/.config/haven/theme/colors.toml` and runs the
-  installed `~/.local/lib/haven/haven-theme-apply` helper. The helper stages
-  the active Omarchy theme from its source, overlays the Haven colors, renders
-  templates into the runtime `current/theme`, and retints apps — without
-  creating `~/.config/omarchy/themes/*`, changing `theme.name`, or changing the
-  background link. Selecting any Omarchy theme (or `omarchy theme refresh`)
-  rebuilds the runtime theme and clears the overlay. Displays without a pending
-  choice are left untouched, and partial failures are reported readably.
+  saves its palette under `~/.config/haven/themes/theme-NNN/` and runs the
+  installed `~/.local/lib/haven/haven-theme-apply` helper on that theme's
+  `colors.toml`. The helper stages the active Omarchy theme from its source,
+  overlays the Haven colors, renders templates into the runtime `current/theme`,
+  and retints apps — without creating `~/.config/omarchy/themes/*`, changing
+  `theme.name`, or changing the background link. Saved themes are re-applied
+  from **Favorites → SAVED THEMES**; selecting any Omarchy theme (or `omarchy
+  theme refresh`) rebuilds the runtime theme and clears the overlay. Displays
+  without a pending choice are left untouched, and partial failures are reported
+  readably.
   Pending choices are session state in the app; after a restart preferences
   fall back to applied assignments until cards are clicked again. The theme
   palette is
@@ -423,8 +438,9 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   (`hyprctl monitors all -j`). Without monitors the app still browses with the
   `Any` constraint.
 - Grid/etc. are rebuilt from state on each redraw; `client-side` text filtering
-  in Favorites/Local/All is substring-based on id, resolution, category and
-  loaded tags.
+  in Favorites/All is substring-based on id, resolution, category and
+  loaded tags. Local downloads stay in `~/Pictures/Haven` and the library, and
+  are shown only when explicitly favorited.
 
 Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from
 [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in

@@ -110,6 +110,11 @@ pub struct App {
     pub theme_busy: bool = false
     pub theme_error: str = ""
     pub theme_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
+    // Saved Haven themes (~/.config/haven/themes/<id>/), selectable in Favorites
+    pub saved_themes: Vec<haven.model.SavedTheme> = []
+    pub active_theme_id: str = ""
+    pub pending_saved_theme: u64 = 0u64
+    pub theme_lib_error: str = ""
 }
 
 // ---------------------------------------------------------------------------
@@ -293,8 +298,15 @@ pub fn count_label(n: u64) -> str {
 pub fn App.subtitle(s: App) -> str {
     match s.tab {
         .Wallhaven => "${count_label(s.visible.len())} shown · ${count_label(s.meta.total)} on Wallhaven"
-        .Favorites => "Favorites · ${count_label(s.favorites.len())} saved"
-        .Local => "Local · ${count_label(s.library.len())} downloaded"
+        .Favorites => {
+            if s.saved_themes.len() == 0u64 {
+                "Favorites · ${count_label(s.favorites.len())} saved"
+            } else if s.saved_themes.len() == 1u64 {
+                "Favorites · ${count_label(s.favorites.len())} saved · 1 theme"
+            } else {
+                "Favorites · ${count_label(s.favorites.len())} saved · ${count_label(s.saved_themes.len())} themes"
+            }
+        }
         .All => "All · ${count_label(s.all_items.len())} shown"
     }
 }
@@ -323,13 +335,10 @@ pub fn App.is_local(s: App, id: str) -> bool {
 
 pub fn App.source_label(s: App, w: haven.model.Wallpaper) -> str {
     match s.tab {
-        .Local => "Local"
         .Favorites => "Favorite"
         .Wallhaven => "Wallhaven"
         .All => if s.is_favorite(w.id) {
             "Favorite"
-        } else if s.is_local(w.id) {
-            "Local"
         } else {
             "Wallhaven"
         }
@@ -367,12 +376,11 @@ fn merge_wall(mut out: Vec<haven.model.Wallpaper>, src: haven.model.Wallpaper) {
     out.push(src.clone())
 }
 
+/// Wallhaven search results plus favorites, deduped. Downloaded library entries
+/// stay off the Wallpapers view unless they were explicitly favorited.
 pub fn App.merged_items(s: App) -> Vec<haven.model.Wallpaper> {
     let out: Vec<haven.model.Wallpaper> = []
     for w in s.results {
-        merge_wall(mut out, w.clone())
-    }
-    for w in s.library {
         merge_wall(mut out, w.clone())
     }
     for w in s.favorites {
@@ -429,7 +437,6 @@ pub fn App.populate_palettes(mut s: App) {
 pub fn App.rebuild_lists(mut s: App) {
     match s.tab {
         .Wallhaven => { s.all_items = s.results.clone() }
-        .Local => { s.all_items = s.library.clone() }
         .Favorites => { s.all_items = s.favorites.clone() }
         .All => { s.all_items = s.merged_items() }
     }
@@ -509,9 +516,9 @@ pub fn App.set_tab(mut s: App, tab: haven.ui.msg.SourceTab) {
 }
 
 /// Rail navigation. Wallpapers always lands on the All tab (so Favorites ->
-/// Wallpapers goes straight back to the overview, and Favorites -> Displays ->
-/// Wallpapers would too); Favorites selects the Favorites tab. Both live in
-/// the single Wallpapers view.
+/// Wallpapers goes straight back to the overview); Favorites selects the
+/// Favorites tab (saved themes + favorite wallpapers). Both live in the single
+/// Wallpapers view.
 pub fn App.nav(mut s: App, nav: haven.ui.msg.Nav) {
     match nav {
         .Wallpapers => s.set_tab(haven.ui.msg.SourceTab.All),
@@ -1251,8 +1258,7 @@ pub fn App.tab_count(s: App, tab: haven.ui.msg.SourceTab) -> u64 {
     match tab {
         .All => s.merged_items().len()
         .Wallhaven => s.results.len()
-        .Local => s.library.len()
-        .Favorites => s.favorites.len()
+        .Favorites => s.favorites.len() + s.saved_themes.len()
     }
 }
 
@@ -1598,4 +1604,40 @@ pub fn App.finish_apply_theme_picks(mut s: App, theme_ok: bool, theme_text: str,
     let ok = theme_ok && !any_fail
     let kind = if ok { haven.model.StatusKind.Good } else { haven.model.StatusKind.Bad }
     s.set_status(kind, msg)
+}
+
+/// Insert or replace a saved theme by id, keeping list order stable.
+pub fn App.upsert_saved_theme(mut s: App, theme: haven.model.SavedTheme) {
+    let i: u64 = 0u64
+    while i < s.saved_themes.len() {
+        if s.saved_themes[i].id == theme.id {
+            s.saved_themes[i] = theme.clone()
+            return
+        }
+        i += 1u64
+    }
+    s.saved_themes.push(theme.clone())
+}
+
+pub fn App.begin_apply_saved_theme(mut s: App, ix: u64) -> bool {
+    if s.theme_busy || ix >= s.saved_themes.len() {
+        return false
+    }
+    s.theme_busy = true
+    s.pending_saved_theme = ix
+    s.theme_lib_error = ""
+    s.clear_status()
+    true
+}
+
+pub fn App.finish_apply_saved_theme(mut s: App, ok: bool, text: str, active_id: str) {
+    s.theme_busy = false
+    if ok {
+        s.active_theme_id = active_id.clone()
+        s.theme_lib_error = ""
+        s.set_status(haven.model.StatusKind.Good, text)
+    } else {
+        s.theme_lib_error = text.clone()
+        s.set_status(haven.model.StatusKind.Bad, text)
+    }
 }

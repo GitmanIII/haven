@@ -3,9 +3,9 @@
 # Apply a Haven-generated colors.toml as a palette overlay on the currently
 # selected Omarchy theme.
 #
-# Haven owns the palette (stored under ~/.config/haven/theme/colors.toml) and
-# never creates or edits a theme in ~/.config/omarchy/themes or /usr/share/
-# omarchy/themes. The active Omarchy theme name, background link, and theme
+# Haven owns the palette (one folder per theme under
+# ~/.config/haven/themes/<id>/) and never creates or edits a theme in
+# ~/.config/omarchy/themes or /usr/share/omarchy/themes. The active Omarchy theme name, background link, and theme
 # picker entries stay untouched; only the generated runtime theme files and
 # app colors are updated. Selecting any Omarchy theme (or `omarchy theme
 # refresh`) rebuilds the runtime theme from its source and clears the overlay.

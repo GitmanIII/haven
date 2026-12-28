@@ -78,40 +78,36 @@ test "tab visibility, merged dedupe and selection by id" {
     assert s.visible.len() == 3u64
     assert s.selected_id() == "aaa111"
 
-    s.set_tab(haven.ui.msg.SourceTab.Local)
-    assert s.all_items.len() == 2u64
-    assert s.all_items[0u64].id == "bbb222" && s.all_items[1u64].id == "ddd444"
-    assert s.selected_id() == "bbb222" // aaa111 not visible -> first card
-
     s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
     s.select_index(1u64)
     assert s.selected_id() == "bbb222"
-    s.set_tab(haven.ui.msg.SourceTab.Local)
-    assert s.selected_id() == "bbb222" // same wallpaper kept, new index 0
-    assert s.selected is .Some(0u64)
 
     s.set_tab(haven.ui.msg.SourceTab.Favorites)
     assert s.all_items.len() == 2u64
     assert s.selected_id() == "ccc333" // bbb222 absent -> fallback first
 
+    // All merges Wallhaven results + favorites, never the local library.
     s.set_tab(haven.ui.msg.SourceTab.All)
-    assert s.all_items.len() == 5u64 // aaa111 bbb222 ccc333 ddd444 eee555
-    assert s.tab_count(haven.ui.msg.SourceTab.All) == 5u64
+    assert s.all_items.len() == 4u64 // aaa111 bbb222 ccc333 eee555
+    assert s.tab_count(haven.ui.msg.SourceTab.All) == 4u64
     assert s.tab_count(haven.ui.msg.SourceTab.Wallhaven) == 3u64
-    assert s.tab_count(haven.ui.msg.SourceTab.Local) == 2u64
     assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+    let merged = s.merged_items()
+    for w in merged {
+        assert w.id != "ddd444" // local-only download stays out of Wallpapers
+    }
 
     let cards = s.card_vms()
-    assert cards.len() == 5u64
-    // aaa111 Wallhaven, bbb222 in library -> Local, ccc333 favorite -> Favorite.
+    assert cards.len() == 4u64
+    // aaa111 Wallhaven, bbb222 in library still not labeled Local, ccc333 Favorite.
     assert cards[0u64].source == "Wallhaven"
-    assert cards[1u64].source == "Local"
+    assert cards[1u64].source == "Wallhaven"
     assert cards[2u64].source == "Favorite"
     assert cards[0u64].palette.len() == 8u64
     assert cards[0u64].image.is_none()
 }
 
-test "live text filter in favorites, local and all; wallhaven waits for Enter" {
+test "live text filter in favorites and all; wallhaven waits for Enter" {
     let s = sample_app()
     s.set_tab(haven.ui.msg.SourceTab.Favorites)
     assert s.visible.len() == 2u64
@@ -130,15 +126,12 @@ test "live text filter in favorites, local and all; wallhaven waits for Enter" {
     assert s.visible.len() == 2u64
     assert s.selected_id() == "ccc333"
 
-    s.set_tab(haven.ui.msg.SourceTab.Local)
-    s.set_query("forest")
-    assert s.visible.len() == 1u64
-    assert s.selected_id() == "ddd444"
-
     s.set_tab(haven.ui.msg.SourceTab.All)
     s.set_query("mountains")
     assert s.visible.len() == 1u64 // bbb222 tag mountains
     assert s.selected_id() == "bbb222"
+    s.set_query("forest")
+    assert s.visible.len() == 0u64 // ddd444 is local-only, not in Wallpapers
 }
 
 test "filters, query construction, target labels and empty monitors" {
@@ -316,20 +309,17 @@ test "rail navigation: Favorites -> Wallpapers lands on All" {
     assert s.tab is .Favorites && s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
     s.nav(haven.ui.msg.Nav.Wallpapers)
     assert s.tab is .All
-    assert s.all_items.len() == 5u64
-    assert s.visible.len() == 5u64
-    assert s.subtitle() == "All · 5 shown"
+    assert s.all_items.len() == 4u64
+    assert s.visible.len() == 4u64
+    assert s.subtitle() == "All · 4 shown"
     // Rail Favorites goes straight back; Wallpapers again returns to All even
     // though the view itself never changed.
     s.nav(haven.ui.msg.Nav.Favorites)
     assert s.tab is .Favorites
     assert s.visible.len() == 2u64
     s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All && s.visible.len() == 5u64
-    // Also from Wallhaven and Local tabs.
-    s.set_tab(haven.ui.msg.SourceTab.Local)
-    s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All
+    assert s.tab is .All && s.visible.len() == 4u64
+    // Also from Wallhaven tab.
     s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
     s.nav(haven.ui.msg.Nav.Wallpapers)
     assert s.tab is .All
@@ -516,13 +506,13 @@ test "rail clicks: Favorites -> Wallpapers lands on All; no Displays button" {
     assert s.visible.len() == 2u64
     w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
     assert s.tab is .All
-    assert s.visible.len() == 5u64
+    assert s.visible.len() == 4u64
 
     // Top-bar Favorites tab, then rail Wallpapers: lands on All (not stuck).
     w.input_with(mut s, .Activate { id: tabs.child("tab_favorites") }, chrome_draw, nav_rec_on)
     assert s.tab is .Favorites
     w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
-    assert s.tab is .All && s.visible.len() == 5u64
+    assert s.tab is .All && s.visible.len() == 4u64
 
     // Pointer click on the rail Wallpapers button path works the same way.
     w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
@@ -711,8 +701,8 @@ test "pending per-display choices drive Mixed palette paths and target selection
         let mixed = s.theme_source_paths()
         assert mixed.len() == 2u64
         assert mixed[0u64] == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg"
-        assert mixed[1u64] == "/home/u/Pictures/Wallhaven/bbb222.png"
-        assert s.theme_source_key() == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg|/home/u/Pictures/Wallhaven/bbb222.png"
+        assert mixed[1u64] == "/home/u/Pictures/Haven/bbb222.png"
+        assert s.theme_source_key() == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg|/home/u/Pictures/Haven/bbb222.png"
 
         // Display sources use only that display's pending choice.
         s.set_theme_source(haven.model.PaletteSource.Display(1u64))
@@ -720,7 +710,7 @@ test "pending per-display choices drive Mixed palette paths and target selection
         assert d1.len() == 1u64 && d1[0u64] == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg"
         s.set_theme_source(haven.model.PaletteSource.Display(2u64))
         let d2 = s.theme_source_paths()
-        assert d2.len() == 1u64 && d2[0u64] == "/home/u/Pictures/Wallhaven/bbb222.png"
+        assert d2.len() == 1u64 && d2[0u64] == "/home/u/Pictures/Haven/bbb222.png"
         s.set_theme_source(haven.model.PaletteSource.Mixed)
 
         // Card flags cover pending choices; targeting a display reselects its choice.
@@ -1059,9 +1049,9 @@ test "apply theme applies pending picks and reports partial results" {
     assert s.pending_picks().len() == 0u64
     assert s.begin_apply_theme()
     assert s.theme_busy
-    s.finish_apply_theme_picks(true, "Haven palette applied", [], [])
+    s.finish_apply_theme_picks(true, "Theme applied — Theme 1", [], [])
     assert !s.theme_busy
-    assert s.status_kind is .Good && s.status_text == "Haven palette applied"
+    assert s.status_kind is .Good && s.status_text == "Theme applied — Theme 1"
 
     // Choices for both displays: pending_picks is in monitor order and carries
     // each display's index, label, monitor and wallpaper.
@@ -1086,16 +1076,16 @@ test "apply theme applies pending picks and reports partial results" {
 
     // Success with picks reports both the theme and the applied displays.
     assert s.begin_apply_theme()
-    s.finish_apply_theme_picks(true, "Haven palette applied", ["HDMI-A-2", "DP-4"], [])
+    s.finish_apply_theme_picks(true, "Theme applied — Theme 1", ["HDMI-A-2", "DP-4"], [])
     assert !s.theme_busy
     assert s.status_kind is .Good
-    assert s.status_text.contains("Haven palette applied")
+    assert s.status_text.contains("Theme applied — Theme 1")
     assert s.status_text.contains("HDMI-A-2") && s.status_text.contains("DP-4")
 
     // Partial wallpaper failure: theme applied, failure readable, status bad.
-    s.finish_apply_theme_picks(true, "Haven palette applied", ["HDMI-A-2"], ["DP-4: Per-display service isn't installed"])
+    s.finish_apply_theme_picks(true, "Theme applied — Theme 1", ["HDMI-A-2"], ["DP-4: Per-display service isn't installed"])
     assert s.status_kind is .Bad
-    assert s.status_text.contains("Haven palette applied")
+    assert s.status_text.contains("Theme applied — Theme 1")
     assert s.status_text.contains("DP-4: Per-display service isn't installed")
 
     // Theme failure after wallpapers were set: both sides reported.
@@ -1113,7 +1103,7 @@ test "apply theme applies pending picks and reports partial results" {
     // Busy remains until picks + theme finish; second press is blocked.
     assert s.begin_apply_theme()
     assert s.theme_busy && !s.begin_apply_theme()
-    s.finish_apply_theme_picks(true, "Haven palette applied", ["DP-4"], [])
+    s.finish_apply_theme_picks(true, "Theme applied — Theme 1", ["DP-4"], [])
     assert !s.theme_busy
 }
 
@@ -1155,10 +1145,10 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert !s.begin_apply_theme()
 
     // Good finish clears busy and sets Good status.
-    s.finish_apply_theme(true, "Haven palette applied")
+    s.finish_apply_theme(true, "Theme applied — Theme 1")
     assert !s.theme_busy
     assert s.status_kind is .Good
-    assert s.status_text == "Haven palette applied"
+    assert s.status_text == "Theme applied — Theme 1"
 
     // Bad finish clears busy and sets Bad status with readable error.
     assert s.begin_apply_theme()
@@ -1183,4 +1173,68 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert ivm2.theme_loading
     assert ivm2.theme_busy
     assert ivm2.theme_error == "extract failed"
+}
+
+test "saved themes: favorites count, upsert, active id and apply lifecycle" {
+    let s = sample_app()
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+    assert s.subtitle() == "Favorites · 2 saved"
+    assert !s.begin_apply_saved_theme(0u64)
+
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th.clone())
+    assert s.saved_themes.len() == 1u64
+    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 3u64
+    assert s.subtitle() == "Favorites · 2 saved · 1 theme"
+    s.upsert_saved_theme(th.clone())
+    assert s.saved_themes.len() == 1u64 // upsert by id, no duplicate
+
+    assert s.begin_apply_saved_theme(0u64)
+    assert s.theme_busy
+    assert !s.begin_apply_saved_theme(0u64)
+    assert !s.begin_apply_theme()
+    s.finish_apply_saved_theme(true, "Theme applied — Theme 1", "theme-001")
+    assert !s.theme_busy
+    assert s.active_theme_id == "theme-001"
+    assert s.theme_lib_error == ""
+    assert s.status_kind is .Good && s.status_text == "Theme applied — Theme 1"
+
+    assert s.begin_apply_saved_theme(0u64)
+    s.finish_apply_saved_theme(false, "Couldn't apply the Haven palette.", "")
+    assert !s.theme_busy
+    assert s.theme_lib_error == "Couldn't apply the Haven palette."
+    assert s.status_kind is .Bad
+    assert s.active_theme_id == "theme-001" // failed apply keeps previous active
+    assert !s.begin_apply_saved_theme(9u64)
+}
+
+test "favorites scene renders saved themes and no Local/Resolution controls" {
+    let s = sample_app()
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th)
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    // Removed Local tab and top-right Resolution segmented control are gone;
+    // the saved theme section renders inside Favorites.
+    let root = ui.key("root").child("main")
+    assert w.rect_of(root.child("top_bar").child("tabs").child("tab_favorites")) is .Some(_)
+    assert w.rect_of(root.child("top_bar").child("tabs").child("tab_local")) is .None
+    assert w.rect_of(root.child("split").child("center").child("display_strip").child("res_seg")) is .None
+    let saved = root.child("split").child("center").child("results_scroll").child("results_inner").child("saved_themes")
+    assert w.rect_of(saved) is .Some(_)
+    assert w.rect_of(saved.index(0u64)) is .Some(_)
+    assert w.rect_of(saved.child("empty_themes")) is .None
 }

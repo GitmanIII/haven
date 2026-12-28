@@ -68,7 +68,7 @@ pub fn thumbs_dir() -> str needs { std.sys.Env } {
 }
 
 /// Pure wallpaper-directory resolution: explicit HAVEN_DIR wins, then
-/// config.wallpaper_dir, then ~/Pictures/Wallhaven.
+/// config.wallpaper_dir, then ~/Pictures/Haven.
 pub fn wallpaper_dir_in(home: str, haven_dir: str, cfg_dir: str) -> str {
     if haven_dir.len() > 0 {
         return expand_home(home, haven_dir)
@@ -76,7 +76,7 @@ pub fn wallpaper_dir_in(home: str, haven_dir: str, cfg_dir: str) -> str {
     if cfg_dir.len() > 0 {
         return expand_home(home, cfg_dir.trim())
     }
-    std.path.join(home, "Pictures/Wallhaven")
+    std.path.join(home, "Pictures/Haven")
 }
 
 pub fn wallpaper_dir(cfg: haven.model.Config) -> str needs { std.sys.Env } {

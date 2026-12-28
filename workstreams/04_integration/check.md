@@ -1,21 +1,26 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 9 (post-0.0.3) — 69/69 tests pass, `_tools/check.sh` clean,
-> `python3 -I _tools/links.py` 0 broken (`apply_theme` now applies a
-> Haven-owned palette overlay: no Omarchy theme entry; active theme restored to
-> Tokyo Night + Liftoff; plugin `haven.wallpaper` installed and enabled live. Current
-> screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
-> (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
-> `shots/target-hdmi.png`. The original round-1 sections below mention the
-> since-removed Displays view and 47 tests; the follow-up rounds supersede them
-> (round 1: rail nav + no Displays view + format-true masonry; round 2:
-> format-true thumbnails; round 3: one tile scale for 16:9/9:16, flipped;
-> round 4: Aether theme palette extraction + Omarchy theme apply; round 6:
-> theme mixer pending picks; round 7: per-target Load more memory +
-> bounded GPU thumbnail working set; round 8: Apply theme applies pending
-> wallpapers + per-display Set never global-fallbacks + plugin live; round 9:
-> Haven palette overlay without an Omarchy theme entry).
+> Round 10 — 72/72 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Saved Haven themes live under
+> `~/.config/haven/themes/<id>/` and are selectable/re-applicable under
+> Favorites → SAVED THEMES; downloads default to `~/Pictures/Haven`; local
+> images are no longer merged into Wallpapers/All or labeled Local; the
+> duplicate display-strip Resolution segmented control is gone. Active Omarchy
+> theme remains Tokyo Night + Liftoff; plugin `haven.wallpaper` installed and
+> enabled live. Current screenshots: `shots/browse.png` (Wallpapers),
+> `shots/favorites.png` (Saved themes), `shots/theme-dp4.png` (DP-4 source),
+> `shots/target-dp4.png`, `shots/target-dp4-exact.png`, `shots/target-hdmi.png`.
+> The original round-1 sections below mention the since-removed Displays view
+> and 47 tests; the follow-up rounds supersede them (round 1: rail nav + no
+> Displays view + format-true masonry; round 2: format-true thumbnails;
+> round 3: one tile scale for 16:9/9:16, flipped; round 4: Aether theme palette
+> extraction + Omarchy theme apply; round 6: theme mixer pending picks;
+> round 7: per-target Load more memory + bounded GPU thumbnail working set;
+> round 8: Apply theme applies pending wallpapers + per-display Set never
+> global-fallbacks + plugin live; round 9: Haven palette overlay without an
+> Omarchy theme entry; round 10: saved themes in Favorites + Haven downloads
+> folder + local images out of Wallpapers + deduped Resolution control).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -658,3 +663,56 @@ Live verification (this machine):
 Gate after edits: `_tools/check.sh`, `_tools/test.sh` 69/69,
 `_tools/build.sh` (installed via `_tools/install.sh`), `links.py`, plugin
 assignment test 14 assertions.
+
+---
+
+## Round 10 (2026-12-28): saved themes in Favorites, Haven downloads folder, no Local in Wallpapers, deduped Resolution control
+
+Follow-up from the user testing Round 9:
+
+- **Saved Haven themes** — `haven.core.theme` now stores one folder per theme
+  under `~/.config/haven/themes/<id>/` (`theme.json` with id/name/light/16
+  colors + `colors.toml`). `save_theme` validates/normalizes colors, reuses an
+  identical palette/mode, otherwise allocates `theme-NNN` (`Theme N`).
+  `apply_theme` returns the saved `SavedTheme`; new `apply_saved_theme(id)`
+  loads metadata, regenerates colors.toml if missing, and runs the same
+  `~/.local/lib/haven/haven-theme-apply` overlay helper — still no Omarchy
+  theme folders/entries, no `theme.name`/background changes.
+- **Favorites UI** — Favorites starts with `SAVED THEMES` (count, 8×2 swatch
+  grid, `Theme N` + `16 colors · Dark`, clickable row emitting
+  `Msg.ApplySavedTheme`, `Apply`/`Active` badge, inline error); saved themes
+  included in Favorites count/subtitle. `SourceTab` loses `Local`; local
+  library downloads are no longer merged into All/Wallpapers or labeled Local.
+  New default download folder is `~/Pictures/Haven`.
+- **Display strip** — removed the redundant `Resolution At least Exact Any`
+  segmented control; the filter bar `Resolution` chip remains the mode
+  selector.
+- **Tests** — 72 Blood tests (core +3: saved theme folder save/dedupe/load/
+  active detection; apply_theme + apply_saved_theme invoke helper via TempDir
+  with `/bin/true`; default path updates; shell +2: saved-theme state lifecycle,
+  Favorites scene renders saved themes and no Local tab/Resolution segment;
+  existing tests updated for All counts/source labels).
+- **Docs** — DESIGN, MODEL, README, CONTEXT, COLOR, OMARCHY, CHANGELOG,
+  workstreams/01_core/CONTEXT kept in sync.
+
+Live state + verification (this machine):
+- Migrated `~/Pictures/Wallhaven` → `~/Pictures/Haven` and updated
+  `~/.config/haven/backgrounds.json` and plugin assignments paths
+  (`d8vjpo` DP-4, `lyv8xl` HDMI-A-2); refreshed `haven.wallpaper`.
+- Migrated the active Round-9 palette from `~/.config/haven/theme/colors.toml`
+  into `~/.config/haven/themes/theme-001/{theme.json,colors.toml}` (Theme 1)
+  and removed the old theme dir; `active_saved_theme_id` detects it.
+- Screenshots inspected: Wallpapers view shows no Local tab/labels and no
+  display-strip Resolution control; Favorites shows `SAVED THEMES` Theme 1
+  with swatches + `Active`, plus favorite wallpaper.
+- Live CLI apply `~/.local/bin/haven theme --display DP-4` printed
+  `Theme applied — Theme 2`, created `theme-002/` and applied matching runtime
+  colors while `omarchy theme current` stayed Tokyo Night, background stayed
+  Liftoff, and `~/.config/omarchy/themes` stayed empty. Restored Theme 1 via
+  the helper, removed test `theme-002/`, verified runtime colors match
+  `theme-001/colors.toml`.
+
+Gate: `_tools/check.sh`, `_tools/test.sh` 72/72, `_tools/build.sh`,
+`_tools/install.sh`, `_tools/links.py` 0 broken, plugin assignment test 14
+assertions; screenshots refreshed (`shots/browse.png`, `shots/favorites.png`,
+target/theme shots).
