@@ -56,8 +56,9 @@ exact inputs, owned files, check command and expected outputs; status is on disk
    palette overlay on the active Omarchy runtime theme without adding a theme
    to Omarchy's picker, changing `theme.name`, or changing the background;
    saved themes are listed, re-applicable and deletable in the separate Themes
-   rail tab (rollback documented). Switching display targets never reloads the
-   results page/scroll.
+   rail tab (rollback documented). Switching display targets automatically
+   queries/restores for that monitor; selecting/applying a wallpaper keeps the
+   loaded page and scroll.
 5. Plugin validates (`omarchy plugin validate shell-plugin/background`),
    installs via `_tools/install-plugin.sh` and (with the user's go-ahead) is
    enabled live as `haven.wallpaper`; rollback documented.

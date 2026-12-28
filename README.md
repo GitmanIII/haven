@@ -22,10 +22,11 @@ orientation, and sets a different wallpaper per monitor.
 - **Browses Wallhaven** with query, 12 color swatches, sort (Latest, Relevance,
   Top, Views, Favorites, Random), purity (SFW / Sketchy / NSFW), categories
   (All / General / Anime / People), and "Load more" pagination. Clicking a
-  display target only changes which monitor assignments/pending choices apply
-  to; it keeps the loaded page and exact scroll position (no reload or
-  re-query), and pending choices picked from later pages stay selected.
-  Thumbnails use a bounded GPU working set around the visible masonry, so
+  display target automatically re-queries for that monitor's effective
+  resolution/orientation (or restores that target's remembered loaded pages);
+  selecting a wallpaper card or setting a wallpaper keeps the loaded page and
+  exact scroll position, so picking a wallpaper for one monitor never jumps the
+  grid. Thumbnails use a bounded GPU working set around the visible masonry, so
   loading many pages never exhausts image slots or greys cards out.
 - **Mirrors your displays.** The display strip lists every enabled Hyprland
   monitor with its effective resolution and orientation — e.g. `HDMI-A-2
@@ -76,9 +77,9 @@ orientation, and sets a different wallpaper per monitor.
   display strip and inspector rows handle monitor targeting and clearing.
   `All` merges Wallhaven results + favorites with dedupe. Local downloads are
   stored under `~/Pictures/Haven` and are not mixed into Wallpapers, labeled
-  `Local`, or shown in a Local tab. Switching display targets keeps the loaded
-  results page and exact scroll position — the constraint applies on the next
-  search/Refresh/filter change.
+  `Local`, or shown in a Local tab. Switching display targets re-queries for
+  that monitor automatically; selecting/applying a wallpaper keeps the loaded
+  page and exact scroll position.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
@@ -132,8 +133,8 @@ orientation, and sets a different wallpaper per monitor.
   Omarchy's shell.
 
 The shell (`src/ui/state.blood`, `runtime.blood`, `widgets.blood`) keeps
-target search snapshots (loaded pages + meta + seed) without auto-reloading on
-target switch, plus a bounded GPU thumbnail working set: only cards near the
+target search snapshots (loaded pages + meta + seed) restored when switching
+back to a target, plus a bounded GPU thumbnail working set: only cards near the
 results scroll viewport (plus the selected and assigned wallpapers) hold
 uploaded `ui.ImageId`s; scrolled-away textures are released with
 `sh.release_image` and re-decoded on return, staying under the UI host's
@@ -438,16 +439,17 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   or deleted from the separate **Themes** rail tab; selecting any Omarchy
   theme (or `omarchy theme refresh`) rebuilds the runtime theme and clears the
   overlay. Displays without a pending choice are left untouched, and partial
-  failures are reported readably. Target changes never reload the current
-  results page; the exact scroll offset is preserved.
+  failures are reported readably. Switching display targets re-queries for the
+  new monitor automatically; selecting or setting a wallpaper keeps the loaded
+  page and exact scroll offset.
   Pending choices are session state in the app; after a restart preferences
   fall back to applied assignments until cards are clicked again. The theme
   palette is
   extracted in the background after a painted busy state (a fraction of a
   second with ImageMagick `magick`, which is required for extraction).
-- Target chips select which display assignments/pending choices apply to; they
-  keep the loaded results page and exact scroll position (no reload). The
-  constraint applies on the next search/Refresh/filter change.
+- Target chips select the display and automatically re-query for that
+  monitor's constraint (or restore its remembered loaded pages). Selecting a
+  card or applying a wallpaper never resets the loaded page or scroll offset.
 - Only Linux/Omarchy is targeted; monitor detection needs Hyprland
   (`hyprctl monitors all -j`). Without monitors the app still browses with the
   `Any` constraint.

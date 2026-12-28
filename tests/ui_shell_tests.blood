@@ -1326,7 +1326,15 @@ priv fn target_on(
     match m {
         .Target(t) => {
             if s.set_target(t) {
-                if s.prefer_choice_selection() {
+                if s.active_filter() {
+                    if s.restore_target_search() {
+                        s.schedule_detail(mut cmds)
+                        s.schedule_tick(mut cmds)
+                    } else {
+                        s.begin_query()
+                        cmds.after(std.time.millis(16), .RunSearch)
+                    }
+                } else if s.prefer_choice_selection() {
                     s.schedule_detail(mut cmds)
                     s.schedule_tick(mut cmds)
                 }
@@ -1477,7 +1485,7 @@ test "themes view empty state (headless Scene)" {
     assert w.rect_of(main.child("top_bar").child("tabs")) is .None
 }
 
-test "target switch keeps loaded page and exact scroll offset (headless Scene)" {
+test "target switch requeries for that monitor; selecting a wallpaper keeps page and scroll (headless Scene)" {
     let s = haven.ui.state.App {}
     two_monitors(mut s)
     for i in 0..24u64 {
@@ -1492,39 +1500,49 @@ test "target switch keeps loaded page and exact scroll offset (headless Scene)" 
     w.input_with(mut s, .Wheel { x: 500.0, y: 400.0, dy: 600.0 }, full_shell_draw, nav_rec_on)
     let before_scroll = w.scroll_of(sid)
     assert before_scroll > 0.0
-    let before_results = s.results.len()
-    let before_visible = s.visible.clone()
-    let before_all = s.all_items.len()
-    let before_selected = s.selected_id()
-    let before_loading = s.loading
-    let before_page = s.meta.page
-    let before_first = s.results[0u64].id.clone()
 
-    // Direct target change keeps everything loaded; no search/requery.
-    assert s.set_target(1u64)
-    assert s.target == 1u64
+    // Selecting a wallpaper for the targeted monitor keeps the page loaded and
+    // scrolled to the exact same spot (no reload, no rebuild scroll reset).
+    s.target = 1u64
+    let before_results = s.results.len()
+    let before_visible = s.visible.len()
+    let _ = s.select_index(5u64)
+    assert s.choose_for_target(5u64)
+    s.set_choice(s.monitors[0u64].clone(), s.results[5u64].clone())
+    let _ = s.ensure_in_library(s.results[5u64].clone())
+    s.rebuild_preserve()
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert s.selected_id() == "tgt5"
     assert w.scroll_of(sid) == before_scroll
     assert s.results.len() == before_results
-    assert s.results[0u64].id == before_first
-    assert s.visible.len() == before_visible.len()
-    for i in 0..before_visible.len() {
-        assert s.visible[i] == before_visible[i]
-    }
-    assert s.all_items.len() == before_all
-    assert s.selected_id() == before_selected
-    assert s.loading == before_loading
-    assert s.meta.page == before_page
+    assert s.visible.len() == before_visible
 
-    // Target chip click through a handler mirroring runtime .Target: same result.
+    // Clicking a display target re-queries/restores for that monitor.
     let strip = ui.key("root").child("main").child("split").child("center").child("display_strip")
     assert w.rect_of(strip.child("chip_all")) is .Some(_)
+    assert w.rect_of(strip.child("chip_m1")) is .Some(_)
+    w.input_with(mut s, .Activate { id: strip.child("chip_m1") }, full_shell_draw, target_on)
+    assert s.target == 2u64
+    assert s.loading // fresh target scheduled a RunSearch for DP-4
+    assert s.query_of(1u64).target == 2u64
+    assert s.constraint_text() == "DP-4 ≥ 1440×2560"
+
+    // A cached target page restores without loading (switching back to All).
+    let items: Vec<haven.model.Wallpaper> = []
+    for i in 0..6u64 {
+        items.push(wall("all${i}", 3840i64, 2160i64, [], []))
+    }
+    s.target = 0u64
+    s.apply_search_result(haven.model.SearchResult {
+        items: items
+        meta: haven.model.SearchMeta { page: 1u64, last_page: 2u64, per_page: 24u64, total: 30u64, seed: "" }
+    }, false)
+    s.set_target(1u64)
+    s.loading = true
     w.input_with(mut s, .Activate { id: strip.child("chip_all") }, full_shell_draw, target_on)
     assert s.target == 0u64
-    assert w.scroll_of(sid) == before_scroll
-    assert s.results.len() == before_results
-    assert s.visible.len() == before_visible.len()
-    assert s.selected_id() == before_selected
-    assert s.loading == before_loading
+    assert !s.loading
+    assert s.results.len() == 6u64
+    assert s.constraint_text() == "All displays ≥ 1440×2160"
 }

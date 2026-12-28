@@ -154,12 +154,20 @@ pub fn main() -> u8 {
                             s.set_card_size(size)
                         }
                         .Target(t) => {
-                            // Selecting a monitor changes only the target display:
-                            // keep the loaded page, selection and exact scroll
-                            // position; search constraints apply on the next
-                            // search/refresh/filter change.
                             if s.set_target(t) {
-                                if s.prefer_choice_selection() {
+                                if s.active_filter() {
+                                    // Switching back to a target restores its
+                                    // previously loaded pages (Load more) and
+                                    // reselects its pending choice; a new target
+                                    // runs a fresh search for that monitor.
+                                    if s.restore_target_search() {
+                                        s.schedule_detail(mut cmds)
+                                        s.schedule_tick(mut cmds)
+                                    } else {
+                                        s.begin_query()
+                                        cmds.after(std.time.millis(16), .RunSearch)
+                                    }
+                                } else if s.prefer_choice_selection() {
                                     s.schedule_detail(mut cmds)
                                     s.schedule_tick(mut cmds)
                                 }

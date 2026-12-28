@@ -5,7 +5,9 @@ pass
 > `python3 -I _tools/links.py` 0 broken. Saved Haven themes live under
 > `~/.config/haven/themes/<id>/` in a separate **Themes** rail tab
 > (Apply/Active + Delete), with an optional `THEME NAME` field in the inspector
-> (CLI `--name`); target switches keep the loaded page and exact scroll offset.
+> (CLI `--name`); target switches automatically query/restore that monitor's
+> wallpapers, while selecting/applying keeps the loaded page and exact scroll
+> offset.
 > Favorites is favorite wallpapers only; downloads default to `~/Pictures/Haven`;
 > local images stay out of Wallpapers; the duplicate display-strip Resolution
 > control is gone. Active Omarchy theme Tokyo Night + Liftoff; plugin
@@ -22,8 +24,9 @@ pass
 > global-fallbacks + plugin live; round 9: Haven palette overlay without an
 > Omarchy theme entry; round 10: saved Haven theme folders + Haven downloads
 > folder + local images out of Wallpapers + deduped Resolution control;
-> round 11: separate Themes rail tab, theme naming + delete, target switch
-> keeps page/scroll).
+> round 11: separate Themes rail tab, theme naming + delete;
+> round 12: target switch auto-queries/restores per monitor, selecting keeps
+> page/scroll).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -748,9 +751,9 @@ screenshots and live checks.
   hot box initialized/dropped; `ThemeNameEdited` reads state; `RunThemeApply`
   passes `theme_name`, clears state+box on success; `DeleteSavedTheme` calls
   core delete, removes state, clears active id, reports `Deleted theme —
-  <name>`. `.Target` no longer calls `restore_target_search`/`begin_query`/
-  `RunSearch`; it only changes target and reselects visible pending choice, so
-  results, `Load more` pages and exact scroll offset stay intact.
+  <name>`. (Round 11 briefly made `.Target` not re-query; reversed in round 12
+  so target chips auto-query/restore for the new monitor again, while card
+  selection/applying preserves the page and exact scroll offset.)
 - **UI cards (03_ui_cards)**: inspector theme block adds caps `THEME NAME`
   label + styled input (`name_row`/`name`, placeholder `Theme name (optional)`,
   h 30) between `COLORS FROM` and `Apply theme`, updating the state hot box
@@ -758,7 +761,8 @@ screenshots and live checks.
   field edit.
 - **Tests**: 77 Blood tests (core +5 covering naming/rename/delete/CLI;
   shell +5 covering Themes nav/rails/scenes, apply/delete clicks/state, naming
-  hot-box/VM, target-switch exact scroll; cards +1 for name field/edit);
+  hot-box/VM, target-switch requery/restore + select-keeps-scroll; cards +1
+  for name field/edit);
   full `_tools/test.sh` 77/77, `_tools/check.sh`, `_tools/build.sh`,
   `_tools/install.sh`, `links.py` 0 broken, plugin assignment test 14.
 - **Screenshots refreshed & inspected**: `shots/browse.png` (rail
@@ -773,3 +777,28 @@ screenshots and live checks.
   User's live `theme-001`/`theme-002`, active theme `Theme 2`, assignments
   (`yqk29x` DP-4, `zp38gj` HDMI-A-2) and Omarchy Tokyo Night + Liftoff left
   intact.
+
+
+---
+
+## Round 12 (2026-12-28): Restore automatic target-switch querying
+
+User feedback: switching monitors in Wallpapers no longer changed wallpapers
+to that monitor; they had to click the Resolution chip to trigger a search
+(Round 11's no-reload target rule).
+
+- `src/ui/runtime.blood` `.Target(t)` restored to original behavior: on
+  Wallhaven/All tabs, `restore_target_search()` restores that target's cached
+  loaded pages when the query signature matches, otherwise `begin_query()` +
+  scheduled `.RunSearch` queries with the new monitor's constraint; non-active
+  tabs call `prefer_choice_selection()`. Selecting a card / choosing a pending
+  pick / applying a wallpaper still never clears the grid or resets scroll.
+- `tests/ui_shell_tests.blood`: target-scene test updated to verify clicking
+  `DP-4` sets target 2, sets loading (fresh search scheduled), query target 2
+  and constraint `DP-4 ≥ 1440×2560`; switching back to a cached All target
+  restores its 6 loaded results without loading (`All displays ≥ 1440×2160`);
+  plus explicit headless check that selecting a wallpaper + ensure library +
+  `rebuild_preserve` keeps results/visible count and exact `scroll_of` offset.
+- Docs updated (README, DESIGN, MODEL, CONTEXT, CHANGELOG).
+- Gate: `_tools/check.sh`, `_tools/test.sh` 77/77, `_tools/build.sh`,
+  `_tools/install.sh`, `links.py` 0 broken, plugin assignment test 14.

@@ -248,10 +248,12 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   Default source is `Mixed`. Clicking a card while a display is the target
   records that wallpaper as the display's pending choice without downloading or
   applying it; switching target reselects that display's pending choice, and a
-  fresh search re-selects it when present. Target switches never reload the
-  page or scroll: loaded pages and the current scroll offset stay intact, so a
-  pending choice picked from a later page remains visible and selected. The
-  palette source for a display is
+  fresh search re-selects it when present. Switching back to a display target
+  (or `All displays`) restores the pages previously loaded there with
+  `Load more` for the same query; a new target automatically searches with
+  that monitor's constraint (selecting/choosing a card or applying a wallpaper
+  keeps the loaded page and exact scroll offset). The palette source for a
+  display is
   its pending choice (downloaded full file when Local, else its format-true
   thumbnails, fetched before extraction), then its assigned wallpaper path, or
   the global Omarchy background when unassigned. `Mixed` blends each display's
@@ -356,23 +358,23 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 - Core calls are synchronous (curl via `std.sys.Process`). UI must show busy
   state before running anything slow: set state, schedule the work with
   `cmds.after(16, .RunPending)` (B), so one frame paints first.
-- Search runs on: startup `.Tick`, `.QuerySubmit`, `.ResMode` / color / sort /
-  purity / categories changes (while tab is Wallhaven or All), `.Refresh`.
-  Not on every keystroke in Wallhaven tab (Enter only).
-  **Target switching never reloads the page**: clicking a display target just
-  changes which monitor assignments/pending choices apply to, keeping the
-  loaded results and the exact scroll position intact; the new target's
-  constraint is used by the next search/Refresh/filter change. Favorites/All
-  client-side filtering is live on `QueryEdited`.
-- Each target (`All displays`, monitor 1, monitor 2, …) can still remember its
-  loaded search results/meta for the current query signature (`Load more`
-  pages), but the UI does not auto-restore/re-query on target change (keeps
-  page + scroll); `Load more` appends the next page deduped by id and updates
-  the memory; a fresh query cancels a pending append; `Refresh` clears the
-  memory.
+- Search runs on: startup `.Tick`, `.QuerySubmit`, `.Target` (active-filter
+  tabs automatically query/restore for the new monitor), `.ResMode` / color /
+  sort / purity / categories changes (while tab is Wallhaven or All),
+  `.Refresh`. Not on every keystroke in Wallhaven tab (Enter only).
+  Favorites/All client-side filtering is live on `QueryEdited`.
+- Each target (`All displays`, monitor 1, monitor 2, …) remembers its loaded
+  search results and `meta` for the current query signature (query text, color,
+  categories, purity, sort, resolution mode, target). Switching target restores
+  that memory when the signature matches (including pages appended with
+  `Load more`, and reselecting the target's pending choice); otherwise it runs
+  a fresh page-1 search for that monitor. `Load more` appends the next page
+  deduped by id and updates the memory; a fresh query cancels a pending append;
+  `Refresh` clears the memory.
 - `Select`ing a card, toggling a heart, applying/setting a wallpaper or
-  switching the target display never clears the results grid or resets the
-  scroll offset; the exact scroll spot is preserved.
+  choosing a pending pick never clears the results grid or resets the scroll
+  offset; the exact scroll spot is preserved when selecting a wallpaper for a
+  monitor.
 - `Load more` results extend the masonry without exhausting GPU images:
   thumbnails are fetched, decoded and kept on the GPU only for cards in and
   around the current results scroll viewport (plus the selected wallpaper and
@@ -481,8 +483,9 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    chips show the pending id in accent, cards show a dot), reselects each
    display's choice when switching targets, and makes `Mixed` blend the two
    chosen wallpapers without applying either. Choices picked from pages
-   loaded with `Load more` survive switching targets (the loaded page and
-   exact scroll position stay in place; the chosen card is selected again).
+   loaded with `Load more` survive switching targets (switching back restores
+   that target's loaded pages and selects the chosen card; selecting a card or
+   applying keeps the current page and exact scroll position).
    Selecting a display extracts that display's chosen/current wallpaper
    palette. `Apply theme` applies both
    chosen wallpapers to their displays (so HDMI-A-2 and DP-4 end up with their

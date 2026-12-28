@@ -477,12 +477,13 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     `.QueryEdited`, `.QuerySubmit`, `.SearchMore`, `.Refresh`, `.Select`,
     `.Apply`, `.ApplyTo`, `.Download`, `.OpenPage`, `.ClearDisplay`,
     `.ThemeNameEdited`, `.DeleteSavedTheme`.
-  - **Scroll/target rule:** `.Target(t)` changes only the target display
-    (and reselects that display's pending choice if visible via
-    `prefer_choice_selection`); it never calls `restore_target_search`,
-    `begin_query`, or `RunSearch`, so the loaded results grid and exact scroll
-    offset stay unchanged. Target constraint applies on the next
-    search/Refresh/filter change.
+  - **Target/scroll rule:** `.Target(t)` updates the display target and, on
+    active-filter tabs (Wallhaven/All), calls `restore_target_search()` for a
+    matching cached page or `begin_query()` + schedules `.RunSearch` so
+    wallpapers automatically change to the new monitor's constraint; non-active
+    tabs reselect that display's pending choice. Selecting a card or applying a
+    wallpaper never clears the results grid or resets the scroll offset (the
+    page/scroll stays exactly where the user left it).
   - Grid geometry lives in `state.blood`: `cards_all_portrait(cards)`,
     `grid_layout_hint(avail, size, portrait)` (landscape: S/M/L min card
     210/286/390 → 4/3/2 columns; portrait: `min_col = min_long*0.5625+16` →
@@ -685,9 +686,10 @@ and `tests/ui_shell_tests.blood` (lead as integrator after worker handoff):
   `prefer_choice_selection()`; `App.clear_search_memory()` resets it on
   `.Refresh`. `apply_search_result(..., append=true)` dedupes appended ids by
   wallpaper id; `begin_query()` clears `pending_append`/`loading_more`.
-  Runtime `.Target`: does NOT restore/requery; target switch keeps the loaded
-  page and exact scroll position (current round 11 rule; `restore_target_search`
-  remains a state helper for explicit reuse/tests only).
+  Runtime `.Target`: active-filter targets call `restore_target_search()` and
+  skip the network on a hit (schedule detail/tick), otherwise `begin_query()` +
+  `.RunSearch`; selecting a card/applying leaves the grid and scroll untouched
+  (round 12 clarification).
 - Thumbnail GPU working set: `state.blood` adds `App.scroll_y`,
   `App.viewport_w`, `App.viewport_h` (defaults 0 / 1440 / 900),
   `card_image_h(w, h, img_long)`, `App.visible_geometry(avail)` (mirrors
@@ -756,6 +758,8 @@ Do not edit `main.blood` yourself.
    applies the palette overlay live while leaving `theme.name`, the
    background, and the Omarchy theme list untouched (restore the previous
    colors with `omarchy theme refresh`); saved themes are selectable/deletable
-   from the separate Themes rail tab; `_tools/look.sh shots/browse.png 5`
-   shows the inspector's `THEME PALETTE` swatches/source chips/`THEME NAME`
-   input/`Apply theme`; tests green.
+   from the separate Themes rail tab; target clicks re-query/restore for that
+   monitor while card selection/apply preserves the page and exact scroll
+   offset; `_tools/look.sh shots/browse.png 5` shows the inspector's
+   `THEME PALETTE` swatches/source chips/`THEME NAME` input/`Apply theme`;
+   tests green.

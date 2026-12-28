@@ -21,12 +21,12 @@
   Themes live in their own rail tab where they can be re-applied with the
   Haven overlay helper or deleted directly (`Delete`); status/CLI copy is
   `Theme applied — <theme name>`.
-- **Target switch keeps the loaded page + exact scroll spot** — clicking or
-  changing a display target no longer calls `begin_query` / `RunSearch` /
-  `restore_target_search`; it only changes the target display (and reselects
-  its visible pending choice if any). Loaded results, pages from `Load more`,
-  and the exact results scroll offset stay intact; the target constraint
-  applies on the next Search/Refresh/ResMode/filter change.
+- **Target switch updates wallpapers for that monitor; selecting keeps page/scroll**
+  — clicking/switching a display target automatically restores its cached
+  pages if present, otherwise runs a fresh search with that monitor's
+  resolution/orientation constraint (no need to click the Resolution chip).
+  Selecting a wallpaper card, choosing a pending pick, or applying/setting a
+  wallpaper never clears the loaded page or resets the exact scroll offset.
 - **`~/Pictures/Haven` for downloads** — default wallpaper directory changed
   from `~/Pictures/Wallhaven` to `~/Pictures/Haven`; moved the existing folder
   and updated live assignment paths.
@@ -46,8 +46,9 @@
   overlay. Tokyo Night + Liftoff restored on this machine.
 - **Tests/docs** — 77 Blood tests (core naming/rename/delete/CLI `--name` +
   saved-theme folders/load/dedupe/active detection + apply helper; shell
-  Themes tab/rail clicks/apply/delete/empty/error scenes, naming hot-box and
-  target-switch exact scroll preservation, local tab/count removals; cards
+  Themes tab/rail clicks/apply/delete/empty/error scenes, naming hot-box,
+  target-switch requery/restore + select-preserves-scroll, local tab/count
+  removals; cards
   inspector `THEME NAME` field/edit emits `ThemeNameEdited`), DESIGN/MODEL/
   README/CONTEXT/COLOR/OMARCHY updated; live screenshots refreshed including
   `shots/themes.png` (wallpapers, favorites-only, themes, target and theme
