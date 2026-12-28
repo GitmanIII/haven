@@ -116,6 +116,31 @@ Item {
     return null
   }
 
+  // Every non-empty wallpaper path currently assigned to any display. These
+  // paths must keep their native sizes through global transitions (prune)
+  // and be re-probed on refresh/theme apply.
+  function assignedPaths() {
+    var out = []
+    var displays = root.configState && root.configState.displays ? root.configState.displays : {}
+    for (var key in displays) {
+      var path = displays[key] && displays[key].path ? String(displays[key].path).trim() : ""
+      if (path && out.indexOf(path) === -1) out.push(path)
+    }
+    return out
+  }
+
+  function refreshAssignedSizes(force) {
+    var paths = assignedPaths()
+    for (var i = 0; i < paths.length; i++) requestNativeSize(paths[i], force === true)
+    var panels = backgrounds && backgrounds.instances ? backgrounds.instances : []
+    for (var p = 0; p < panels.length; p++) {
+      panels[p].assignedBroken = false
+      if (panels[p].assignedPath) requestNativeSize(panels[p].assignedPath, force === true)
+    }
+  }
+
+  onConfigStateChanged: refreshAssignedSizes(false)
+
   function saveAssignments(next) {
     configState = next
     assignmentsFile.setText(JSON.stringify(next, null, 2) + "\n")
@@ -213,11 +238,13 @@ Item {
   // otherwise keep a stale or failed pixmap). Bumping reloadVersion changes the
   // BackgroundMedia cache-buster URL so Qt reloads the file from disk.
   function reloadDisplayedBackground() {
-    if (!displayedBackground || isVideo(displayedBackground)) return
-    var seen = Object.assign({}, root.seenPathSignatures)
-    delete seen[displayedBackground]
-    root.seenPathSignatures = seen
+    if (displayedBackground && !isVideo(displayedBackground)) {
+      var seen = Object.assign({}, root.seenPathSignatures)
+      delete seen[displayedBackground]
+      root.seenPathSignatures = seen
+    }
     root.reloadVersion += 1
+    refreshAssignedSizes(false)
   }
 
   // The desktop must never be left without a wallpaper. A path that stops
@@ -380,8 +407,15 @@ Item {
     preparedBackgroundTimer.restart()
   }
 
-  function requestNativeSize(path) {
-    if (!path || String(path).charAt(0) !== "/" || isVideo(path) || nativeSizes[path] !== undefined || sizeQueue.indexOf(path) !== -1) return
+  function requestNativeSize(path, force) {
+    if (!path || String(path).charAt(0) !== "/" || isVideo(path)) return
+    if (sizeQueue.indexOf(path) !== -1) return
+    if (nativeSizes[path] !== undefined) {
+      if (force !== true) return
+      var known = Object.assign({}, root.nativeSizes)
+      delete known[path]
+      root.nativeSizes = known
+    }
     sizeQueue = sizeQueue.concat([path])
     probeNextSize()
   }
@@ -402,6 +436,8 @@ Item {
   function pruneNativeSizes() {
     var kept = {}
     var paths = [displayedBackground, incomingBackground, oldBackground, preparedBackground]
+    var assigned = assignedPaths()
+    for (var j = 0; j < assigned.length; j++) paths.push(assigned[j])
     for (var i = 0; i < paths.length; i++) {
       if (paths[i] && nativeSizes[paths[i]] !== undefined) kept[paths[i]] = nativeSizes[paths[i]]
     }

@@ -56,6 +56,27 @@ function assignmentForScreen(screen) {
   return null;
 }
 
+function assignedPaths() {
+  const out = [];
+  const displays = root.configState && root.configState.displays ? root.configState.displays : {};
+  for (const key in displays) {
+    const path = displays[key] && displays[key].path ? trim(displays[key].path) : "";
+    if (path && out.indexOf(path) === -1) out.push(path);
+  }
+  return out;
+}
+
+// Mirrors pruneNativeSizes(): keep global transition paths plus every
+// currently assigned wallpaper path so assigned panels keep decodeSize().
+function pruneNativeSizes(globalPaths, nativeSizes, assigned) {
+  const kept = {};
+  const paths = [...globalPaths, ...assigned];
+  for (let i = 0; i < paths.length; i++) {
+    if (paths[i] && nativeSizes[paths[i]] !== undefined) kept[paths[i]] = nativeSizes[paths[i]];
+  }
+  return kept;
+}
+
 const dp4 = {
   name: "DP-4",
   manufacturer: "LG Electronics",
@@ -124,4 +145,30 @@ assert.equal(assignmentForScreen(hdmi), null);
 root.configState = { version: 1, displays: { "HDMI-A-2": { id: "z", path: " " } } };
 assert.equal(assignmentForScreen(hdmi), null);
 
-console.log("ok assignment logic: 14 assertions");
+// Global transitions must keep assigned wallpaper native sizes (regression:
+// dropping them made assigned panels decode at 0x0 and render transparent).
+root.configState = parseAssignments(JSON.stringify({
+  version: 1,
+  displays: {
+    "HDMI-A-2": { id: "a", path: "/walls/a.png" },
+    "DP-4": { id: "b", path: "/walls/b.png" },
+  },
+}));
+assert.deepEqual(assignedPaths(), ["/walls/a.png", "/walls/b.png"]);
+const sizes = {
+  "/walls/a.png": { width: 3840, height: 2160, signature: "1" },
+  "/walls/b.png": { width: 1440, height: 2560, signature: "2" },
+  "/walls/global.png": { width: 3840, height: 2160, signature: "3" },
+  "/walls/old.png": { width: 100, height: 100, signature: "4" },
+};
+const kept = pruneNativeSizes(["/walls/global.png"], sizes, assignedPaths());
+assert.deepEqual(Object.keys(kept).sort(), ["/walls/a.png", "/walls/b.png", "/walls/global.png"]);
+assert.equal(kept["/walls/a.png"].width, 3840);
+assert.equal(kept["/walls/old.png"], undefined);
+root.configState = parseAssignments(JSON.stringify({
+  version: 1,
+  displays: { "HDMI-A-2": { id: "a", path: "/walls/a.png" } },
+}));
+assert.deepEqual(assignedPaths(), ["/walls/a.png"]);
+
+console.log("ok assignment logic: 19 assertions");

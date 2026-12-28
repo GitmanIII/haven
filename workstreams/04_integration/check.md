@@ -1,13 +1,17 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 11 — 77/77 tests pass, `_tools/check.sh` clean,
-> `python3 -I _tools/links.py` 0 broken. Saved Haven themes live under
-> `~/.config/haven/themes/<id>/` in a separate **Themes** rail tab
-> (Apply/Active + Delete), with an optional `THEME NAME` field in the inspector
-> (CLI `--name`); target switches automatically query/restore that monitor's
-> wallpapers, while selecting/applying keeps the loaded page and exact scroll
-> offset.
+> Round 13 — 77/77 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken, plugin assignment test 19 assertions.
+> Black desktop after built-in Omarchy theme/wallpaper actions fixed at root
+> cause (`pruneNativeSizes` dropped assigned native sizes; plugin now retains/
+> re-probes assigned paths and helper refreshes background service); Omarchy's
+> own theme/wallpaper manager remains intact; `_tools/uninstall.sh` restores
+> stock defaults. Saved Haven themes live under `~/.config/haven/themes/<id>/`
+> in a separate **Themes** rail tab (Apply/Active + Delete), with an optional
+> `THEME NAME` field in the inspector (CLI `--name`); target switches
+> automatically query/restore that monitor's wallpapers, while selecting/
+> applying keeps the loaded page and exact scroll offset.
 > Favorites is favorite wallpapers only; downloads default to `~/Pictures/Haven`;
 > local images stay out of Wallpapers; the duplicate display-strip Resolution
 > control is gone. Active Omarchy theme Tokyo Night + Liftoff; plugin
@@ -26,7 +30,8 @@ pass
 > folder + local images out of Wallpapers + deduped Resolution control;
 > round 11: separate Themes rail tab, theme naming + delete;
 > round 12: target switch auto-queries/restores per monitor, selecting keeps
-> page/scroll).
+> page/scroll; round 13: plugin native-size prune black-screen fix + uninstall
+> script + Omarchy update/rollback notes).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -802,3 +807,73 @@ to that monitor; they had to click the Resolution chip to trigger a search
 - Docs updated (README, DESIGN, MODEL, CONTEXT, CHANGELOG).
 - Gate: `_tools/check.sh`, `_tools/test.sh` 77/77, `_tools/build.sh`,
   `_tools/install.sh`, `links.py` 0 broken, plugin assignment test 14.
+
+
+---
+
+## Round 13 (2026-12-28): Black desktop after built-in Omarchy theme/wallpaper; uninstall/update notes
+
+User report: with Haven active, double-clicking desktop (Omarchy built-in
+wallpaper/theme picker) applied a stock wallpaper/theme and left a black
+desktop with bar/menu/windows; re-applying a saved Haven theme stayed black,
+creating a new theme recovered. Question: disable Omarchy's own manager, and
+handle removal/updates.
+
+Root cause (confirmed by static audit + live reproduction):
+- Haven's cloned `shell-plugin/background/Background.qml` `pruneNativeSizes()`
+  kept only `[displayedBackground, incomingBackground, oldBackground,
+  preparedBackground]`. After any ordinary stock background/theme transition,
+  `maybeFinishTransition()` pruned assigned wallpaper paths from `nativeSizes`;
+  `panel.decodeSize(assignedPath)` then returned `0×0`, `BackgroundMedia`
+  bound `source: ""`, and the transparent background layer showed black.
+- `background refresh` recovered by reloading assignments/re-probing sizes;
+  inspector Apply with pending picks also called `apply_display()` →
+  `background refresh`, explaining why creating/applying a new theme recovered
+  while saved-theme apply stayed black.
+
+Fix (no `/usr/share/omarchy` edits; built-in manager stays enabled):
+- `shell-plugin/background/Background.qml`: added `assignedPaths()`,
+  `refreshAssignedSizes(force)`; `pruneNativeSizes()` retains every assigned
+  path in addition to global transition paths; `requestNativeSize(path, force)`
+  supports forced re-probe; `reloadDisplayedBackground()` clears path
+  signatures, bumps `reloadVersion`, resets broken assignment flags and
+  re-probes assigned paths; root `onConfigStateChanged` refreshes assigned
+  sizes; refresh/setSuspended/applyPendingTheme paths use it.
+- `assets/haven-theme-apply.sh`: calls `shell_ipc background refresh || true`
+  after `shell applyTheme` (and lock release), so saved/CLI theme applies
+  self-heal assigned panels even after stock transitions.
+- `shell-plugin/assignment_logic_test.mjs`: mirrored `assignedPaths()` and
+  `pruneNativeSizes()`; new assertions keep assigned paths + global path and
+  drop stale unassigned path; now `ok assignment logic: 19 assertions`.
+- `_tools/uninstall.sh`: clean rollback (`omarchy plugin disable
+  haven.wallpaper` → restores stock `omarchy.background`, removes clone/helper/
+  app files, runs `omarchy theme refresh` if the active theme colors are
+  Haven-generated; `--purge` cleans Haven config/state/cache/downloads with
+  background-link safety). Docs: README coexistence/uninstall/update checklist,
+  `_shared/research/OMARCHY.md` root cause + update notes, CHANGELOG.
+- Note: `omarchy-shell` caches compiled QML per file URL; after editing
+  installed plugin code run `omarchy restart shell` (plain `reloadPlugins` may
+  keep old code). Verified live after restart.
+
+Live verification (this machine; user state restored after):
+- Installed plugin/helper (`_tools/install-plugin.sh --enable`,
+  `_tools/install.sh`), restarted shell; `omarchy plugin list` shows
+  `haven.wallpaper enabled`, `omarchy.background disabled`.
+- Applied built-in wallpaper with intro
+  (`omarchy theme bg set .../01-mountain-horses.webp`): during intro OWE shows
+  the stock video; after intro/reveal (+6s) assigned wallpapers returned on
+  both displays (gap pixels matched assigned images); restored original
+  `omarchy.webp`, assigned wallpapers stayed visible.
+- Applied saved Haven theme via helper (`theme-005/colors.toml`): assigned
+  wallpapers stayed visible.
+- Applied built-in theme `omarchy theme set jade-horse` (background cycle +
+  intro + themeTransition): after settle (+7s) both displays still showed
+  assigned wallpapers (no black); re-applied saved `theme-005` overlay and
+  restored original `current/background`; verified
+  `current/theme/colors.toml` hash == `theme-005/colors.toml`, `theme.name
+  jade-horse`, background `.../backgrounds/omarchy.webp`, themes `theme-004`/
+  `theme-005`, assignments unchanged.
+- Gates: `_tools/check.sh`, `_tools/test.sh` 77/77, `_tools/build.sh`,
+  `_tools/install.sh`, `python3 -I _tools/links.py` 0 broken, plugin validate +
+  qmllint clean, `node shell-plugin/assignment_logic_test.mjs` 19 assertions;
+  `_tools/uninstall.sh --help`/`sh -n` clean.

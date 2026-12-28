@@ -263,25 +263,51 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   single-display Set unavailable`.
 - `Set for all displays` clears the per-display map, calls
   `omarchy theme bg set <path>`, and refreshes the background service.
+- **Built-in Omarchy theme/wallpaper actions keep working.** Omarchy's own
+  theme picker and background picker remain enabled (Haven never edits
+  `/usr/share/omarchy`). Using them changes the active stock Omarchy theme or
+  global background; Haven's per-display assignments stay on their screens and
+  are not blacked out. The plugin keeps assigned wallpaper paths in
+  `pruneNativeSizes()` across stock background transitions, re-probes assigned
+  sizes on refresh/unsuspend/theme apply, and the palette helper calls
+  `omarchy-shell -q background refresh` after applying colors, so saved Haven
+  themes recover immediately even after a stock action. Stock theme shortcuts
+  stay available as an escape hatch; selecting a stock theme clears Haven's
+  palette overlay (saved Haven themes remain in `~/.config/haven/themes/`).
 - **Status on this machine:** `haven.wallpaper` is installed and enabled; the
   stock `omarchy.background` is disabled. It behaves like stock for any screen
-  without an assignment. Per-display rendering was verified live (e.g.
-  `ogv5q9` on HDMI-A-2 with `k82j5m` on DP-4 rendered simultaneously); whatever
-  is currently set lives in `~/.config/haven/backgrounds.json`. The plugin
+  without an assignment. Per-display rendering was verified live; whatever is
+  currently set lives in `~/.config/haven/backgrounds.json`. The plugin
   reloads the displayed global still after an in-place theme swap (cache-buster
   bump in `applyPendingTheme`/`refresh`/unsuspend) so `Apply theme` cannot leave
   an unassigned screen stale or black.
-- Roll back at any time:
+- **Rollback / uninstall to stock Omarchy:** `_tools/uninstall.sh` disables the
+  Haven background plugin (restoring stock `omarchy.background`), removes the
+  plugin/helper/app files, and runs `omarchy theme refresh` if the Haven palette
+  overlay is active so theme colors return to the stock `theme.name`.
+  `_tools/uninstall.sh --purge` also removes Haven config/state/cache and
+  `~/Pictures/Haven` (unless the current background points there). Manual
+  rollback remains:
 
   ```sh
   omarchy plugin disable haven.wallpaper && omarchy plugin enable omarchy.background
   # or remove the plugin: omarchy plugin remove haven.wallpaper --yes
+  omarchy theme refresh   # clear Haven's palette overlay, keep stock theme
   ```
+
+  `/usr/share/omarchy` is package-owned and never modified, so removing Haven
+  returns Omarchy's default theme/background behavior without touching package
+  files. After an Omarchy update, our cloned `~/.config/omarchy/plugins/haven.wallpaper/Background.qml`
+  can drift from the updated stock `Background.qml`: diff it against
+  `/usr/share/omarchy/shell/plugins/background/Background.qml`, re-run
+  `_tools/install-plugin.sh --enable`, and restart the shell if edited QML did
+  not reload. Haven updates: `_tools/build.sh && _tools/install.sh --plugin --enable`.
 
 Note for plugin development: `keepLoaded` must stay out of the manifest (it makes
 services survive reloads with stale code), and `omarchy-shell` caches compiled
-QML by file URL for the life of the process — use a fresh plugin id or restart
-the shell to load edited service code.
+QML by file URL for the life of the process — use a fresh plugin id or run
+`omarchy restart shell` to load edited service code (a plain `reloadPlugins`
+may keep the old QML).
 
 ## Theme palette
 
@@ -382,7 +408,7 @@ folder structure carries the orchestration.
 | `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) |
 | `tests/` | 77 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
 | `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
-| `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install scripts, `links.py` |
+| `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install/uninstall scripts, `links.py` |
 | `shots/` | screenshots taken while verifying |
 
 Checks (all run from the workspace root):
@@ -400,7 +426,7 @@ LOOK_ENV='HAVEN_TAB=themes' _tools/look.sh shots/themes.png 5    # saved Themes 
 _tools/run.sh theme --display DP-4 --preview      # 16-color extracted palette
 _tools/install-plugin.sh                          # validate + lint + copy plugin (no shell touch)
 python3 -I _tools/links.py                        # every docs link/input resolves
-node shell-plugin/assignment_logic_test.mjs       # plugin key-matching logic
+node shell-plugin/assignment_logic_test.mjs       # plugin key-matching + native-size prune logic
 ```
 
 The `HAVEN_TAB` (favorites|themes|all|wallhaven), `HAVEN_TARGET` (1-based

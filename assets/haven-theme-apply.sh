@@ -106,6 +106,10 @@ shell_ipc shell applyTheme "$colors_payload" "$shell_payload" || true
 flock -u 9
 exec 9>&-
 
+# Refresh background panels so per-display assignments re-probe/reload after
+# the runtime theme replacement.
+shell_ipc background refresh || true
+
 run_parallel() {
   local command index
   local -a commands=("$@") pids=()

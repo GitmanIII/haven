@@ -105,17 +105,47 @@ Plugin rules:
   single-display Set fails with a readable error and never falls back to the
   global `omarchy theme bg set` (which would overwrite the other monitor); the
   UI service line says `single-display Set unavailable`.
-- Desktop reliability (round 8): `omarchy theme set` with
+- Desktop reliability (round 8 + round 13): `omarchy theme set` with
   `OMARCHY_THEME_SKIP_BACKGROUND=1` replaces `~/.local/state/omarchy/current/theme`
   in place without a background transition/repoint. If the displayed global
   background path lives under that theme directory, the file is replaced at the
   same path; `BackgroundMedia` (cached image) and `recoverBackground` (refuses
   the same path as failed) can leave a stale/black wallpaper. The plugin's
-  `reloadDisplayedBackground()` clears the path signature and bumps
-  `reloadVersion` (cache-buster URL) and is called from `applyPendingTheme()`,
+  `reloadDisplayedBackground()` clears the path signature, bumps
+  `reloadVersion` (cache-buster URL), resets broken assignment flags and
+  re-probes assigned native sizes; it is called from `applyPendingTheme()`,
   the `refresh` IPC and `setSuspended(false)`; `refresh` also reloads
-  assignments. Enabling `haven.wallpaper` live was verified with both displays
-  assigned (no black desktop).
+  assignments. **Black-screen root cause (round 13, audited):** ordinary stock
+  background/theme transitions run `maybeFinishTransition()` →
+  `pruneNativeSizes()`, which kept only global transition paths and deleted
+  assigned wallpaper entries from `nativeSizes`; `decodeSize()` then returned
+  0×0 for assigned panels, `BackgroundMedia` bound `source: ""`, and the
+  transparent background layer showed black with bar/menu/windows still
+  visible. Fixed by keeping `assignedPaths()` in `pruneNativeSizes()` and
+  re-probing on config/refresh/theme apply; `assets/haven-theme-apply.sh` also
+  calls `omarchy-shell -q background refresh` after `shell applyTheme` (stock
+  background service tolerates it too). Verified live with built-in theme
+  `omarchy theme set jade-horse` (intro + normal transition), built-in
+  `omarchy theme bg set` with/without intro, and saved Haven theme apply:
+  assigned wallpapers stayed visible. Regression check:
+  `node shell-plugin/assignment_logic_test.mjs` (19 assertions including
+  prune retention).
+- **Uninstall / Omarchy updates:** `_tools/uninstall.sh` disables
+  `haven.wallpaper` (Omarchy `cloneSourceRestores` re-enables stock
+  `omarchy.background`), removes the clone/helper/app files, and runs
+  `omarchy theme refresh` if the active `current/theme/colors.toml` is
+  Haven-generated (`--purge` also removes Haven config/state/cache and
+  `~/Pictures/Haven` with background-link safety). `/usr/share/omarchy` is
+  never edited. The installed clone at
+  `~/.config/omarchy/plugins/haven.wallpaper/Background.qml` persists across
+  Omarchy updates but is a snapshot of stock `Background.qml` plus Haven
+  additions: after updating Omarchy, diff it against
+  `/usr/share/omarchy/shell/plugins/background/Background.qml`, re-run
+  `_tools/install-plugin.sh --enable`, and use `omarchy restart shell` to load
+  changed QML (Quickshell caches compiled QML per file URL across
+  `reloadPlugins`). `omarchy theme refresh` or an Omarchy update can clear the
+  palette overlay; saved Haven themes/assignments remain in
+  `~/.config/haven/`.
 
 ## Files Haven owns
 

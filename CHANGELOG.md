@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Black desktop after built-in Omarchy wallpaper/theme fixed** — root cause
+  was Haven's cloned background plugin `pruneNativeSizes()` dropping the
+  assigned wallpaper paths' native sizes after any ordinary stock transition,
+  making `decodeSize()` zero (`BackgroundMedia.source=""`, transparent/black
+  layer); saved Haven theme apply didn't re-probe sizes, while creating a new
+  theme with pending picks called `background refresh` and recovered.
+  `shell-plugin/background/Background.qml` now retains assigned paths in
+  `pruneNativeSizes()`, has `assignedPaths()`/`refreshAssignedSizes()` to
+  re-probe assigned sizes and clear broken flags on refresh/theme apply/
+  config changes, and `assets/haven-theme-apply.sh` calls
+  `omarchy-shell -q background refresh` after `shell applyTheme`. Stock
+  Omarchy theme/wallpaper picker remains enabled and functional (no
+  `/usr/share` edits); per-display assignments survive built-in theme and
+  wallpaper changes, and saved Haven themes reapply without black.
+- **Clean uninstall/rollback (`_tools/uninstall.sh`)** — disables
+  `haven.wallpaper`, restores stock `omarchy.background`, refreshes the active
+  stock theme if Haven's palette overlay is active, removes Haven app/helper/
+  plugin files; `--purge` also removes Haven config/state/cache/downloads (with
+  background-link safety). Docs include Omarchy-update sync notes
+  (`diff` stock vs cloned `Background.qml`, restart shell after QML edits).
 - **Separate Themes rail tab + naming + delete** — saved Haven themes moved out
   of Favorites into their own **Themes** rail destination (glyph ◈, top bar
   title `Themes` + `<n> saved theme(s)`, full-width scrollable list; no display
@@ -54,11 +74,13 @@
   `shots/themes.png` (wallpapers, favorites-only, themes, target and theme
   shots).
 - **Check** — `_tools/check.sh`, `_tools/test.sh` 77/77, `_tools/build.sh`,
-  `_tools/install.sh`, `links.py` clean, plugin assignment test 14 assertions;
-  live CLI `haven theme --display DP-4 --name "Dawn Test"` saved/applied
-  `theme-003` with that name, restored the user's active `theme-002` overlay,
-  and removed the test theme; live saved themes `theme-001`/`theme-002` and
-  assignments preserved.
+  `_tools/install.sh`, `links.py` clean, plugin assignment test 19 assertions
+  (prune-native-size regression covered); live CLI `haven theme --display
+  DP-4 --name "Dawn Test"` saved/applied `theme-003` with that name, restored
+  the user's active `theme-002` overlay, and removed the test theme; live
+  built-in wallpaper/theme transitions verified assigned displays stay
+  visible, saved Haven theme apply stays visible; user themes/assignments
+  preserved.
 
 ## 0.0.3 — 2026-12-28
 
