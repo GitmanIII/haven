@@ -1213,7 +1213,9 @@ test "theme display paths and palette sources" {
     a.displays.insert("HDMI-A-2".clone(), haven.model.Assignment { id: "x".clone(), path: "/walls/a.jpg".clone() })
     a.displays.insert("DP-4".clone(), haven.model.Assignment { id: "y".clone(), path: "".clone() })
 
-    assert haven.core.theme.theme_dir_in("/home/u") == "/home/u/.config/omarchy/themes/haven"
+    assert haven.core.theme.theme_dir_in("/home/u") == "/home/u/.config/haven/theme"
+    assert haven.core.theme.helper_path_in("/home/u", "") == "/home/u/.local/lib/haven/haven-theme-apply"
+    assert haven.core.theme.helper_path_in("/home/u", "/tmp/helper") == "/tmp/helper"
     let no_paths: Vec<str> = []
     assert haven.core.theme.paths_key(no_paths.view_of()) == ""
     let two_paths: Vec<str> = []
@@ -1243,23 +1245,18 @@ test "theme display paths and palette sources" {
     }
 }
 
-test "theme write_theme in MemFs preserves background and validates" {
+test "theme write_theme in MemFs writes Haven palette without an Omarchy theme" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/u")
         let p = sample_theme_palette()
-        std.sys.Fs.make_dir_all("/home/u/.local/state/omarchy/current")?
-        std.sys.write_text("/home/u/.local/state/omarchy/current/background", "BG-BYTES")?
         let dir = haven.core.theme.write_theme(p.view_of(), false)?
-        assert dir == "/home/u/.config/omarchy/themes/haven"
-        let colors_file = "/home/u/.config/omarchy/themes/haven/colors.toml"
+        assert dir == "/home/u/.config/haven/theme"
+        let colors_file = "/home/u/.config/haven/theme/colors.toml"
         assert std.sys.Fs.exists(colors_file)?
         let written = std.sys.Fs.read_text(colors_file)?
         assert written == haven.core.theme.colors_toml(p.view_of(), false)
-        assert std.sys.Fs.exists("/home/u/.config/omarchy/themes/haven/backgrounds")?
-        let copied = "/home/u/.config/omarchy/themes/haven/backgrounds/background"
-        assert std.sys.Fs.exists(copied)?
-        assert std.sys.Fs.read_text(copied)? == "BG-BYTES"
-        // New user theme only: stock theme directories are never written.
+        // Never creates an Omarchy user theme or touches stock theme dirs.
+        assert !(std.sys.Fs.exists("/home/u/.config/omarchy/themes/haven")?)
         assert !(std.sys.Fs.exists("/usr/share/omarchy/themes/haven/colors.toml")?)
         assert !(std.sys.Fs.exists("/usr/share/omarchy/themes/tokyo-night/colors.toml")?)
 
@@ -1281,9 +1278,9 @@ test "theme write_theme in MemFs preserves background and validates" {
         std.sys.Env.Test.set("HOME", "/home/v")
         let p = sample_theme_palette()
         let dir = haven.core.theme.write_theme(p.view_of(), true)?
-        assert dir == "/home/v/.config/omarchy/themes/haven"
-        assert std.sys.Fs.exists("/home/v/.config/omarchy/themes/haven/colors.toml")?
-        assert std.sys.Fs.read_text("/home/v/.config/omarchy/themes/haven/colors.toml")? == haven.core.theme.colors_toml(p.view_of(), true)
+        assert dir == "/home/v/.config/haven/theme"
+        assert std.sys.Fs.exists("/home/v/.config/haven/theme/colors.toml")?
+        assert std.sys.Fs.read_text("/home/v/.config/haven/theme/colors.toml")? == haven.core.theme.colors_toml(p.view_of(), true)
     }
 }
 

@@ -229,7 +229,10 @@ below are pure and exported for tests/theme.
 
 Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
 
-- `pub fn theme_dir_in(home: str) -> str` — `<home>/.config/omarchy/themes/haven`.
+- `pub fn theme_dir_in(home: str) -> str` — `<home>/.config/haven/theme`.
+- `pub fn helper_path_in(home: str, env_override: str) -> str` — pure;
+  `env_override` when non-empty (used by dev runners/install), else
+  `<home>/.local/lib/haven/haven-theme-apply`.
 - `pub fn paths_key(paths: [str]) -> str` — pure; join with `"|"` for palette
   cache keys (empty paths → `""`).
 - `pub fn display_wallpaper_path_in(home: str, m: Monitor, a: AssignmentFile) -> str`
@@ -244,18 +247,19 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
   `templates/colors.v4.toml` + `BuildVariables` derivations (see COLOR.md).
   Empty string if palette has < 16 entries.
 - `pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
-  — validate palette (≥16 valid hexes), make `theme_dir_in(home)` and
-  `backgrounds/`, write `colors.toml` atomically, preserve the current global
-  background image: resolve `~/.local/state/omarchy/current/background` via
-  `std.path.resolve` (catch missing), if a regular file copy it to
-  `<theme dir>/backgrounds/<basename>` so the existing symlink stays valid
-  after Omarchy swaps `current/theme`; returns theme dir. Writes only the new
-  user theme `~/.config/omarchy/themes/haven`; stock `/usr/share/omarchy/themes/*`
-  are never touched. Does not call omarchy.
+  — validate palette (≥16 valid hexes), make `theme_dir_in(home)`, write
+  `~/.config/haven/theme/colors.toml` atomically; returns the Haven theme
+  directory. Never creates `~/.config/omarchy/themes/*` and never touches stock
+  `/usr/share/omarchy/themes/*`. Does not call omarchy.
 - `pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
-  — `write_theme`, then run `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme
-  set haven` (timeout ~60 s); nonzero/Io failure → readable CoreError
-  (`"Couldn't apply the Omarchy theme."` etc.); returns `"haven"`.
+  — `write_theme`, then run `helper_path_in(home, HAVEN_THEME_HELPER)` with the
+  colors.toml path (timeout ~60 s). The helper stages the active Omarchy theme
+  from its own source, overlays Haven's colors, renders Omarchy's templates,
+  swaps only `~/.local/state/omarchy/current/theme`, and retints apps; it never
+  changes `theme.name`, the background link, or the Omarchy theme list.
+  Missing helper/Io/nonzero failure → readable CoreError
+  (`"Haven palette helper isn't installed — run _tools/install.sh."` /
+  `"Couldn't apply the Haven palette."`); returns `"haven"`.
 
 ### `src/core/cli.blood` — `haven.core.cli`
 - `pub fn main() -> u8` — own entry so `_tools/blood run haven.core.cli.main --
@@ -276,7 +280,7 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
     (`all`/default = `PaletteSource.Mixed`, else monitor index/name/serial),
     `source_paths` → `extract_palette(paths, light)`; `--preview` prints 16
     lines `<index>: <#rrggbb>` and exits 0 without touching theme files;
-    otherwise calls `apply_theme` and prints `Saved new theme — haven`.
+    otherwise calls `apply_theme` and prints `Haven palette applied`.
     Update `usage_text()` with the command.
 - Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
   (lead wires it).
@@ -572,12 +576,12 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     choice in monitor order (unchosen displays omitted). `.RunThemeApply`
     loops the picks: `apply_display` each (failures collected readably as
     `"<display>: <error>"`; successes update `assignments`, choice, library and
-    thumb state), then `theme.apply_theme(palette, false)` with
-    `OMARCHY_THEME_SKIP_BACKGROUND=1`, then `fix_theme_source()` +
+    thumb state), then `theme.apply_theme(palette, false)` (Haven palette
+    overlay; no Omarchy theme entry), then `fix_theme_source()` +
     `ensure_theme_palette(cmds)` after busy clears (picks that became Local
     re-key the palette). `App.finish_apply_theme_picks(theme_ok, theme_text,
     applied, failures)` clears `theme_busy` and composes the status: no picks
-    keeps `Saved new theme — haven`; picks add
+    keeps `Haven palette applied`; picks add
     `· wallpapers set on <labels>`; partial/full failures are `Bad` and include
     both the theme result and failed `"<display>: <error>"` entries.
     `finish_apply_theme(ok, text)` delegates to it with empty lists.
@@ -677,7 +681,9 @@ Do not edit `main.blood` yourself.
    `_tools/install.sh` optional), README documents theme palette/apply/rollback.
 7. Theme palette: `haven theme --display DP-4 --preview` matches Aether's
    palette shape; mixed palette differs coherently from each single display;
-   `haven theme --display DP-4` writes `~/.config/omarchy/themes/haven/colors.toml`
-   and applies live with wallpapers preserved (restore the previous theme
-   afterward); `_tools/look.sh shots/browse.png 5` shows the inspector's
+   `haven theme --display DP-4` writes `~/.config/haven/theme/colors.toml`
+   and applies the palette overlay live while leaving `theme.name`, the
+   background, and the Omarchy theme list untouched (restore the previous
+   colors with `omarchy theme refresh`); `_tools/look.sh shots/browse.png 5`
+   shows the inspector's
    `THEME PALETTE` swatches/source chips/`Apply theme`; tests green.

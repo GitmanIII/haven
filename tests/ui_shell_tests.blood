@@ -1059,9 +1059,9 @@ test "apply theme applies pending picks and reports partial results" {
     assert s.pending_picks().len() == 0u64
     assert s.begin_apply_theme()
     assert s.theme_busy
-    s.finish_apply_theme_picks(true, "Saved new theme — haven", [], [])
+    s.finish_apply_theme_picks(true, "Haven palette applied", [], [])
     assert !s.theme_busy
-    assert s.status_kind is .Good && s.status_text == "Saved new theme — haven"
+    assert s.status_kind is .Good && s.status_text == "Haven palette applied"
 
     // Choices for both displays: pending_picks is in monitor order and carries
     // each display's index, label, monitor and wallpaper.
@@ -1086,34 +1086,34 @@ test "apply theme applies pending picks and reports partial results" {
 
     // Success with picks reports both the theme and the applied displays.
     assert s.begin_apply_theme()
-    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["HDMI-A-2", "DP-4"], [])
+    s.finish_apply_theme_picks(true, "Haven palette applied", ["HDMI-A-2", "DP-4"], [])
     assert !s.theme_busy
     assert s.status_kind is .Good
-    assert s.status_text.contains("Saved new theme — haven")
+    assert s.status_text.contains("Haven palette applied")
     assert s.status_text.contains("HDMI-A-2") && s.status_text.contains("DP-4")
 
     // Partial wallpaper failure: theme applied, failure readable, status bad.
-    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["HDMI-A-2"], ["DP-4: Per-display service isn't installed"])
+    s.finish_apply_theme_picks(true, "Haven palette applied", ["HDMI-A-2"], ["DP-4: Per-display service isn't installed"])
     assert s.status_kind is .Bad
-    assert s.status_text.contains("Saved new theme — haven")
+    assert s.status_text.contains("Haven palette applied")
     assert s.status_text.contains("DP-4: Per-display service isn't installed")
 
     // Theme failure after wallpapers were set: both sides reported.
-    s.finish_apply_theme_picks(false, "Couldn't apply the Omarchy theme.", ["HDMI-A-2", "DP-4"], [])
+    s.finish_apply_theme_picks(false, "Couldn't apply the Haven palette.", ["HDMI-A-2", "DP-4"], [])
     assert s.status_kind is .Bad
     assert s.status_text.contains("HDMI-A-2") && s.status_text.contains("DP-4")
-    assert s.status_text.contains("Couldn't apply the Omarchy theme.")
+    assert s.status_text.contains("Couldn't apply the Haven palette.")
 
     // Both fail: readable failures for both.
-    s.finish_apply_theme_picks(false, "Couldn't apply the Omarchy theme.", [], ["HDMI-A-2: download failed"])
+    s.finish_apply_theme_picks(false, "Couldn't apply the Haven palette.", [], ["HDMI-A-2: download failed"])
     assert s.status_kind is .Bad
     assert s.status_text.contains("download failed")
-    assert s.status_text.contains("Couldn't apply the Omarchy theme.")
+    assert s.status_text.contains("Couldn't apply the Haven palette.")
 
     // Busy remains until picks + theme finish; second press is blocked.
     assert s.begin_apply_theme()
     assert s.theme_busy && !s.begin_apply_theme()
-    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["DP-4"], [])
+    s.finish_apply_theme_picks(true, "Haven palette applied", ["DP-4"], [])
     assert !s.theme_busy
 }
 
@@ -1155,17 +1155,17 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert !s.begin_apply_theme()
 
     // Good finish clears busy and sets Good status.
-    s.finish_apply_theme(true, "Saved new theme — haven")
+    s.finish_apply_theme(true, "Haven palette applied")
     assert !s.theme_busy
     assert s.status_kind is .Good
-    assert s.status_text == "Saved new theme — haven"
+    assert s.status_text == "Haven palette applied"
 
     // Bad finish clears busy and sets Bad status with readable error.
     assert s.begin_apply_theme()
-    s.finish_apply_theme(false, "Couldn't apply the Omarchy theme.")
+    s.finish_apply_theme(false, "Couldn't apply the Haven palette.")
     assert !s.theme_busy
     assert s.status_kind is .Bad
-    assert s.status_text == "Couldn't apply the Omarchy theme."
+    assert s.status_text == "Couldn't apply the Haven palette."
 
     // Inspector VM copies the five theme fields from App state.
     s.theme_palette = palette16()

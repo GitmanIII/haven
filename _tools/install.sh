@@ -36,10 +36,13 @@ fi
 mkdir -p "$BIN_DIR" "$ICON_DIR" "$APPS_DIR"
 install -m 755 "$ROOT/bin/haven" "$BIN_DIR/haven"
 install -m 644 "$ROOT/assets/haven.svg" "$ICON_DIR/haven.svg"
+mkdir -p "${HOME}/.local/lib/haven"
+install -m 755 "$ROOT/assets/haven-theme-apply.sh" "${HOME}/.local/lib/haven/haven-theme-apply"
 sed "s|^Exec=haven$|Exec=${BIN_DIR}/haven|" "$ROOT/assets/haven.desktop" > "$APPS_DIR/haven.desktop"
 chmod 644 "$APPS_DIR/haven.desktop"
 echo "Installed:"
 echo "  $BIN_DIR/haven"
+echo "  ${HOME}/.local/lib/haven/haven-theme-apply"
 echo "  $ICON_DIR/haven.svg"
 echo "  $APPS_DIR/haven.desktop"
 case ":$PATH:" in

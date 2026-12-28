@@ -125,10 +125,11 @@ Plugin rules:
 - `~/.local/state/haven/library.json` — downloaded wallpapers, same shape.
 - `~/.cache/haven/thumbs/<id>.jpg` — thumbnail cache.
 - `~/Pictures/Wallhaven/<id>.<ext>` — downloaded full images (`HAVEN_DIR` env overrides).
-- `~/.config/omarchy/themes/haven/` — generated user Omarchy theme
-  (`colors.toml` + preserved current background copy); write with
-  `haven.core.theme.write_theme` and apply with
-  `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven` (see COLOR.md).
+- `~/.config/haven/theme/colors.toml` — Haven-owned palette written by
+  `haven.core.theme.write_theme`; applied by
+  `~/.local/lib/haven/haven-theme-apply` as an overlay on the active Omarchy
+  runtime theme without creating a theme entry or changing `theme.name` / the
+  background (see COLOR.md).
 
 ## Tools present
 

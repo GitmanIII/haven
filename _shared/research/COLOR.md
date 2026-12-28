@@ -1,4 +1,4 @@
-# Color extraction + Omarchy theme — verified notes (2026-12-28)
+# Color extraction + Haven palette overlay — verified notes (2026-12-28)
 
 Reference implementation: the user's Aether fork at
 `/tmp/opencode/aether-fork` (read-only reference; Haven reimplements, it does
@@ -13,10 +13,12 @@ palette output (`aether --extract-palette <image> --json`).
   all displays' chosen/current wallpapers.
 - Preview it in the inspector (`THEME PALETTE`, 8×2 swatches, `COLORS FROM`
   chips `Mixed` / each display, `Apply theme`).
-- Save it as a new user Omarchy theme `haven`
-  (`~/.config/omarchy/themes/haven/colors.toml`) without changing wallpapers or
-  per-display assignments; stock themes in `/usr/share/omarchy/themes` are
-  never modified.
+- Save and apply it as Haven's own palette overlay
+  (`~/.config/haven/theme/colors.toml`) without adding a theme to Omarchy's
+  theme picker, changing `theme.name` or the background link, or touching
+  stock themes in `/usr/share/omarchy/themes`; per-display assignments stay
+  intact. Selecting any Omarchy theme or running `omarchy theme refresh`
+  rebuilds the runtime theme and clears the overlay.
 
 In scope: Aether's `normal` extraction mode (auto mono/chromatic), dark mode
 by default, `--light` in the core/CLI, equal-weight multi-image blend.
@@ -114,18 +116,25 @@ target.
   active `theme.name` is `tokyo-night` at the time of writing). Current
   global background symlink: `~/.local/state/omarchy/current/background`
   → `.../current/theme/backgrounds/0-liftoff.webp`.
-- User themes: `~/.config/omarchy/themes/<name>/`; `omarchy theme set <name>`
-  stages user theme files over official ones, generates app configs via
-  `omarchy-theme-set-templates` from `colors.toml`, swaps
-  `current/theme`, then retints the shell/apps.
-- `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven` skips the
-  background switch (`shell applyTheme` only) — use `env
-  OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven` from Blood.
-- Caveat: the swap replaces `current/theme`; the current background symlink
-  points inside it. Before applying, copy the resolved current background
-  file into `~/.config/omarchy/themes/haven/backgrounds/<basename>` so the
-  link stays valid after the swap and `omarchy-theme-set` finds a background
-  (no generated background needed).
+- User themes: `~/.config/omarchy/themes/<name>/`; `omarchy theme list` and
+  the theme switcher show every folder there. Haven no longer writes there, so
+  no `haven` entry appears in Omarchy's theme picker.
+- `omarchy theme set <name>` stages theme files from `/usr/share/omarchy/themes`
+  plus any user overlay, generates app configs via `omarchy-theme-set-templates`
+  from `colors.toml`, swaps `current/theme`, writes `theme.name`, then retints
+  the shell/apps. `OMARCHY_THEME_SKIP_BACKGROUND=1` skips the background switch.
+- Haven palette overlay (`assets/haven-theme-apply.sh`, installed to
+  `~/.local/lib/haven/haven-theme-apply`): takes Haven's colors.toml, stages the
+  currently selected Omarchy theme from its own sources into
+  `current/next-theme`, overlays Haven's `colors.toml`, runs
+  `omarchy-theme-set-templates`, swaps only `current/theme`, copies the active
+  background file into the staged theme if the background symlink points inside
+  `current/theme` (so the link stays valid), bumps `theme.generation`, sends
+  `omarchy-shell shell applyTheme`, and runs Omarchy's visible/other retint
+  commands. It leaves `theme.name`, `current/background`, and the theme picker
+  untouched. Release the Omarchy theme-set lock before app retints: helpers like
+  `omarchy-theme-set-herdr-app` take that lock themselves (holding it in a
+  detached batch deadlocks them).
 - `colors.toml` format for Omarchy v4 = Aether `templates/colors.v4.toml`
   with `template.BuildVariables` derivations:
   `mode`, `accent` (= blue / palette 4), `selection` (lighten bg 10% in dark;
@@ -139,7 +148,8 @@ target.
   darken(orange, 60%), `bright_red/yellow/green/cyan/blue/magenta` = palette
   9,11,10,14,12,13. `darken` multiplies channels by percent/100 rounded;
   `lighten` blends toward white by percent/100 rounded.
-- Rollback: `omarchy theme set <previous-theme>` (e.g. `tokyo-night`); the
-  theme is a user theme, no stock files are modified.
-- Do not run live `omarchy theme set` from tests or worker development; the
-  lead verifies live apply and restores the previous theme/background.
+- Rollback: selecting any Omarchy theme, or `omarchy theme refresh`, rebuilds
+  `current/theme` from that theme's source and clears the Haven overlay.
+- Do not run live `omarchy theme set` or the Haven apply helper from tests or
+  worker development; the lead verifies live apply and restores the previous
+  theme/colors.

@@ -540,15 +540,15 @@ pub fn main() -> u8 {
                                 let _ = haven.core.store.save_library(s.library)
                                 s.rebuild_preserve()
                             }
-                            // Theme apply runs after the wallpapers and keeps them
-                            // (OMARCHY_THEME_SKIP_BACKGROUND=1).
+                            // Haven palette overlay runs after the wallpapers
+                            // and leaves the Omarchy theme/background untouched.
                             let theme_ok = false
                             let theme_text = ""
                             let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
                             match outcome {
                                 .Ok(_name) => {
                                     theme_ok = true
-                                    theme_text = "Saved new theme — haven"
+                                    theme_text = "Haven palette applied"
                                 },
                                 .Err(err) => {
                                     theme_text = match err {

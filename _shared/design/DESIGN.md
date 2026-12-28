@@ -28,12 +28,14 @@ In scope for v1:
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
-- Theme palette & Omarchy theme (from Aether): choose a pending wallpaper per
-  display, extract a 16-color ANSI palette from one display's chosen/current
-  wallpaper or a blended palette from all displays (equal-weight OKLab
-  median-cut extractor), preview it in the inspector, and save it as a new user
-  Omarchy theme `haven` (colors only file; `Apply theme` also applies each
-  display's pending chosen wallpaper first; stock themes untouched).
+- Theme palette (from Aether): choose a pending wallpaper per display,
+  extract a 16-color ANSI palette from one display's chosen/current wallpaper or
+  a blended palette from all displays (equal-weight OKLab median-cut
+  extractor), preview it in the inspector, and apply it as a Haven-owned
+  palette overlay (`~/.config/haven/theme/colors.toml`) on the active Omarchy
+  theme; `Apply theme` also applies each display's pending chosen wallpaper
+  first. Haven never registers a user theme in Omarchy's theme picker or
+  touches stock themes.
 - A small CLI sharing the same core (`haven set <id> --display DP-4`,
   `haven theme --display DP-4 --preview`).
 
@@ -251,14 +253,16 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   first applies every display's pending chosen wallpaper to that display
   (download if needed, write both assignment keys, refresh the per-display
   service), leaving displays without a pending choice untouched, and then
-  writes a new user theme under `~/.config/omarchy/themes/haven/colors.toml`
-  (never a stock theme directory) and runs
-  `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven` so the applied
-  wallpapers are preserved. The busy state stays until both the chosen
-  wallpapers and the theme finish (or report readable errors), and the
-  palette/source refreshes if a chosen pick moved to a downloaded Local file.
-  Status line: `✓ Saved new theme — haven` when there were no pending choices;
-  `✓ Saved new theme — haven · wallpapers set on <display, …>` when choices
+  writes the palette to `~/.config/haven/theme/colors.toml` and applies it as
+  an overlay on the active Omarchy runtime theme via Haven's palette helper.
+  The active Omarchy theme name, background link, and theme picker entries are
+  left untouched; selecting any Omarchy theme (or `omarchy theme refresh`)
+  rebuilds the runtime theme from its source and clears the overlay. The busy
+  state stays until both the chosen wallpapers and the theme finish (or report
+  readable errors), and the palette/source refreshes if a chosen pick moved to
+  a downloaded Local file. Status line: `✓ Haven palette applied` when there
+  were no pending choices;
+  `✓ Haven palette applied · wallpapers set on <display, …>` when choices
   were also applied; partial/complete failures report the theme result and
   each failed display readably (`✕ … wallpaper set failed: DP-4: …`), while
   keeping the updates that did succeed.
@@ -363,12 +367,12 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   set`. `ClearDisplay` clears the display's keys, saves, refreshes the service
   and reports `✓ Cleared <name>`.
 - `Apply theme` applies each display's pending choice first (so the
-  per-display service shows both chosen wallpapers before the color theme),
-  then saves/applies the `haven` user theme with
-  `OMARCHY_THEME_SKIP_BACKGROUND=1` so those wallpapers stay in place. If only
-  some displays have pending choices, only those are set; if an apply fails,
-  the remaining steps still run and the status line reports the readable
-  partial failure.
+  per-display service shows both chosen wallpapers before the color palette),
+  then writes Haven's own `~/.config/haven/theme/colors.toml` and applies it as
+  an overlay on the active Omarchy theme (no Omarchy theme entry, no background
+  change), so those wallpapers stay in place. If only some displays have
+  pending choices, only those are set; if an apply fails, the remaining steps
+  still run and the status line reports the readable partial failure.
 
 ## 8. Copy deck
 
@@ -382,8 +386,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
 | Size control | `Palette preview`, `S`, `M`, `L` |
 | Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `Apply theme`, `Applying theme…` |
-| Theme apply success | `✓ Saved new theme — haven` / `✓ Saved new theme — haven · wallpapers set on <display, …>` |
-| Theme apply partial failure | `✕ Saved new theme — haven; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
+| Theme apply success | `✓ Haven palette applied` / `✓ Haven palette applied · wallpapers set on <display, …>` |
+| Theme apply partial failure | `✕ Haven palette applied; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -441,11 +445,12 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    pages return and the chosen card is selected again). Selecting a display extracts that
    display's chosen/current wallpaper palette. `Apply theme` applies both
    chosen wallpapers to their displays (so HDMI-A-2 and DP-4 end up with their
-   chosen wallpapers) and writes/applies a new user theme
-   `~/.config/omarchy/themes/haven/colors.toml` (never a stock theme) with
-   `OMARCHY_THEME_SKIP_BACKGROUND=1` so the wallpapers survive, reporting
-   `✓ Saved new theme — haven · wallpapers set on HDMI-A-2, DP-4` (or
-   `✓ Saved new theme — haven` when there were no pending choices); displays
+   chosen wallpapers) and writes/applies Haven's palette overlay from
+   `~/.config/haven/theme/colors.toml` without changing the Omarchy theme
+   selection, background, or theme list, reporting
+   `✓ Haven palette applied · wallpapers set on HDMI-A-2, DP-4` (or
+   `✓ Haven palette applied` when there were no pending choices); displays
    without a pending choice are unchanged. The CLI `haven theme --display
    DP-4 --preview` prints the same 16 colors and `haven theme --display DP-4`
-   saves/applies the theme (CLI has no pending picks).
+   applies the palette (CLI has no pending picks). Selecting an Omarchy theme
+   or running `omarchy theme refresh` clears the overlay back to that theme.

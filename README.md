@@ -59,10 +59,12 @@ orientation, and sets a different wallpaper per monitor.
   switch displays to pick one per monitor, and `Mixed` blends the chosen
   wallpapers (or applied/global fallback) equally, each weighted 1/N. `Apply
   theme` applies each display's pending chosen wallpaper to that display
-  first, then saves the 16-color ANSI palette as a new user Omarchy theme
-  `~/.config/omarchy/themes/haven` and runs Omarchy's `theme set haven` with
-  `OMARCHY_THEME_SKIP_BACKGROUND=1` so the applied wallpapers stay; stock
-  themes are never modified. The same extractor is available from the CLI
+  first, then writes Haven's own `~/.config/haven/theme/colors.toml` and
+  applies the 16-color ANSI palette as an overlay on the currently selected
+  Omarchy runtime theme. It never adds a theme to Omarchy's theme picker,
+  never changes the active Omarchy theme name or background, and never touches
+  stock themes; selecting any Omarchy theme or running `omarchy theme refresh`
+  clears the overlay. The same extractor is available from the CLI
   (`haven theme`).
 - **Favorites, Local downloads and an All tab** merged with dedupe, all in one
   Wallpapers view. The rail has just **Wallpapers** (always returns to the All
@@ -288,28 +290,32 @@ your wallpapers:
   quantizing, so two differently colored wallpapers produce one coherent
   palette without applying either. `--light` and a light mode in the core/CLI
   are supported; the inspector previews dark.
-- **Save as a new theme (and apply chosen wallpapers).** `Apply theme` first
+- **Save a Haven palette (and apply chosen wallpapers).** `Apply theme` first
   applies every display's pending chosen wallpaper to that display (download
   if needed, write both keys in `backgrounds.json`, refresh the per-display
   service), leaving displays without a pending choice untouched. It then
-  writes a new user theme `~/.config/omarchy/themes/haven/colors.toml` (the
-  Omarchy v4 semantic palette derived from the 16 colors), copies the current
-  global background image into that theme so the active background symlink
-  stays valid, and runs `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set
-  haven` so the applied wallpapers survive. Only Haven's user theme is written
-  — stock themes under `/usr/share/omarchy/themes` are never modified. The
-  busy state stays until both the chosen wallpapers and the theme finish.
-  Status reports `✓ Saved new theme — haven` when no choices were pending, or
-  `✓ Saved new theme — haven · wallpapers set on HDMI-A-2, DP-4` when choices
+  writes Haven's own `~/.config/haven/theme/colors.toml` (the Omarchy v4
+  semantic palette derived from the 16 colors) and runs the small installed
+  helper `~/.local/lib/haven/haven-theme-apply`, which stages the active
+  Omarchy theme from its source, overlays Haven's colors, renders Omarchy's
+  app templates, swaps only the runtime `~/.local/state/omarchy/current/theme`,
+  and retints apps. It never creates or writes `~/.config/omarchy/themes/*`,
+  never changes `theme.name` or the background link, and adds nothing to
+  Omarchy's theme picker. The busy state stays until both the chosen
+  wallpapers and the palette finish. Status reports
+  `✓ Haven palette applied` when no choices were pending, or
+  `✓ Haven palette applied · wallpapers set on HDMI-A-2, DP-4` when choices
   were applied; partial failures are reported readably (for example
-  `✕ Saved new theme — haven; wallpaper set failed: DP-4: …`). The palette
+  `✕ Haven palette applied; wallpaper set failed: DP-4: …`). The palette
   source refreshes after picks become downloaded Local files.
 - **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
   `N: #rrggbb` without touching the theme; `haven theme --display DP-4` (or
-  `--display all` for the mixed palette) writes and applies it.
-- **Rollback / switching.** `omarchy theme set tokyo-night` (or any installed
-  theme) switches back; `~/.config/omarchy/themes/haven` is a normal user theme
-  you can inspect or remove. `omarchy theme list` shows it as `haven`.
+  `--display all` for the mixed palette) writes and applies the Haven palette.
+- **Rollback / switching.** Selecting any Omarchy theme (or running `omarchy
+  theme refresh`) rebuilds the runtime theme from its source and clears the
+  Haven palette overlay; your Omarchy theme selection and background are never
+  replaced by Haven. `~/.config/haven/theme/colors.toml` is Haven-owned and
+  easy to inspect or delete.
 
 Not included yet: Aether's extra extraction modes, adjustment sliders,
 blueprints/saved theme history, or per-app template editing (Omarchy generates
@@ -325,7 +331,8 @@ its own app configs from `colors.toml`).
 | `~/.local/state/haven/library.json` | downloaded wallpapers |
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
 | `~/Pictures/Wallhaven/<id>.<ext>` | full-resolution downloads (`HAVEN_DIR` overrides) |
-| `~/.config/omarchy/themes/haven/` | new user Omarchy theme saved by `Apply theme` (`colors.toml` + preserved background copy; stock themes untouched) |
+| `~/.config/haven/theme/colors.toml` | Haven-owned palette written by `Apply theme` / `haven theme` |
+| `~/.local/lib/haven/haven-theme-apply` | helper that overlays Haven's palette on the active Omarchy runtime theme (no Omarchy theme entry) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
 (`WALLHAVEN_API_KEY` or `api_key` in `config.json`). API limit is 45 requests
@@ -399,14 +406,17 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   history or alternate extraction modes); `Apply theme` changes app/shell
   colors through Omarchy's theme system, not Haven's own UI colors.
 - `Apply theme` applies each display's pending chosen wallpaper first, then
-  saves a new user theme under `~/.config/omarchy/themes/haven` (never a stock
-  theme), preserves those wallpapers
-  (`OMARCHY_THEME_SKIP_BACKGROUND=1`) and copies the current global background
-  into that theme so the active background link stays valid; switching to
-  another Omarchy theme behaves as usual. Displays without a pending choice are
-  left untouched, and partial failures are reported readably. Pending choices
-  are session state in the app; after a restart preferences fall back to
-  applied assignments until cards are clicked again. The theme palette is
+  writes Haven's palette to `~/.config/haven/theme/colors.toml` and runs the
+  installed `~/.local/lib/haven/haven-theme-apply` helper. The helper stages
+  the active Omarchy theme from its source, overlays the Haven colors, renders
+  templates into the runtime `current/theme`, and retints apps — without
+  creating `~/.config/omarchy/themes/*`, changing `theme.name`, or changing the
+  background link. Selecting any Omarchy theme (or `omarchy theme refresh`)
+  rebuilds the runtime theme and clears the overlay. Displays without a pending
+  choice are left untouched, and partial failures are reported readably.
+  Pending choices are session state in the app; after a restart preferences
+  fall back to applied assignments until cards are clicked again. The theme
+  palette is
   extracted in the background after a painted busy state (a fraction of a
   second with ImageMagick `magick`, which is required for extraction).
 - Only Linux/Omarchy is targeted; monitor detection needs Hyprland

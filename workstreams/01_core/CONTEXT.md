@@ -70,9 +70,9 @@ display/plugin notes, the whole Blood repo. Do not edit `src/ui/**` or
 One job: add `haven.core.extract` (Aether normal-mode palette extraction,
 single image or equal-weight multi-image blend, dark/light) and
 `haven.core.theme` (display wallpaper paths, `colors.toml` generation, writing
-`~/.config/omarchy/themes/haven`, applying with
-`OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`) plus the `haven
-theme` CLI command.
+`~/.config/haven/theme/colors.toml`, applying with the Haven palette overlay
+helper `~/.local/lib/haven/haven-theme-apply` without creating an Omarchy
+theme) plus the `haven theme` CLI command.
 
 - Read: `../../_shared/research/COLOR.md`, the frozen contracts
   (`src/model.blood`, `src/ui/msg.blood`, `src/ui/vm.blood`), and the live Go

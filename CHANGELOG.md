@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Haven no longer registers a theme in Omarchy** — `Apply theme` /
+  `haven theme` now writes Haven-owned `~/.config/haven/theme/colors.toml` and
+  applies it as a palette overlay on the active Omarchy runtime theme through
+  the installed helper `~/.local/lib/haven/haven-theme-apply`. No
+  `~/.config/omarchy/themes/haven` user theme is created, nothing is added to
+  Omarchy's theme picker, and the Omarchy `theme.name`, selected background,
+  and stock theme files stay untouched. Selecting any Omarchy theme or
+  `omarchy theme refresh` clears the overlay. Status is now
+  `Haven palette applied`; the helper releases the Omarchy theme lock before
+  app retints. Restored the previous Tokyo Night / Liftoff theme and removed
+  the generated `haven` user theme and stale picker preview.
+- **Check** — `_tools/check.sh`, `_tools/test.sh` 69/69, `_tools/build.sh`,
+  `links.py` clean; live CLI apply verified without creating an Omarchy theme
+  and restored Tokyo Night colors + Liftoff background afterwards.
+
 ## 0.0.3 — 2026-12-28
 
 - **Apply theme applies chosen wallpapers** — clicking `Apply theme` now first

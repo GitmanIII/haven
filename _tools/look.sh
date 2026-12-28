@@ -15,7 +15,7 @@ mkdir -p "$(dirname "$out")"
 exec 9>/tmp/opencode/haven-look.lock
 flock 9
 lib="${HOME}/.local/wgpu-native/lib"
-run_env="LD_LIBRARY_PATH=${lib}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} ${LOOK_ENV:-}"
+run_env="LD_LIBRARY_PATH=${lib}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} HAVEN_THEME_HELPER=$PWD/assets/haven-theme-apply.sh ${LOOK_ENV:-}"
 if [ -n "$keys" ]; then
   omarchy agent look app --size "$size" --keys "$keys" --after "$after" --out "$out" -- \
     env $run_env "$PWD/bin/haven"

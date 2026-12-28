@@ -9,9 +9,10 @@ attached display (size + orientation) and sets wallpapers per display.
   CLI (`haven monitors | search | set | tags | theme`).
 - `shell-plugin/background/` — Omarchy Quickshell service `haven.wallpaper`
   (per-display background rendering, stock-compatible) + `_tools/install-plugin.sh`.
-- `~/.config/omarchy/themes/haven/` — generated Omarchy theme colors from the
-  palette extractor (`colors.toml` + preserved background copy), applied with
-  `omarchy theme set haven` without changing wallpapers.
+- `~/.config/haven/theme/colors.toml` — generated palette overlay from the
+  palette extractor, applied with
+  `~/.local/lib/haven/haven-theme-apply` without adding an Omarchy theme
+  entry.
 - `shots/` — screenshots proving the UI; `workstreams/*/check.md` — verdicts.
 
 ## How work flows
@@ -49,9 +50,9 @@ exact inputs, owned files, check command and expected outputs; status is on disk
 4. Theme palette: inspector `THEME PALETTE` shows the extracted 16-color ANSI
    palette and source chips (`Mixed`, each display); selecting a display or
    `Mixed` re-extracts; `Apply theme` writes
-   `~/.config/omarchy/themes/haven/colors.toml` and applies Omarchy theme
-   `haven` with `OMARCHY_THEME_SKIP_BACKGROUND=1` (wallpapers preserved;
-   rollback documented).
+   `~/.config/haven/theme/colors.toml` and applies the palette overlay on the
+   active Omarchy runtime theme without adding a theme to Omarchy's picker,
+   changing `theme.name`, or changing the background (rollback documented).
 5. Plugin validates (`omarchy plugin validate shell-plugin/background`),
    installs via `_tools/install-plugin.sh` and (with the user's go-ahead) is
    enabled live as `haven.wallpaper`; rollback documented.

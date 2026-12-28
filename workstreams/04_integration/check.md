@@ -1,8 +1,10 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Release 0.0.3 — 69/69 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
-> broken, plugin `haven.wallpaper` installed and enabled live. Current
+> Round 9 (post-0.0.3) — 69/69 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken (`apply_theme` now applies a
+> Haven-owned palette overlay: no Omarchy theme entry; active theme restored to
+> Tokyo Night + Liftoff; plugin `haven.wallpaper` installed and enabled live. Current
 > screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
 > (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
 > `shots/target-hdmi.png`. The original round-1 sections below mention the
@@ -12,7 +14,8 @@ pass
 > round 4: Aether theme palette extraction + Omarchy theme apply; round 6:
 > theme mixer pending picks; round 7: per-target Load more memory +
 > bounded GPU thumbnail working set; round 8: Apply theme applies pending
-> wallpapers + per-display Set never global-fallbacks + plugin live).
+> wallpapers + per-display Set never global-fallbacks + plugin live; round 9:
+> Haven palette overlay without an Omarchy theme entry).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -607,3 +610,51 @@ Gate:
 - Gate after version/docs edits: `_tools/check.sh`, `_tools/test.sh` 69/69,
   `_tools/build.sh`, `links.py` 0 broken, plugin assignment test 14 assertions.
 - Tag `v0.0.3` and GitHub release `Haven 0.0.3`.
+
+---
+
+## Round 9 (2026-12-28): Haven-owned palette overlay, no Omarchy theme pollution
+
+Follow-up from the user testing Release 0.0.3: `Apply theme` had added a
+`haven` user theme to Omarchy's theme picker and switched the active Omarchy
+theme/background away from their Tokyo Night + Liftoff setup.
+
+- Restored the live desktop: set Omarchy theme `tokyo-night` with
+  `0-liftoff.webp` remembered/active, removed `~/.config/omarchy/themes/haven`
+  and `~/.local/state/omarchy/theme-backgrounds/haven`, removed the stale
+  picker preview/cache so the picker shows no Haven entry. Per-display plugin
+  assignments (`7jmm19` DP-4, `qrvrmd` HDMI-A-2) and `haven.wallpaper` stayed
+  intact.
+- `src/core/theme.blood`: `theme_dir_in` → `~/.config/haven/theme`;
+  `write_theme` writes only Haven-owned `~/.config/haven/theme/colors.toml`
+  (no background copy, no Omarchy theme directory); new `helper_path_in`;
+  `apply_theme` runs Haven's helper with the palette file and reports readable
+  missing-helper/apply errors. Added `assets/haven-theme-apply.sh` (installed
+  to `~/.local/lib/haven/haven-theme-apply` by `_tools/install.sh`;
+  `_tools/run.sh`/`_tools/look.sh` set `HAVEN_THEME_HELPER` for dev runs).
+  Helper stages active Omarchy theme from its own sources, overlays Haven
+  colors, renders templates, swaps only runtime `current/theme`, preserves the
+  active background file if the symlink points inside it, bumps generation,
+  sends shell applyTheme, releases the Omarchy theme lock, and runs Omarchy's
+  visible/other retint helpers.
+- UI/CLI status copy `Haven palette applied`; tests updated (MemFs asserts
+  only Haven-owned colors.toml + no Omarchy theme dir). Docs updated:
+  DESIGN, MODEL, README, CONTEXT, COLOR, OMARCHY, `workstreams/01_core/CONTEXT.md`.
+
+Live verification (this machine):
+- Applied `~/.local/bin/haven theme --display DP-4`: printed
+  `Haven palette applied`; `~/.config/haven/theme/colors.toml` matched runtime
+  `current/theme/colors.toml`; `theme.name` stayed `tokyo-night`; background
+  stayed `current/theme/backgrounds/0-liftoff.webp`; `omarchy theme list`
+  showed no `haven`; no `~/.config/omarchy/themes/*` created; stock Tokyo Night
+  `colors.toml` hash unchanged.
+- Restored with `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set
+  tokyo-night`; runtime `colors.toml` again matches stock Tokyo Night hash,
+  theme Tokyo Night, background Liftoff, plugin assignments unchanged.
+- Fixed helper deadlock found during live test: release Omarchy theme-set lock
+  before retint helpers (they acquire it themselves); re-tested apply + restore
+  cleanly with no leftover processes.
+
+Gate after edits: `_tools/check.sh`, `_tools/test.sh` 69/69,
+`_tools/build.sh` (installed via `_tools/install.sh`), `links.py`, plugin
+assignment test 14 assertions.

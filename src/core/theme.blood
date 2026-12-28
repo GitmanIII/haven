@@ -1,13 +1,21 @@
 namespace haven.core.theme
 
-// Theme palette sources and Omarchy v4 user theme writing/apply.
-// Never touches the live theme from tests; apply runs
-// `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`.
-// Themes are written only under ~/.config/omarchy/themes/haven (a new user
-// theme); stock themes in /usr/share/omarchy/themes are never modified.
+// Theme palette sources and Haven-owned palette writing/apply.
+// Never writes ~/.config/omarchy/themes or stock themes; the palette lives
+// under ~/.config/haven/theme/colors.toml and is applied as an overlay on the
+// active Omarchy runtime theme by the Haven helper script. The Omarchy theme
+// name, background, and theme picker list stay untouched.
 
 pub fn theme_dir_in(home: str) -> str {
-    std.path.join(home, ".config/omarchy/themes/haven")
+    std.path.join(home, ".config/haven/theme")
+}
+
+/// Path to the helper that applies a Haven palette without registering a theme.
+pub fn helper_path_in(home: str, env_override: str) -> str {
+    if env_override.len() > 0u64 {
+        return env_override.clone()
+    }
+    std.path.join(home, ".local/lib/haven/haven-theme-apply")
 }
 
 /// Join paths with "|" for palette cache keys (empty list -> "").
@@ -133,48 +141,8 @@ pub fn colors_toml(palette: [str], light: bool) -> str {
     out
 }
 
-priv fn basename(path: str) -> str {
-    let parts = path.split("/")
-    let i = parts.len()
-    while i > 0u64 {
-        i -= 1u64
-        let part = parts[i]
-        if part.len() > 0u64 {
-            return part.clone()
-        }
-    }
-    ""
-}
-
-/// Returns 1 when a background image was copied, 0 when there is nothing to
-/// preserve, -1 on a copy failure.
-priv fn preserve_background(home: str, bg_dir: str) -> i64 needs { std.sys.Fs } {
-    let current = std.path.join(home, ".local/state/omarchy/current/background")
-    let resolved = std.path.resolve(current) catch {
-        std.sys.IoError { .. } => return 0i64
-    }
-    let st = std.sys.Fs.stat(resolved) catch {
-        std.sys.IoError { .. } => return 0i64
-    }
-    if st.kind != std.sys.FileKind.File {
-        return 0i64
-    }
-    let base = basename(resolved)
-    if base.len() == 0u64 {
-        return 0i64
-    }
-    let dest = std.path.join(bg_dir, base)
-    let bytes = std.sys.Fs.read(resolved) catch {
-        std.sys.IoError { .. } => return -1i64
-    }
-    std.sys.Fs.write_atomic(dest, bytes.view_of()) catch {
-        std.sys.IoError { .. } => return -1i64
-    }
-    1i64
-}
-
-/// Validate + write ~/.config/omarchy/themes/haven/colors.toml and backgrounds/,
-/// preserving the current global background image. Does not call omarchy.
+/// Validate + write ~/.config/haven/theme/colors.toml. This is Haven's own
+/// palette storage; it does not create an Omarchy theme.
 pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError } {
     if palette.len() < 16u64 {
         fail haven.model.err("Theme palette needs 16 colors.")
@@ -189,42 +157,45 @@ pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.s
         fail haven.model.err("Theme palette needs 16 colors.")
     }
     let home = haven.core.paths.home()
-    // Always a new user theme, never a stock theme directory.
     let dir = theme_dir_in(home)
-    let bg_dir = std.path.join(dir, "backgrounds")
-    std.sys.Fs.make_dir_all(bg_dir) catch {
+    std.sys.Fs.make_dir_all(dir) catch {
         std.sys.IoError { .. } => fail haven.model.err("Couldn't create the Haven theme directory.")
     }
     let colors_path = std.path.join(dir, "colors.toml")
     std.sys.Fs.write_atomic(colors_path, text) catch {
-        std.sys.IoError { .. } => fail haven.model.err("Couldn't write the Haven theme colors.")
-    }
-    let preserved = preserve_background(home, bg_dir)
-    if preserved < 0i64 {
-        fail haven.model.err("Couldn't preserve the current background image.")
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't write the Haven palette.")
     }
     dir
 }
 
-/// Write the theme, then apply it via Omarchy without switching wallpapers.
+/// Write the palette, then apply it as an overlay on the active Omarchy theme
+/// via Haven's helper. Never touches Omarchy theme folders or theme.name.
 pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
-    let _ = write_theme(palette, light)?
-    let cmd = std.sys.command("env")
-    cmd.args.push("OMARCHY_THEME_SKIP_BACKGROUND=1")
-    cmd.args.push("omarchy")
-    cmd.args.push("theme")
-    cmd.args.push("set")
-    cmd.args.push("haven")
+    let dir = write_theme(palette, light)?
+    let home = haven.core.paths.home()
+    let env_helper = match std.sys.Env.var_non_empty("HAVEN_THEME_HELPER") {
+        .Some(v) => v,
+        .None => "",
+    }
+    let helper = helper_path_in(home, env_helper)
+    let installed = std.sys.Fs.exists(helper) catch {
+        std.sys.IoError { .. } => false
+    }
+    if !installed {
+        fail haven.model.err("Haven palette helper isn't installed — run _tools/install.sh.")
+    }
+    let cmd = std.sys.command(helper)
+    cmd.args.push(std.path.join(dir, "colors.toml"))
     cmd.timeout_ns = 60_000_000_000u64
     let r = std.sys.Process.run_status(cmd) catch {
-        std.sys.IoError { .. } => fail haven.model.err("Couldn't apply the Omarchy theme.")
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't apply the Haven palette.")
     }
     if r.status is std.sys.Exit.Code { code: 0 } {
         return "haven"
     }
     let detail = r.stderr.trim()
     if detail.len() > 0u64 {
-        fail haven.model.err("Couldn't apply the Omarchy theme. ${detail}")
+        fail haven.model.err("Couldn't apply the Haven palette. ${detail}")
     }
-    fail haven.model.err("Couldn't apply the Omarchy theme.")
+    fail haven.model.err("Couldn't apply the Haven palette.")
 }
