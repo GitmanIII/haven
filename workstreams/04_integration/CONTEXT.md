@@ -38,6 +38,14 @@ Owner: lead. Status: see `check.md` here.
 - `main.blood` wired, `bin/haven`, `shots/*.png`, `README.md`, `assets/*`,
   `_tools/install*.sh` as needed, `workstreams/04_integration/check.md`
 
+## Follow-up (2026-12-28): theme palette + Omarchy theme
+
+Wire and verify the Aether-style palette extraction and Omarchy theme apply
+(see `_shared/contracts/MODEL.md` follow-ups and `_shared/research/COLOR.md`):
+run all gates/screenshots, verify `haven theme --preview` vs Aether and the
+mixed blend, test live apply with restore, refresh README/CHANGELOG/check.md,
+and integrate worker output.
+
 ## Check
 
 All commands in step 2 pass; screenshots inspected; CLI outputs recorded; no

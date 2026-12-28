@@ -63,6 +63,16 @@ pub struct App {
     pub thumb_failed: Map<str, bool> = Map.new<str, bool>()
     pub palette_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
     pub tick_armed: bool = false
+
+    // Theme palette (Aether extraction from display wallpapers)
+    pub theme_source: haven.model.PaletteSource = haven.model.PaletteSource.Mixed
+    pub theme_palette: Vec<str> = []
+    pub theme_key: str = ""
+    pub theme_request_key: str = ""
+    pub theme_loading: bool = false
+    pub theme_busy: bool = false
+    pub theme_error: str = ""
+    pub theme_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
 }
 
 // ---------------------------------------------------------------------------
@@ -855,6 +865,11 @@ pub fn App.inspector_vm(s: App) -> Option<haven.ui.vm.InspectorVm> {
         busy_download: s.busy_download
         status_kind: s.status_kind
         status_text: s.status_text.clone()
+        theme_palette: s.theme_palette.clone()
+        theme_source: s.theme_source
+        theme_loading: s.theme_loading
+        theme_busy: s.theme_busy
+        theme_error: s.theme_error.clone()
     })
 }
 
@@ -1001,4 +1016,117 @@ pub fn App.set_status(mut s: App, kind: haven.model.StatusKind, text: str) {
 pub fn App.clear_status(mut s: App) {
     s.status_kind = haven.model.StatusKind.None
     s.status_text = ""
+}
+
+// ---------------------------------------------------------------------------
+// Theme palette state + extraction/apply transitions
+// ---------------------------------------------------------------------------
+
+pub fn App.fix_theme_source(mut s: App) {
+    match s.theme_source {
+        .Display(i) => {
+            if i < 1u64 || i > s.monitors.len() {
+                s.theme_source = haven.model.PaletteSource.Mixed
+            }
+        },
+        .Mixed => {}
+    }
+}
+
+pub fn App.theme_source_paths(s: App) -> Vec<str> needs { std.sys.Env } {
+    haven.core.theme.source_paths(s.monitors, s.assignments, s.theme_source)
+}
+
+pub fn App.theme_source_key(s: App) -> str needs { std.sys.Env } {
+    haven.core.theme.paths_key(s.theme_source_paths())
+}
+
+pub fn App.set_theme_source(mut s: App, source: haven.model.PaletteSource) {
+    match source {
+        .Display(i) => {
+            if i >= 1u64 && i <= s.monitors.len() {
+                s.theme_source = source
+            } else {
+                s.theme_source = haven.model.PaletteSource.Mixed
+            }
+        },
+        .Mixed => {
+            s.theme_source = haven.model.PaletteSource.Mixed
+        },
+    }
+    s.theme_error = ""
+}
+
+pub fn App.ensure_theme_palette(mut s: App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) needs { std.sys.Env } {
+    if s.theme_busy {
+        return
+    }
+    s.fix_theme_source()
+    let key = s.theme_source_key()
+    if key.len() == 0u64 {
+        s.theme_palette = []
+        s.theme_key = ""
+        s.theme_loading = false
+        s.theme_request_key = ""
+        s.theme_error = "No display wallpaper to extract colors from."
+        return
+    }
+    match s.theme_cache.get_cloned(key.clone()) {
+        .Some(p) => {
+            s.theme_palette = p.clone()
+            s.theme_key = key.clone()
+            s.theme_loading = false
+            s.theme_request_key = ""
+            s.theme_error = ""
+            return
+        },
+        .None => {}
+    }
+    if s.theme_loading {
+        if s.theme_request_key != key {
+            s.theme_request_key = key.clone()
+            s.theme_palette = []
+            s.theme_key = ""
+            s.theme_error = ""
+        }
+        return
+    }
+    s.theme_loading = true
+    s.theme_request_key = key.clone()
+    s.theme_palette = []
+    s.theme_key = ""
+    s.theme_error = ""
+    cmds.after(std.time.millis(16), haven.ui.msg.Msg.RunThemeExtract)
+}
+
+pub fn App.finish_theme_extract(mut s: App, key: str, move palette: Vec<str>) {
+    s.theme_cache.insert(key.clone(), palette.clone())
+    s.theme_palette = palette
+    s.theme_key = key.clone()
+    s.theme_loading = false
+    s.theme_request_key = ""
+    s.theme_error = ""
+}
+
+pub fn App.fail_theme_extract(mut s: App, text: str) {
+    s.theme_loading = false
+    s.theme_request_key = ""
+    s.theme_palette = []
+    s.theme_key = ""
+    s.theme_error = text.clone()
+}
+
+pub fn App.begin_apply_theme(mut s: App) -> bool {
+    if s.theme_busy || s.theme_loading || s.theme_palette.len() < 16u64 {
+        return false
+    }
+    s.theme_busy = true
+    s.clear_status()
+    true
+}
+
+pub fn App.finish_apply_theme(mut s: App, ok: bool, text: str) {
+    s.theme_busy = false
+    let kind = if ok { haven.model.StatusKind.Good } else { haven.model.StatusKind.Bad }
+    s.set_status(kind, text)
 }

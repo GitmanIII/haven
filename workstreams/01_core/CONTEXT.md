@@ -66,6 +66,39 @@ display/plugin notes, the whole Blood repo. Do not edit `src/ui/**` or
 - `tests/core_tests.blood`, `tests/fixtures/*` (small JSON fixtures)
 - `shell-plugin/background/{manifest.json,Background.qml}`, `_tools/install-plugin.sh`
 
+## Follow-up (2026-12-28): Aether palette extraction + Omarchy theme
+
+One job: add `haven.core.extract` (Aether normal-mode palette extraction,
+single image or equal-weight multi-image blend, dark/light) and
+`haven.core.theme` (display wallpaper paths, `colors.toml` generation, writing
+`~/.config/omarchy/themes/haven`, applying with
+`OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`) plus the `haven
+theme` CLI command.
+
+- Read: `../../_shared/research/COLOR.md`, the frozen contracts
+  (`src/model.blood`, `src/ui/msg.blood`, `src/ui/vm.blood`), and the live Go
+  reference in `/tmp/opencode/aether-fork/internal/{color,extraction}/`,
+  `/tmp/opencode/aether-fork/internal/theme/{writer,omarchy_install}.go`,
+  `/tmp/opencode/aether-fork/internal/template/variables.go`,
+  `/tmp/opencode/aether-fork/templates/colors.v4.toml`.
+- Own: `src/core/extract.blood`, `src/core/theme.blood`, `src/core/cli.blood`,
+  `tests/core_tests.blood`, new fixtures under `tests/fixtures/`. Do NOT call
+  `/usr/sbin/aether` from app code, do NOT run live `omarchy theme set` during
+  development, do not edit frozen/UI files.
+- Exact API: `_shared/contracts/MODEL.md` § "src/core/extract.blood" and
+  "src/core/theme.blood" and the `theme` CLI bullet.
+- Tests: pure color math (OKLab roundtrip, contrast, darken/lighten), synthetic
+  pixel palettes (dark/light; mono vs chromatic), equal-weight blend, fixture
+  image extraction through `magick`, `colors.toml` derivations vs Aether's
+  `BuildVariables`/`colors.v4.toml`, `source_paths`/fallback/`write_theme`
+  (MemFs/Env.Test, never live), CLI arg parsing.
+- Manual smoke (no live apply): `_tools/blood run haven.core.cli.main -- theme
+  --display DP-4 --preview` and compare with `/usr/sbin/aether --extract-palette
+  ~/Pictures/Wallhaven/d8mgjj.jpg --json` (same palette shape; hexes may differ
+  by a few units).
+- Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.core"`; write
+  `workstreams/01_core/check.md` first line `pass`/`fail: <why>`, message lead.
+
 ## Check
 
 `_tools/check.sh && _tools/test.sh -k "haven.tests.core"` passes, and

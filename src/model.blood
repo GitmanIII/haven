@@ -16,6 +16,11 @@ pub enum SortKey { Latest, Relevance, Top, Views, Favorites, Random }
 @derive(Copy, Eq)
 pub enum ResMode { AtLeast, Exact, Any }
 
+/// Where the theme palette is extracted from: one display's current wallpaper
+/// (1-based monitor index) or a blended palette from all displays.
+@derive(Copy, Eq)
+pub enum PaletteSource { Mixed, Display(u64) }
+
 @derive(Copy, Eq)
 pub enum StatusKind { None, Info, Good, Bad }
 

@@ -1,0 +1,1479 @@
+namespace haven.core.extract
+
+// Aether normal-mode palette extraction, reimplemented in Blood.
+// Reference: /tmp/opencode/aether-fork/internal/{color,extraction} and
+// _shared/research/COLOR.md. Pure color math + OKLab median cut + chromatic /
+// monochrome palette generation + equal-weight multi-image blend + magick
+// sampling. Never calls /usr/sbin/aether.
+
+const HEX_DIGITS: str = "0123456789abcdef"
+const PI: f64 = 3.141592653589793
+
+@derive(Copy)
+priv struct Lab {
+    l: f64,
+    a: f64,
+    b: f64,
+}
+
+@derive(Copy)
+priv struct Lch {
+    l: f64,
+    c: f64,
+    h: f64,
+}
+
+@derive(Copy)
+priv struct Cand {
+    pool: i64,
+    score: f64,
+}
+
+@derive(Copy)
+priv struct Cluster {
+    hue: f64,
+    coverage: f64,
+}
+
+priv struct Entry {
+    hex: str,
+    count: u64,
+}
+
+priv struct Bucket {
+    colors: Vec<Lab>,
+    lmin: f64,
+    lmax: f64,
+    amin: f64,
+    amax: f64,
+    bmin: f64,
+    bmax: f64,
+}
+
+priv struct LightColor {
+    color: str,
+    l: f64,
+}
+
+// --- color math --------------------------------------------------------------
+
+priv fn clamp_f(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+priv fn hex_digit(c: u8) -> i64 {
+    if c >= '0' && c <= '9' {
+        return (c - '0').to_i64()
+    }
+    if c >= 'a' && c <= 'f' {
+        return (c - 'a').to_i64() + 10i64
+    }
+    if c >= 'A' && c <= 'F' {
+        return (c - 'A').to_i64() + 10i64
+    }
+    -1i64
+}
+
+/// Parse "#rrggbb" (or "rrggbb") into 0..255 channels; invalid -> (0,0,0).
+pub fn hex_to_rgb(hex: str) -> (f64, f64, f64) {
+    let norm = haven.core.palette.normalize_hex(hex)
+    if norm.len() != 7u64 {
+        return (0.0, 0.0, 0.0)
+    }
+    let r = hex_digit(norm.byte(1u64)) * 16i64 + hex_digit(norm.byte(2u64))
+    let g = hex_digit(norm.byte(3u64)) * 16i64 + hex_digit(norm.byte(4u64))
+    let b = hex_digit(norm.byte(5u64)) * 16i64 + hex_digit(norm.byte(6u64))
+    (r.to_f64(), g.to_f64(), b.to_f64())
+}
+
+priv fn allow_round_byte(v: f64) -> u8 {
+    if v <= 0.0 {
+        return 0u8
+    }
+    if v >= 255.0 {
+        return 255u8
+    }
+    let n = std.f64.round(v)
+    if n <= 0.0 {
+        return 0u8
+    }
+    if n >= 255.0 {
+        return 255u8
+    }
+    n.to_u8()
+}
+
+priv fn push_hex_byte(mut out: str, value: u8) {
+    let hi = (value / 16u8).to_u64()
+    let lo = (value % 16u8).to_u64()
+    out.push(HEX_DIGITS[hi..hi + 1u64])
+    out.push(HEX_DIGITS[lo..lo + 1u64])
+}
+
+/// Clamp to 0..255, round, and emit lowercase "#rrggbb".
+pub fn rgb_to_hex(r: f64, g: f64, b: f64) -> str {
+    let out: str = "#"
+    push_hex_byte(mut out, allow_round_byte(r))
+    push_hex_byte(mut out, allow_round_byte(g))
+    push_hex_byte(mut out, allow_round_byte(b))
+    out
+}
+
+priv fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        std.f64.pow((c + 0.055) / 1.055, 2.4)
+    }
+}
+
+priv fn linear_to_srgb(c: f64) -> f64 {
+    if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055
+    }
+}
+
+/// RGB (0..255) to OKLab.
+pub fn rgb_to_oklab(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let rl = srgb_to_linear(r / 255.0)
+    let gl = srgb_to_linear(g / 255.0)
+    let bl = srgb_to_linear(b / 255.0)
+    let l = 0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl
+    let m = 0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl
+    let s = 0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl
+    let l_ = std.f64.cbrt(l)
+    let m_ = std.f64.cbrt(m)
+    let s_ = std.f64.cbrt(s)
+    let out_l = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    let out_a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    let out_b = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    (out_l, out_a, out_b)
+}
+
+/// OKLab to clamped sRGB (0..255, rounded).
+pub fn oklab_to_rgb(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let l_ = l + 0.3963377774 * a + 0.2158037573 * b
+    let m_ = l - 0.1055613458 * a - 0.0638541728 * b
+    let s_ = l - 0.0894841775 * a - 1.2914855480 * b
+    let l3 = l_ * l_ * l_
+    let m3 = m_ * m_ * m_
+    let s3 = s_ * s_ * s_
+    let r_lin = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3
+    let g_lin = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3
+    let b_lin = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3
+    let r = clamp_f(r_lin, 0.0, 1.0)
+    let g = clamp_f(g_lin, 0.0, 1.0)
+    let bl = clamp_f(b_lin, 0.0, 1.0)
+    let out_r = clamp_f(std.f64.round(linear_to_srgb(r) * 255.0), 0.0, 255.0)
+    let out_g = clamp_f(std.f64.round(linear_to_srgb(g) * 255.0), 0.0, 255.0)
+    let out_b = clamp_f(std.f64.round(linear_to_srgb(bl) * 255.0), 0.0, 255.0)
+    (out_r, out_g, out_b)
+}
+
+pub fn hex_to_oklab(hex: str) -> (f64, f64, f64) {
+    let (r, g, b) = hex_to_rgb(hex)
+    rgb_to_oklab(r, g, b)
+}
+
+pub fn oklab_to_hex(l: f64, a: f64, b: f64) -> str {
+    let (r, g, bl) = oklab_to_rgb(l, a, b)
+    rgb_to_hex(r, g, bl)
+}
+
+priv fn rgb_to_lab(r: f64, g: f64, b: f64) -> Lab {
+    let (l, a, bb) = rgb_to_oklab(r, g, b)
+    Lab { l: l, a: a, b: bb }
+}
+
+priv fn hex_to_lab(hex: str) -> Lab {
+    let (r, g, b) = hex_to_rgb(hex)
+    rgb_to_lab(r, g, b)
+}
+
+priv fn lab_to_lch(lab: Lab) -> Lch {
+    let c = std.f64.sqrt(lab.a * lab.a + lab.b * lab.b)
+    let h = std.f64.atan2(lab.b, lab.a) * 180.0 / PI
+    if h < 0.0 {
+        h += 360.0
+    }
+    Lch { l: lab.l, c: c, h: h }
+}
+
+priv fn lch_to_lab(lch: Lch) -> Lab {
+    let rad = lch.h * PI / 180.0
+    Lab {
+        l: lch.l,
+        a: lch.c * std.f64.cos(rad),
+        b: lch.c * std.f64.sin(rad),
+    }
+}
+
+priv fn lch_to_hex(lch: Lch) -> str {
+    let lab = lch_to_lab(lch)
+    oklab_to_hex(lab.l, lab.a, lab.b)
+}
+
+priv fn lch_vals_to_hex(l: f64, c: f64, h: f64) -> str {
+    lch_to_hex(Lch { l: l, c: c, h: h })
+}
+
+priv fn hex_to_lch(hex: str) -> Lch {
+    lab_to_lch(hex_to_lab(hex))
+}
+
+priv fn same_lab(a: Lab, b: Lab) -> bool {
+    a.l == b.l && a.a == b.a && a.b == b.b
+}
+
+priv fn lab_distance(a: Lab, b: Lab) -> f64 {
+    let dl = a.l - b.l
+    let da = a.a - b.a
+    let db = a.b - b.b
+    std.f64.sqrt(dl * dl + da * da + db * db)
+}
+
+priv fn mod360(x: f64) -> f64 {
+    let r = x - std.f64.floor(x / 360.0) * 360.0
+    if r < 0.0 {
+        r + 360.0
+    } else if r >= 360.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+priv fn hue_distance(h1: f64, h2: f64) -> f64 {
+    let d = std.f64.abs(h1 - h2)
+    if d > 180.0 {
+        360.0 - d
+    } else {
+        d
+    }
+}
+
+priv fn cmp_f64(a: f64, b: f64) -> std.Ordering {
+    if a < b {
+        .Less
+    } else if a > b {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+priv fn rel_luminance(hex: str) -> f64 {
+    let (r, g, b) = hex_to_rgb(hex)
+    let rl = srgb_to_linear(r / 255.0)
+    let gl = srgb_to_linear(g / 255.0)
+    let bl = srgb_to_linear(b / 255.0)
+    0.2126 * rl + 0.7152 * gl + 0.0722 * bl
+}
+
+/// WCAG 2.0 contrast ratio in [1, 21].
+pub fn contrast_ratio(hex1: str, hex2: str) -> f64 {
+    let l1 = rel_luminance(hex1)
+    let l2 = rel_luminance(hex2)
+    let lighter = std.f64.max(l1, l2)
+    let darker = std.f64.min(l1, l2)
+    (lighter + 0.05) / (darker + 0.05)
+}
+
+/// Multiply channels by percent/100, rounded.
+pub fn darken_rgb(hex: str, percent: f64) -> str {
+    let (r, g, b) = hex_to_rgb(hex)
+    rgb_to_hex(
+        std.f64.round(r * percent / 100.0),
+        std.f64.round(g * percent / 100.0),
+        std.f64.round(b * percent / 100.0),
+    )
+}
+
+/// Blend channels toward white by percent/100, rounded.
+pub fn lighten_rgb(hex: str, percent: f64) -> str {
+    let (r, g, b) = hex_to_rgb(hex)
+    rgb_to_hex(
+        std.f64.round(r + (255.0 - r) * percent / 100.0),
+        std.f64.round(g + (255.0 - g) * percent / 100.0),
+        std.f64.round(b + (255.0 - b) * percent / 100.0),
+    )
+}
+
+// --- median cut in OKLab -----------------------------------------------------
+
+priv fn new_bucket(move colors: Vec<Lab>) -> Bucket {
+    if colors.len() == 0u64 {
+        return Bucket {
+            colors: colors,
+            lmin: 0.0,
+            lmax: 0.0,
+            amin: 0.0,
+            amax: 0.0,
+            bmin: 0.0,
+            bmax: 0.0,
+        }
+    }
+    let first = colors[0u64]
+    let lmin = first.l
+    let lmax = first.l
+    let amin = first.a
+    let amax = first.a
+    let bmin = first.b
+    let bmax = first.b
+    for c in colors {
+        if c.l < lmin {
+            lmin = c.l
+        }
+        if c.l > lmax {
+            lmax = c.l
+        }
+        if c.a < amin {
+            amin = c.a
+        }
+        if c.a > amax {
+            amax = c.a
+        }
+        if c.b < bmin {
+            bmin = c.b
+        }
+        if c.b > bmax {
+            bmax = c.b
+        }
+    }
+    Bucket {
+        colors: colors,
+        lmin: lmin,
+        lmax: lmax,
+        amin: amin,
+        amax: amax,
+        bmin: bmin,
+        bmax: bmax,
+    }
+}
+
+priv fn bucket_volume(b: Bucket) -> f64 {
+    (b.lmax - b.lmin) * (b.amax - b.amin) * (b.bmax - b.bmin) * b.colors.len().to_f64()
+}
+
+priv fn find_largest_splittable(buckets: [Bucket]) -> i64 {
+    let max_volume = 0.0
+    let max_index = -1i64
+    for i in 0..buckets.len() {
+        let b = buckets[i]
+        if b.colors.len() > 1u64 {
+            let v = bucket_volume(b)
+            if v > max_volume {
+                max_volume = v
+                max_index = i.to_i64()
+            }
+        }
+    }
+    max_index
+}
+
+priv fn compare_lab_axis(x: Lab, y: Lab, axis: i64) -> std.Ordering {
+    let xv = if axis == 0i64 { x.l } else if axis == 1i64 { x.a } else { x.b }
+    let yv = if axis == 0i64 { y.l } else if axis == 1i64 { y.a } else { y.b }
+    if xv < yv {
+        return .Less
+    }
+    if xv > yv {
+        return .Greater
+    }
+    let x2 = if axis == 0i64 { x.a } else if axis == 1i64 { x.b } else { x.l }
+    let y2 = if axis == 0i64 { y.a } else if axis == 1i64 { y.b } else { y.l }
+    if x2 < y2 {
+        return .Less
+    }
+    if x2 > y2 {
+        return .Greater
+    }
+    let x3 = if axis == 0i64 { x.b } else if axis == 1i64 { x.l } else { x.a }
+    let y3 = if axis == 0i64 { y.b } else if axis == 1i64 { y.l } else { y.a }
+    if x3 < y3 {
+        return .Less
+    }
+    if x3 > y3 {
+        return .Greater
+    }
+    .Equal
+}
+
+priv fn split_bucket(mut bucket: Bucket) -> (Bucket, Bucket) {
+    let l_range = (bucket.lmax - bucket.lmin) * 1.2
+    let a_range = bucket.amax - bucket.amin
+    let b_range = bucket.bmax - bucket.bmin
+    let axis: i64 = if l_range >= a_range && l_range >= b_range {
+        0i64
+    } else if a_range >= b_range {
+        1i64
+    } else {
+        2i64
+    }
+    bucket.colors.sort_by { (x: Lab, y: Lab) -> std.Ordering => compare_lab_axis(x, y, axis) }
+    let n = bucket.colors.len()
+    let mid = n / 2u64
+    let split_at = mid
+    if split_at > 0u64 && split_at < n && same_lab(bucket.colors[split_at - 1u64], bucket.colors[split_at]) {
+        let target = bucket.colors[split_at]
+        let lo = split_at
+        while lo > 0u64 && same_lab(bucket.colors[lo - 1u64], target) {
+            lo -= 1u64
+        }
+        let hi = split_at
+        while hi < n && same_lab(bucket.colors[hi], target) {
+            hi += 1u64
+        }
+        if lo == 0u64 {
+            split_at = hi
+        } else {
+            split_at = lo
+        }
+    }
+    let left: Vec<Lab> = []
+    let right: Vec<Lab> = []
+    for i in 0..n {
+        if i < split_at {
+            left.push(bucket.colors[i])
+        } else {
+            right.push(bucket.colors[i])
+        }
+    }
+    (new_bucket(move left), new_bucket(move right))
+}
+
+priv fn deduplicate_lab(colors: [Lab]) -> Vec<Entry> {
+    let unique: Vec<Entry> = []
+    for c in colors {
+        let is_duplicate = false
+        for u in unique {
+            let u_lab = hex_to_lab(u.hex)
+            if lab_distance(c, u_lab) < 0.01 {
+                is_duplicate = true
+                break
+            }
+        }
+        if !is_duplicate {
+            unique.push(Entry {
+                hex: oklab_to_hex(c.l, c.a, c.b),
+                count: 1u64,
+            })
+        }
+    }
+    unique
+}
+
+priv fn median_cut(move colors: Vec<Lab>, num_colors: u64) -> Vec<Entry> {
+    if colors.len() == 0u64 {
+        return []
+    }
+    if colors.len() <= num_colors {
+        return deduplicate_lab(colors.view_of())
+    }
+    let buckets: Vec<Bucket> = []
+    buckets.push(new_bucket(move colors))
+    while buckets.len() < num_colors {
+        let split_idx = find_largest_splittable(buckets.view_of())
+        if split_idx < 0i64 {
+            break
+        }
+        let idx = split_idx.to_u64()
+        let bucket = buckets.remove(idx) catch {
+            std.NotFound { .. } => break
+        }
+        let (left, right) = split_bucket(mut bucket)
+        let _ = buckets.insert(idx, left) catch {
+            std.NotFound { .. } => ()
+        }
+        let _ = buckets.insert(idx + 1u64, right) catch {
+            std.NotFound { .. } => ()
+        }
+    }
+    let result: Vec<Entry> = []
+    for b in buckets {
+        let count = b.colors.len()
+        if count > 0u64 {
+            let l_sum = 0.0
+            let a_sum = 0.0
+            let b_sum = 0.0
+            for c in b.colors {
+                l_sum += c.l
+                a_sum += c.a
+                b_sum += c.b
+            }
+            let n = count.to_f64()
+            result.push(Entry {
+                hex: oklab_to_hex(l_sum / n, a_sum / n, b_sum / n),
+                count: count,
+            })
+        }
+    }
+    result
+}
+
+priv fn boost_chromatic_pixels(pixels: [Lab]) -> Vec<Lab> {
+    let result: Vec<Lab> = []
+    for px in pixels {
+        result.push(px)
+        let chroma = std.f64.sqrt(px.a * px.a + px.b * px.b)
+        if chroma <= 0.04 {
+            continue
+        }
+        let t = (chroma - 0.04) / 0.16
+        let extra_f = clamp_f(std.f64.round(t * 3.0), 1.0, 3.0)
+        let extra = extra_f.to_u64()
+        for j in 0..extra {
+            result.push(px)
+        }
+    }
+    result
+}
+
+priv fn extract_dominant(rgb: [u8]) -> (Vec<str>, Vec<f64>) fails { haven.model.CoreError } {
+    let pixels = rgb.len() / 3u64
+    let labs: Vec<Lab> = []
+    for i in 0..pixels {
+        let base = i * 3u64
+        let r = rgb[base].to_f64()
+        let g = rgb[base + 1u64].to_f64()
+        let b = rgb[base + 2u64].to_f64()
+        labs.push(rgb_to_lab(r, g, b))
+    }
+    let boosted = boost_chromatic_pixels(labs.view_of())
+    let quantized = median_cut(move boosted, 48u64)
+    if quantized.len() == 0u64 {
+        fail haven.model.err("No colors extracted from image.")
+    }
+    quantized.sort_by { (x: Entry, y: Entry) -> std.Ordering =>
+        if x.count > y.count {
+            .Less
+        } else if x.count < y.count {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let dominant: Vec<str> = []
+    let counts: Vec<u64> = []
+    for e in quantized {
+        dominant.push(e.hex.clone())
+        counts.push(e.count)
+    }
+    if dominant.len() < 8u64 {
+        fail haven.model.err("Not enough colors extracted from image.")
+    }
+    let total = 0u64
+    for c in counts {
+        total += c
+    }
+    let weights: Vec<f64> = []
+    let total_f = total.to_f64()
+    for c in counts {
+        if total > 0u64 {
+            weights.push(c.to_f64() / total_f)
+        } else {
+            weights.push(0.0)
+        }
+    }
+    (dominant, weights)
+}
+
+// --- classification ----------------------------------------------------------
+
+priv fn is_monochrome_weighted(colors: [str], weights: [f64]) -> bool {
+    if colors.len() == 0u64 {
+        return false
+    }
+    if weights.len() == 0u64 {
+        return false
+    }
+    let achro_w = 0.0
+    let chroma_w = 0.0
+    let sin_sum = 0.0
+    let cos_sum = 0.0
+    for i in 0..colors.len() {
+        let w = if i < weights.len() { weights[i] } else { 0.0 }
+        let lch = hex_to_lch(colors[i])
+        if lch.c < 0.04 {
+            achro_w += w
+            continue
+        }
+        chroma_w += w
+        let rad = lch.h * PI / 180.0
+        sin_sum += std.f64.sin(rad) * w
+        cos_sum += std.f64.cos(rad) * w
+    }
+    let total = achro_w + chroma_w
+    if total == 0.0 {
+        return false
+    }
+    if chroma_w / total < 0.06 {
+        return true
+    }
+    let mag = std.f64.sqrt(sin_sum * sin_sum + cos_sum * cos_sum) / chroma_w
+    mag > 0.85
+}
+
+// --- shared palette helpers --------------------------------------------------
+
+priv fn empty_palette() -> Vec<str> {
+    let p: Vec<str> = []
+    for i in 0..16u64 {
+        p.push("")
+    }
+    p
+}
+
+priv fn ansi_hue(index: u64) -> f64 {
+    match index {
+        0u64 => 29.2,
+        1u64 => 139.1,
+        2u64 => 111.3,
+        3u64 => 266.7,
+        4u64 => 326.4,
+        _ => 194.8,
+    }
+}
+
+priv fn find_extreme(colors: [str], weights: [f64], count: u64, find_lightest: bool, exclude: [bool], has_exclude: bool) -> (str, i64) {
+    let best_index = -1i64
+    let best_score = -1000000000.0
+    let n = if count < colors.len() { count } else { colors.len() }
+    for i in 0..n {
+        if has_exclude && i < exclude.len() && exclude[i] {
+            continue
+        }
+        let score = if find_lightest {
+            hex_to_lch(colors[i]).l
+        } else {
+            1.0 - hex_to_lch(colors[i]).l
+        }
+        if i < weights.len() {
+            score += 0.6 * weights[i]
+        }
+        if score > best_score {
+            best_score = score
+            best_index = i.to_i64()
+        }
+    }
+    if best_index < 0i64 {
+        return ("", -1i64)
+    }
+    (colors[best_index.to_u64()].clone(), best_index)
+}
+
+priv fn find_foreground(colors: [str], weights: [f64], light: bool, bg: str, exclude: [bool]) -> (str, i64) {
+    let (fg_color, fg_index) = find_extreme(colors, weights, colors.len(), !light, exclude, true)
+    let contrast = contrast_ratio(bg, fg_color)
+    if contrast >= 7.0 {
+        return (fg_color, fg_index)
+    }
+    let candidates: Vec<Cand> = []
+    for i in 0..colors.len() {
+        if i < exclude.len() && exclude[i] {
+            continue
+        }
+        let cr = contrast_ratio(bg, colors[i])
+        if cr > contrast {
+            candidates.push(Cand { pool: i.to_i64(), score: cr })
+        }
+    }
+    candidates.sort_by { (x: Cand, y: Cand) -> std.Ordering =>
+        if x.score > y.score {
+            .Less
+        } else if x.score < y.score {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    if candidates.len() > 0u64 && candidates[0u64].score >= 4.5 {
+        let idx = candidates[0u64].pool.to_u64()
+        return (colors[idx].clone(), candidates[0u64].pool)
+    }
+    let bg_lab = hex_to_lab(bg)
+    let fg_lab = hex_to_lab(fg_color)
+    let new_l = if bg_lab.l < 0.5 { 0.97 } else { 0.05 }
+    (oklab_to_hex(new_l, fg_lab.a, fg_lab.b), -1i64)
+}
+
+priv fn synthesize_bg_if_too_mid(bg: str, light: bool) -> str {
+    let lch = hex_to_lch(bg)
+    if light {
+        if lch.l >= 0.85 {
+            return bg.clone()
+        }
+        return lch_vals_to_hex(0.94, std.f64.min(lch.c, 0.04), lch.h)
+    }
+    if lch.l <= 0.20 {
+        return bg.clone()
+    }
+    lch_vals_to_hex(0.12, std.f64.min(lch.c, 0.05), lch.h)
+}
+
+priv fn calculate_color_score(lch: Lch, target_hue: f64, light: bool) -> f64 {
+    let hue_score = hue_distance(lch.h, target_hue) * 2.0
+    let chroma_score: f64 = 0.0
+    if lch.c < 0.035 {
+        chroma_score = 80.0
+    } else if lch.c < 0.05 {
+        chroma_score = 40.0
+    } else if lch.c < 0.06 {
+        chroma_score = 15.0
+    } else if lch.c <= 0.20 {
+        chroma_score = 0.0
+    } else {
+        chroma_score = (lch.c - 0.20) * 50.0
+    }
+    let ideal_l = if light { 0.45 } else { 0.60 }
+    let lightness_score: f64 = 0.0
+    if lch.l < 0.25 {
+        lightness_score = (0.25 - lch.l) * 200.0
+    } else if lch.l > 0.87 {
+        lightness_score = (lch.l - 0.87) * 150.0
+    } else {
+        lightness_score = std.f64.abs(lch.l - ideal_l) * 20.0
+    }
+    hue_score + chroma_score + lightness_score
+}
+
+priv fn find_optimal_ansi_assignment(colors: [str], weights: [f64], used: [bool], light: bool) -> Vec<i64> {
+    let all_scores: Vec<Vec<Cand>> = []
+    for a in 0..6u64 {
+        let target = ansi_hue(a)
+        let cands: Vec<Cand> = []
+        for i in 0..colors.len() {
+            if i < used.len() && used[i] {
+                continue
+            }
+            let lch = hex_to_lch(colors[i])
+            let score = calculate_color_score(lch, target, light)
+            cands.push(Cand { pool: i.to_i64(), score: score })
+        }
+        cands.sort_by { (x: Cand, y: Cand) -> std.Ordering => cmp_f64(x.score, y.score) }
+        all_scores.push(cands)
+    }
+    let assigned: Vec<bool> = []
+    for i in 0..colors.len() {
+        if i < used.len() {
+            assigned.push(used[i])
+        } else {
+            assigned.push(false)
+        }
+    }
+    let slots: Vec<i64> = []
+    for i in 0..6u64 {
+        slots.push(-1i64)
+    }
+    for round in 0..6u64 {
+        let best_ansi = -1i64
+        let best_pool = -1i64
+        let best_score = 1000000000.0
+        for a in 0..6u64 {
+            if slots[a] != -1i64 {
+                continue
+            }
+            for cand in all_scores[a] {
+                let pool_idx = cand.pool.to_u64()
+                if pool_idx < assigned.len() && assigned[pool_idx] {
+                    continue
+                }
+                if cand.score < best_score {
+                    best_score = cand.score
+                    best_ansi = a.to_i64()
+                    best_pool = cand.pool
+                }
+                break
+            }
+        }
+        if best_ansi < 0i64 {
+            break
+        }
+        slots[best_ansi.to_u64()] = best_pool
+        if best_pool >= 0i64 {
+            assigned[best_pool.to_u64()] = true
+        }
+    }
+    slots
+}
+
+priv fn extract_chromatic_hues(colors: [str], weights: [f64], light: bool) -> Vec<str> {
+    let p = empty_palette()
+    let top_count = if colors.len() < 12u64 { colors.len() } else { 12u64 }
+    let no_exclude: Vec<bool> = []
+    let (bg_raw, bg_index) = find_extreme(colors, weights, top_count, light, no_exclude.view_of(), false)
+    let bg = synthesize_bg_if_too_mid(bg_raw, light)
+    let used: Vec<bool> = []
+    for i in 0..colors.len() {
+        used.push(false)
+    }
+    if bg_index >= 0i64 {
+        let bi = bg_index.to_u64()
+        if bi < used.len() {
+            used[bi] = true
+        }
+    }
+    let (fg, fg_index) = find_foreground(colors, weights, light, bg.clone(), used.view_of())
+    if fg_index >= 0i64 {
+        let fi = fg_index.to_u64()
+        if fi < used.len() {
+            used[fi] = true
+        }
+    }
+    p[0u64] = bg
+    p[7u64] = fg
+    let assignments = find_optimal_ansi_assignment(colors, weights, used.view_of(), light)
+    for i in 0..6u64 {
+        let pool_idx = assignments[i]
+        if pool_idx >= 0i64 {
+            p[i + 1u64] = colors[pool_idx.to_u64()].clone()
+        } else if colors.len() > 0u64 {
+            p[i + 1u64] = colors[0u64].clone()
+        }
+    }
+    p
+}
+
+priv fn supported_hue_clusters(colors: [str], weights: [f64]) -> Vec<Cluster> {
+    let bin_w: Vec<f64> = []
+    let bin_sin: Vec<f64> = []
+    let bin_cos: Vec<f64> = []
+    for b in 0..12u64 {
+        bin_w.push(0.0)
+        bin_sin.push(0.0)
+        bin_cos.push(0.0)
+    }
+    let n = colors.len()
+    for k in 0..n {
+        let lch = hex_to_lch(colors[k])
+        if lch.c < 0.04 {
+            continue
+        }
+        let w = if k < weights.len() {
+            weights[k]
+        } else if n > 0u64 {
+            1.0 / n.to_f64()
+        } else {
+            0.0
+        }
+        let b = (lch.h / 30.0).to_i64()
+        if b < 0i64 {
+            b += 12i64
+        }
+        let bi = (b % 12i64).to_u64()
+        let rad = lch.h * PI / 180.0
+        bin_w[bi] = bin_w[bi] + w
+        bin_sin[bi] = bin_sin[bi] + std.f64.sin(rad) * w
+        bin_cos[bi] = bin_cos[bi] + std.f64.cos(rad) * w
+    }
+    let out: Vec<Cluster> = []
+    for b in 0..12u64 {
+        if bin_w[b] >= 0.025 {
+            let h = mod360(std.f64.atan2(bin_sin[b], bin_cos[b]) * 180.0 / PI)
+            out.push(Cluster { hue: h, coverage: bin_w[b] })
+        }
+    }
+    out
+}
+
+priv fn nearest_cluster_hue(target: f64, clusters: [Cluster]) -> (f64, bool) {
+    if clusters.len() == 0u64 {
+        return (0.0, false)
+    }
+    let best = 1000000000.0
+    let best_hue = 0.0
+    for c in clusters {
+        let d = hue_distance(target, c.hue)
+        if d < best {
+            best = d
+            best_hue = c.hue
+        }
+    }
+    (best_hue, true)
+}
+
+priv fn salient_chroma(colors: [str]) -> f64 {
+    if colors.len() == 0u64 {
+        return 0.0
+    }
+    let chromas: Vec<f64> = []
+    for c in colors {
+        chromas.push(hex_to_lch(c).c)
+    }
+    chromas.sort_by { (x: f64, y: f64) -> std.Ordering => cmp_f64(x, y) }
+    let idx_f = std.f64.round(0.9 * (chromas.len() - 1u64).to_f64())
+    let idx = idx_f.to_u64()
+    if idx >= chromas.len() {
+        idx = chromas.len() - 1u64
+    }
+    chromas[idx]
+}
+
+priv fn normalize_chromatic_accents(mut p: Vec<str>, colors: [str], weights: [f64], light: bool) {
+    let target = clamp_f(salient_chroma(colors) * 0.85, 0.05, 0.16)
+    let clusters = supported_hue_clusters(colors, weights)
+    for i in 1u64..=6u64 {
+        let lch = hex_to_lch(p[i])
+        let gray_pick = lch.c < 0.03
+        let supported = false
+        for cl in clusters {
+            if hue_distance(lch.h, cl.hue) <= 30.0 {
+                supported = true
+                break
+            }
+        }
+        if gray_pick || !supported {
+            let (h, ok) = nearest_cluster_hue(ansi_hue(i - 1u64), clusters.view_of())
+            if ok {
+                lch.h = h
+            } else if gray_pick {
+                lch.c = 0.0
+            }
+        }
+        if lch.c > 0.0 && lch.c < target {
+            lch.c = target
+        }
+        p[i] = lch_to_hex(lch)
+    }
+    for i in 1u64..=6u64 {
+        for j in (i + 1u64)..=6u64 {
+            if lab_distance(hex_to_lab(p[i]), hex_to_lab(p[j])) < 0.05 {
+                let lch = hex_to_lch(p[j])
+                if light {
+                    lch.l = clamp_f(lch.l - 0.10, 0.20, 0.85)
+                } else {
+                    lch.l = clamp_f(lch.l + 0.10, 0.30, 0.92)
+                }
+                p[j] = lch_to_hex(lch)
+            }
+        }
+    }
+}
+
+priv fn generate_comment_color(bg: str) -> str {
+    let bg_lab = hex_to_lab(bg)
+    let bg_lch = lab_to_lch(bg_lab)
+    let target_l = if bg_lab.l < 0.5 {
+        std.f64.min(1.0, bg_lab.l + 0.30)
+    } else {
+        std.f64.max(0.0, bg_lab.l - 0.30)
+    }
+    let comment_chroma = 0.01
+    let comment = lch_vals_to_hex(target_l, comment_chroma, bg_lch.h)
+    let cr = contrast_ratio(bg, comment)
+    if cr < 3.0 {
+        if bg_lab.l < 0.5 {
+            while target_l < 0.95 && cr < 3.0 {
+                target_l += 0.05
+                comment = lch_vals_to_hex(target_l, comment_chroma, bg_lch.h)
+                cr = contrast_ratio(bg, comment)
+            }
+        } else {
+            while target_l > 0.05 && cr < 3.0 {
+                target_l -= 0.05
+                comment = lch_vals_to_hex(target_l, comment_chroma, bg_lch.h)
+                cr = contrast_ratio(bg, comment)
+            }
+        }
+    }
+    comment
+}
+
+priv fn boost_contrast_against_bg(hex: str, bg: str, target_ratio: f64) -> str {
+    let lch = hex_to_lch(hex)
+    let bg_lab = hex_to_lab(bg)
+    let step = 0.03
+    if bg_lab.l < 0.5 {
+        while lch.l < 0.95 {
+            lch.l += step
+            let candidate = lch_to_hex(lch)
+            if contrast_ratio(bg, candidate) >= target_ratio {
+                return candidate
+            }
+        }
+    } else {
+        while lch.l > 0.05 {
+            lch.l -= step
+            let candidate = lch_to_hex(lch)
+            if contrast_ratio(bg, candidate) >= target_ratio {
+                return candidate
+            }
+        }
+    }
+    lch_to_hex(lch)
+}
+
+priv fn generate_bright_version(hex: str) -> str {
+    let lab = hex_to_lab(hex)
+    let lch = lab_to_lch(lab)
+    if lab.l >= 0.78 {
+        let new_l = std.f64.min(0.94, lab.l + 0.04)
+        let new_c = std.f64.min(0.32, std.f64.max(lch.c + 0.04, lch.c * 1.3))
+        return lch_to_hex(Lch { l: new_l, c: new_c, h: lch.h })
+    }
+    let headroom = 0.92 - lab.l
+    let boost = std.f64.max(0.04, std.f64.min(0.12, headroom * 0.6))
+    let new_l = std.f64.min(0.92, lab.l + boost)
+    let new_c = std.f64.min(0.30, lch.c * 1.1)
+    lch_to_hex(Lch { l: new_l, c: new_c, h: lch.h })
+}
+
+priv fn finalize_palette(mut p: Vec<str>) {
+    p[8u64] = generate_comment_color(p[0u64].clone())
+    for i in 1u64..=6u64 {
+        p[i + 8u64] = generate_bright_version(p[i].clone())
+    }
+    p[15u64] = generate_bright_version(p[7u64].clone())
+    for i in 1u64..=6u64 {
+        if contrast_ratio(p[0u64], p[i]) < 4.5 {
+            let adjusted = boost_contrast_against_bg(p[i].clone(), p[0u64].clone(), 4.5)
+            p[i] = adjusted
+            p[i + 8u64] = generate_bright_version(p[i].clone())
+        }
+    }
+}
+
+priv fn normalize_brightness(mut p: Vec<str>) {
+    for i in 1u64..=6u64 {
+        if contrast_ratio(p[0u64], p[i]) < 4.5 {
+            let adjusted = boost_contrast_against_bg(p[i].clone(), p[0u64].clone(), 4.5)
+            p[i] = adjusted
+            p[i + 8u64] = generate_bright_version(p[i].clone())
+        }
+    }
+}
+
+priv fn generate_chromatic_palette(colors: [str], weights: [f64], light: bool) -> Vec<str> {
+    let p = extract_chromatic_hues(colors, weights, light)
+    normalize_chromatic_accents(mut p, colors, weights, light)
+    finalize_palette(mut p)
+    p
+}
+
+// --- monochrome palette ------------------------------------------------------
+
+priv fn synthesize_mono_bg_if_muddy(bg: str, light: bool) -> str {
+    let lch = hex_to_lch(bg)
+    if light {
+        if lch.l >= 0.75 {
+            return bg.clone()
+        }
+        return lch_vals_to_hex(0.94, std.f64.min(lch.c, 0.04), lch.h)
+    }
+    if lch.l <= 0.35 {
+        return bg.clone()
+    }
+    lch_vals_to_hex(0.14, std.f64.min(lch.c, 0.06), lch.h)
+}
+
+priv fn detect_monochrome_tint(colors: [str]) -> (f64, bool, f64) {
+    if colors.len() == 0u64 {
+        return (0.0, false, 0.0)
+    }
+    let sin_sum = 0.0
+    let cos_sum = 0.0
+    let chroma_sum = 0.0
+    for c in colors {
+        let lch = hex_to_lch(c)
+        if lch.c > 0.005 {
+            let weight = lch.c
+            let rad = lch.h * PI / 180.0
+            sin_sum += std.f64.sin(rad) * weight
+            cos_sum += std.f64.cos(rad) * weight
+            chroma_sum += weight
+        }
+    }
+    let avg_chroma = chroma_sum / colors.len().to_f64()
+    if avg_chroma < 0.008 {
+        return (0.0, false, 0.0)
+    }
+    if chroma_sum <= 0.0 {
+        return (0.0, false, 0.0)
+    }
+    let mean_sin = sin_sum / chroma_sum
+    let mean_cos = cos_sum / chroma_sum
+    let avg_hue = mod360(std.f64.atan2(mean_sin, mean_cos) * 180.0 / PI)
+    let concentration = std.f64.sqrt(mean_sin * mean_sin + mean_cos * mean_cos)
+    (avg_hue, true, concentration * avg_chroma)
+}
+
+priv fn sort_colors_by_lightness(colors: [str]) -> Vec<LightColor> {
+    let result: Vec<LightColor> = []
+    for c in colors {
+        let lch = hex_to_lch(c)
+        result.push(LightColor { color: c.clone(), l: lch.l })
+    }
+    result.sort_by { (x: LightColor, y: LightColor) -> std.Ordering => cmp_f64(x.l, y.l) }
+    result
+}
+
+priv fn neutral_readable_l(bg: str, light: bool, ratio: f64) -> f64 {
+    if !light {
+        for k in 20u64..=95u64 {
+            let l = k.to_f64() / 100.0
+            let gray = lch_vals_to_hex(l, 0.0, 0.0)
+            if contrast_ratio(bg, gray) >= ratio {
+                return l
+            }
+        }
+        return 0.55
+    }
+    for idx in 0..76u64 {
+        let k = 80u64 - idx
+        let l = k.to_f64() / 100.0
+        let gray = lch_vals_to_hex(l, 0.0, 0.0)
+        if contrast_ratio(bg, gray) >= ratio {
+            return l
+        }
+    }
+    0.45
+}
+
+priv fn canonical_slot(pos: u64) -> u64 {
+    match pos {
+        0u64 => 3u64,
+        1u64 => 0u64,
+        2u64 => 4u64,
+        3u64 => 1u64,
+        4u64 => 5u64,
+        _ => 2u64,
+    }
+}
+
+priv fn mono_accent_ramp(bg: str, light: bool) -> Vec<f64> {
+    let start: f64 = 0.0
+    let step: f64 = 0.0
+    if light {
+        let hi = neutral_readable_l(bg, true, 4.5) - 0.02
+        start = hi
+        step = -std.f64.max(0.072, (hi - 0.16) / 5.0)
+    } else {
+        let lo = neutral_readable_l(bg, false, 4.5) + 0.02
+        start = lo
+        step = std.f64.max(0.072, (0.92 - lo) / 5.0)
+    }
+    let slot_l: Vec<f64> = []
+    for i in 0..6u64 {
+        slot_l.push(0.0)
+    }
+    for pos in 0..6u64 {
+        let slot = canonical_slot(pos)
+        slot_l[slot] = clamp_f(start + step * pos.to_f64(), 0.06, 0.97)
+    }
+    slot_l
+}
+
+priv fn ensure_mono_headroom(bg: str, light: bool) -> str {
+    let lch = hex_to_lch(bg)
+    if light {
+        if neutral_readable_l(bg, true, 4.5) < 0.42 {
+            return lch_vals_to_hex(0.95, std.f64.min(lch.c, 0.04), lch.h)
+        }
+        return bg.clone()
+    }
+    if neutral_readable_l(bg, false, 4.5) > 0.60 {
+        return lch_vals_to_hex(0.13, std.f64.min(lch.c, 0.06), lch.h)
+    }
+    bg.clone()
+}
+
+priv fn mono_chroma_level(i: u64) -> f64 {
+    match i {
+        0u64 => 0.09,
+        1u64 => 0.11,
+        2u64 => 0.13,
+        3u64 => 0.10,
+        4u64 => 0.12,
+        _ => 0.14,
+    }
+}
+
+priv fn mono_bright_chroma_level(i: u64) -> f64 {
+    match i {
+        0u64 => 0.11,
+        1u64 => 0.14,
+        2u64 => 0.16,
+        3u64 => 0.12,
+        4u64 => 0.15,
+        _ => 0.17,
+    }
+}
+
+priv fn fold_hue_into_arc(canonical_hue: f64, base_hue: f64, arc_deg: f64) -> f64 {
+    let d = mod360(canonical_hue - base_hue + 540.0) - 180.0
+    mod360(base_hue + (d / 180.0) * arc_deg + 360.0)
+}
+
+priv fn generate_grayscale_monochrome_palette(colors: [str], light: bool) -> Vec<str> {
+    let p = empty_palette()
+    let sorted = sort_colors_by_lightness(colors)
+    if sorted.len() == 0u64 {
+        return p
+    }
+    let darkest_l = sorted[0u64].l
+    let lightest_l = sorted[sorted.len() - 1u64].l
+    if light {
+        p[0u64] = lch_vals_to_hex(std.f64.max(0.94, lightest_l), 0.0, 0.0)
+        p[7u64] = lch_vals_to_hex(std.f64.min(0.22, darkest_l), 0.0, 0.0)
+    } else {
+        p[0u64] = lch_vals_to_hex(std.f64.min(0.14, darkest_l), 0.0, 0.0)
+        p[7u64] = lch_vals_to_hex(std.f64.max(0.88, lightest_l), 0.0, 0.0)
+    }
+    p[0u64] = ensure_mono_headroom(p[0u64].clone(), light)
+    let slot_l = mono_accent_ramp(p[0u64].clone(), light)
+    for i in 0..6u64 {
+        p[i + 1u64] = lch_vals_to_hex(slot_l[i], 0.0, 0.0)
+    }
+    p[8u64] = generate_comment_color(p[0u64].clone())
+    let bump = if light { -0.06 } else { 0.06 }
+    for i in 0..6u64 {
+        let l = clamp_f(slot_l[i] + bump, 0.05, 0.97)
+        p[i + 9u64] = lch_vals_to_hex(l, 0.0, 0.0)
+    }
+    if light {
+        p[15u64] = lch_vals_to_hex(0.04, 0.0, 0.0)
+    } else {
+        p[15u64] = lch_vals_to_hex(0.99, 0.0, 0.0)
+    }
+    p
+}
+
+priv fn generate_tinted_monochrome_palette(colors: [str], light: bool, base_hue: f64, arc_deg: f64) -> Vec<str> {
+    let p = empty_palette()
+    let sorted = sort_colors_by_lightness(colors)
+    if sorted.len() == 0u64 {
+        return p
+    }
+    let darkest = sorted[0u64].color.clone()
+    let lightest = sorted[sorted.len() - 1u64].color.clone()
+    if light {
+        p[0u64] = synthesize_mono_bg_if_muddy(lightest, light)
+        p[7u64] = darkest
+    } else {
+        p[0u64] = synthesize_mono_bg_if_muddy(darkest, light)
+        p[7u64] = lightest
+    }
+    p[0u64] = ensure_mono_headroom(p[0u64].clone(), light)
+    if contrast_ratio(p[0u64], p[7u64]) < 7.0 {
+        let bg_lab = hex_to_lab(p[0u64])
+        let fg_lab = hex_to_lab(p[7u64])
+        let new_l = if bg_lab.l < 0.5 { 0.97 } else { 0.05 }
+        p[7u64] = oklab_to_hex(new_l, fg_lab.a, fg_lab.b)
+    }
+    let ref_mean = (0.09 + 0.11 + 0.13 + 0.10 + 0.12 + 0.14) / 6.0
+    let chroma_factor = clamp_f(salient_chroma(colors) / ref_mean, 0.4, 1.0)
+    let slot_l = mono_accent_ramp(p[0u64].clone(), light)
+    for i in 0..6u64 {
+        let hue = fold_hue_into_arc(ansi_hue(i), base_hue, arc_deg)
+        p[i + 1u64] = lch_vals_to_hex(slot_l[i], mono_chroma_level(i) * chroma_factor, hue)
+    }
+    p[8u64] = generate_comment_color(p[0u64].clone())
+    let bright_adj = if light { -0.07 } else { 0.07 }
+    for i in 0..6u64 {
+        let hue = fold_hue_into_arc(ansi_hue(i), base_hue, arc_deg)
+        let l = clamp_f(slot_l[i] + bright_adj, 0.18, 0.96)
+        p[i + 9u64] = lch_vals_to_hex(l, mono_bright_chroma_level(i) * chroma_factor, hue)
+    }
+    if light {
+        p[15u64] = lch_vals_to_hex(0.08, 0.03, base_hue)
+    } else {
+        p[15u64] = lch_vals_to_hex(0.97, 0.015, base_hue)
+    }
+    p
+}
+
+priv fn generate_monochrome_palette(colors: [str], light: bool) -> Vec<str> {
+    let (tint_hue, has_tint, _strength) = detect_monochrome_tint(colors)
+    if !has_tint {
+        return generate_grayscale_monochrome_palette(colors, light)
+    }
+    generate_tinted_monochrome_palette(colors, light, tint_hue, 46.0)
+}
+
+// --- public extraction API ---------------------------------------------------
+
+/// 16 ANSI colors from flat RGB bytes (len multiple of 3, >= 100 pixels).
+pub fn palette_from_pixels(rgb: [u8], light: bool) -> Vec<str> fails { haven.model.CoreError } {
+    if rgb.len() % 3u64 != 0u64 {
+        fail haven.model.err("Image pixels are not valid RGB data.")
+    }
+    let pixels = rgb.len() / 3u64
+    if pixels < 100u64 {
+        fail haven.model.err("Not enough pixels to extract colors.")
+    }
+    let (dominant, weights) = extract_dominant(rgb)?
+    let dview = dominant.view_of()
+    let wview = weights.view_of()
+    let mono = is_monochrome_weighted(dview, wview)
+    let p = if mono {
+        generate_monochrome_palette(dview, light)
+    } else {
+        generate_chromatic_palette(dview, wview, light)
+    }
+    normalize_brightness(mut p)
+    let out: Vec<str> = []
+    for i in 0..16u64 {
+        let norm = haven.core.palette.normalize_hex(p[i])
+        if norm.len() == 7u64 {
+            out.push(norm)
+        } else {
+            out.push(p[i].clone())
+        }
+    }
+    out
+}
+
+/// Equal-weight blend: truncate every image's flat RGB stream to the shortest
+/// pixel count (min len/3) and concatenate in input order.
+pub fn blend_rgb_samples(samples: Vec<Vec<u8>>) -> Vec<u8> {
+    if samples.len() == 0u64 {
+        return []
+    }
+    let min_pixels = samples[0u64].len() / 3u64
+    for i in 1..samples.len() {
+        let px = samples[i].len() / 3u64
+        if px < min_pixels {
+            min_pixels = px
+        }
+    }
+    if min_pixels == 0u64 {
+        return []
+    }
+    let bytes = min_pixels * 3u64
+    let out: Vec<u8> = []
+    for s in samples {
+        for i in 0..bytes {
+            out.push(s[i])
+        }
+    }
+    out
+}
+
+/// Sample one image through magick: fit <= 400x400 preserving aspect (Catrom),
+/// step to <= ~50k samples, skip alpha < 128, emit flat RGB bytes.
+pub fn sample_image(path: str) -> Vec<u8> needs { std.sys.Process } fails { haven.model.CoreError } {
+    let cmd = std.sys.command("magick")
+    cmd.args.push(path.clone())
+    cmd.args.push("-auto-orient")
+    cmd.args.push("-format")
+    cmd.args.push("%w %h")
+    cmd.args.push("info:")
+    cmd.timeout_ns = 20_000_000_000u64
+    let info = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't read the wallpaper image.")
+    }
+    if !(info.status is std.sys.Exit.Code { code: 0 }) {
+        fail haven.model.err("Couldn't read the wallpaper image.")
+    }
+    let dims_text = info.stdout.trim()
+    let parts = dims_text.split(" ")
+    let dims: Vec<u64> = []
+    for part in parts {
+        let token = part.trim()
+        if token.len() == 0u64 {
+            continue
+        }
+        let v = std.num.parse_u64(token) ?? std.u64.MAX
+        if v == std.u64.MAX {
+            fail haven.model.err("Couldn't read the wallpaper image.")
+        }
+        dims.push(v)
+    }
+    if dims.len() < 2u64 || dims[0u64] == 0u64 || dims[1u64] == 0u64 {
+        fail haven.model.err("Couldn't read the wallpaper image.")
+    }
+    let src_w = dims[0u64]
+    let src_h = dims[1u64]
+    let dst_w = 0u64
+    let dst_h = 0u64
+    if src_w >= src_h {
+        dst_w = 400u64
+        let dh = std.f64.round(src_h.to_f64() * 400.0 / src_w.to_f64()).to_i64()
+        dst_h = if dh < 1i64 { 1u64 } else { dh.to_u64() }
+    } else {
+        dst_h = 400u64
+        let dw = std.f64.round(src_w.to_f64() * 400.0 / src_h.to_f64()).to_i64()
+        dst_w = if dw < 1i64 { 1u64 } else { dw.to_u64() }
+    }
+    let raw_cmd = std.sys.command("magick")
+    raw_cmd.args.push(path.clone())
+    raw_cmd.args.push("-auto-orient")
+    raw_cmd.args.push("-filter")
+    raw_cmd.args.push("Catrom")
+    raw_cmd.args.push("-resize")
+    raw_cmd.args.push("${dst_w}x${dst_h}!")
+    raw_cmd.args.push("-depth")
+    raw_cmd.args.push("8")
+    raw_cmd.args.push("rgba:-")
+    raw_cmd.timeout_ns = 30_000_000_000u64
+    let raw = std.sys.run_bytes(raw_cmd, 1_000_000u64) catch {
+        std.sys.IoError { .. } => fail haven.model.err("Couldn't read the wallpaper image.")
+    }
+    if !(raw.status is std.sys.Exit.Code { code: 0 }) {
+        fail haven.model.err("Couldn't read the wallpaper image.")
+    }
+    let total = dst_w * dst_h
+    let step_f = std.f64.floor(total.to_f64() / 50000.0)
+    let step = if step_f < 1.0 { 1u64 } else { step_f.to_u64() }
+    let out: Vec<u8> = []
+    let y = 0u64
+    while y < dst_h {
+        let x = 0u64
+        while x < dst_w {
+            let offset = (y * dst_w + x) * 4u64
+            if offset + 3u64 < raw.stdout.len() {
+                let alpha = raw.stdout[offset + 3u64]
+                if alpha >= 128u8 {
+                    out.push(raw.stdout[offset])
+                    out.push(raw.stdout[offset + 1u64])
+                    out.push(raw.stdout[offset + 2u64])
+                }
+            }
+            x += step
+        }
+        y += step
+    }
+    if out.len() / 3u64 < 100u64 {
+        fail haven.model.err("Too few pixels to extract colors from the wallpaper.")
+    }
+    out
+}
+
+/// Extract a palette from the readable images among `paths`, equally weighted.
+pub fn extract_palette(paths: [str], light: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
+    let samples: Vec<Vec<u8>> = []
+    for p in paths {
+        if p.len() == 0u64 {
+            continue
+        }
+        let exists = std.sys.Fs.exists(p) catch {
+            std.sys.IoError { .. } => false
+        }
+        if !exists {
+            continue
+        }
+        let sampled = sample_image(p) catch {
+            haven.model.CoreError.Message { .. } => continue
+        }
+        if sampled.len() >= 300u64 {
+            samples.push(sampled)
+        }
+    }
+    if samples.len() == 0u64 {
+        fail haven.model.err("No readable wallpaper to extract colors from.")
+    }
+    let blended = blend_rgb_samples(samples)
+    if blended.len() == 0u64 {
+        fail haven.model.err("No readable wallpaper to extract colors from.")
+    }
+    let view = blended.view_of()
+    palette_from_pixels(view, light)?
+}

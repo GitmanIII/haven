@@ -1,7 +1,7 @@
 #!/bin/sh
 # Screenshot the running Haven window:
 #   _tools/look.sh OUT.png [AFTER_SECONDS] [KEYS]
-# Extra env for the app (e.g. HAVEN_VIEW=displays HAVEN_TARGET=2) via LOOK_ENV.
+# Extra env for the app (e.g. HAVEN_TARGET=2, HAVEN_THEME_SOURCE=2) via LOOK_ENV.
 # Uses Omarchy's app screenshotter (floating window, never touches the real
 # desktop). Concurrent invocations serialize on a lock so windows never clash.
 set -e

@@ -52,4 +52,10 @@ pub struct InspectorVm {
     pub busy_download: bool
     pub status_kind: haven.model.StatusKind
     pub status_text: str
+    // Theme palette extracted from display wallpaper(s) (16 ANSI hex colors).
+    pub theme_palette: Vec<str> = []   // empty until extracted (or on error)
+    pub theme_source: haven.model.PaletteSource = haven.model.PaletteSource.Mixed
+    pub theme_loading: bool = false
+    pub theme_busy: bool = false
+    pub theme_error: str = ""
 }

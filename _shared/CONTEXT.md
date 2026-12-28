@@ -11,6 +11,7 @@ product lives in `src/`, `shell-plugin/`, `tests/`, `shots/`.
 | Wallhaven API params, response shape, query mapping | `research/WALLHAVEN.md` |
 | Hyprland monitors, Omarchy background service, plugin install | `research/OMARCHY.md` |
 | Blood 0.0.25 toolchain, UI kit (`ui.app.Runner`, images), traps | `research/BLOOD.md` |
+| Aether palette extraction + Omarchy theme application | `research/COLOR.md` |
 | Who owns which file, interfaces between workstreams | `contracts/MODEL.md` |
 | Frozen Blood contracts | `../src/model.blood`, `../src/ui/theme.blood`, `../src/ui/msg.blood`, `../src/ui/vm.blood` |
 

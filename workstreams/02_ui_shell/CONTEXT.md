@@ -75,6 +75,30 @@ Do NOT load: other workstreams' source files beyond reading their signatures
 - `tests/ui_shell_tests.blood`
 - `shots/browse.png`, `shots/target-dp4.png` (and any extra states you verify)
 
+## Follow-up (2026-12-28): theme palette state + extraction/apply loop
+
+One job: wire the new inspector theme palette to core: state fields/helpers,
+message handling, scheduling behind painted busy states, and the screenshot dev
+hook.
+
+- Read: `../../_shared/design/DESIGN.md` §5.3/§8/§9, `../../_shared/research/COLOR.md`,
+  `../../_shared/contracts/MODEL.md` § "Follow-up: theme palette — 02_ui_shell"
+  and the core extract/theme API, frozen `src/model.blood`, `src/ui/msg.blood`,
+  `src/ui/vm.blood`.
+- Own: `src/ui/state.blood`, `src/ui/widgets.blood`, `src/ui/shell.blood`,
+  `src/ui/runtime.blood`, `tests/ui_shell_tests.blood` (same as before). Do not
+  edit `src/core/**`, `src/ui/inspector.blood`, frozen files.
+- Implement exactly the state fields/helpers/message handling in MODEL.md;
+  call `haven.core.extract.extract_palette` and `haven.core.theme.apply_theme`
+  as specified. Never call `omarchy` directly from UI code.
+- Tests (`haven.tests.shell`): state helper transitions (cache hit/miss, source
+  validation, `ensure_theme_palette` scheduling, `begin_apply_theme`
+  blocking, inspector VM fields) with Env test/isolated paths; no live
+  `omarchy`/theme writes in tests.
+- Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.shell"` and
+  `_tools/build.sh` (after core lands); coordinate with lead for screenshot
+  `shots/browse.png` showing `THEME PALETTE`; write `check.md`, message lead.
+
 ## Check
 
 `_tools/check.sh && _tools/test.sh -k "haven.tests.shell" && _tools/build.sh`

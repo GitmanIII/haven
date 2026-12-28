@@ -2,6 +2,19 @@ pass
 
 # 03_ui_cards check — cards/grid, inspector, display map
 
+## Follow-up 2026-12-28 — inspector theme palette block
+
+- `src/ui/inspector.blood`: added `theme` block after `palette`, before `command`, only when `m.displays.len() > 0`: `THEME PALETTE` / `Auto · dark` header; 8×2 `swatches` (h 20, radius 4, gap 4) from `theme_palette` when ≥16 colors; `error` (native wrapped TextBox, danger 11.5) or muted `loading` (`Extracting colors…`); `COLORS FROM` label + `sources` chips (`index(0)` = `Mixed`, `index(d.index)` = monitor name; active = `selected` + accent border, idle = `raised` + border; 7 radius, 9×5 padding; emits `Msg.ThemeSource(PaletteSource.Mixed | Display(d.index))`); `apply` full-width h 34 radius 8 accent button (`Apply theme` / busy `Applying theme…`) emitting `Msg.ApplyTheme`, disabled/dim/no-route when palette < 16, loading or busy; still occupies its box.
+- `tests/ui_cards_tests.blood`: `Rec`/`rec_on` extended for `ThemeSource` (kind 11, a = display index, b = 1 for Display) and `ApplyTheme` (kind 12); fixtures for ready/loading/busy/error/DP-4 source; tests cover 8×2 swatch rect/geometry, chip messages for Mixed + displays 1/2, ApplyTheme + full-width 34px box, loading/error/busy block apply with loading/error/swatch keys, busy chips still emit, no displays hides `theme`.
+- Workspace verification after 01_core `src/core/{extract,theme}.blood` landed:
+  - `_tools/check.sh` -> `ok: check`
+  - `_tools/check.sh src/ui/inspector.blood tests/ui_cards_tests.blood` -> `ok: check`
+  - `_tools/test.sh -k "haven.tests.cards"` -> `picked=11 executed=11 passed=11 failed=0 skipped=0 refused=0`
+  - `_tools/test.sh` (whole package) -> `picked=53 executed=53 passed=53 failed=0 skipped=0 refused=0`
+  - `python3 -I _tools/links.py` -> `22 files, 35 links and inputs checked, 0 broken`
+- Isolated package copy (frozen `model.blood`, `ui/{theme,msg,vm}.blood` + cards/inspector/tests in `/tmp/opencode/haven-cards-probe`): `blood check` -> `ok: check`; `blood test -k "haven.tests.cards"` -> 11/11 passed (same tests before 01_core landed).
+- Screenshots: not re-shot from this worker; existing `shots/browse.png` predates the theme block; lead to integrate/capture.
+
 ## Commands
 - `_tools/check.sh` (whole package) -> `ok: check`
 - `_tools/check.sh src/ui/cards.blood src/ui/inspector.blood src/ui/display_map.blood tests/ui_cards_tests.blood` -> `ok: check`

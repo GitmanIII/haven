@@ -773,3 +773,499 @@ test "cli resolve display and output formatting" {
         assert haven.core.cli.usage_text().contains("haven search")
     }
 }
+
+// --- palette extraction (Aether normal mode) --------------------------------
+
+priv fn chromatic_hexes() -> Vec<str> {
+    [
+        "#101018", "#b03030", "#e08030", "#e0d040", "#30a060",
+        "#30a0b0", "#3050d0", "#a040b0", "#e8e8f0", "#303844",
+    ]
+}
+
+priv fn cool_mono_hexes() -> Vec<str> {
+    [
+        "#0c1428", "#1c2c4c", "#2c4470", "#3c5c94", "#4c74b8",
+        "#6090d4", "#80ace8", "#a8c8f4", "#d0e4ff",
+    ]
+}
+
+priv fn gray_hexes() -> Vec<str> {
+    [
+        "#101010", "#242424", "#3c3c3c", "#585858", "#747474",
+        "#909090", "#acacac", "#c8c8c8", "#e0e0e0", "#f4f4f4",
+    ]
+}
+
+priv fn pixels_from_hexes(hexes: [str], repeat: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for h in hexes {
+        let (r, g, b) = haven.core.extract.hex_to_rgb(h)
+        let ru = r.to_u8()
+        let gu = g.to_u8()
+        let bu = b.to_u8()
+        for _n in 0..repeat {
+            out.push(ru)
+            out.push(gu)
+            out.push(bu)
+        }
+    }
+    out
+}
+
+priv fn palette_eq(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn assert_valid_palette(p: [str]) {
+    assert p.len() == 16u64
+    for c in p {
+        assert c.len() == 7u64
+        assert c.starts_with("#")
+        assert haven.core.palette.normalize_hex(c) == c
+    }
+}
+
+priv fn palette_err(rgb: [u8], light: bool) -> str {
+    let _ = haven.core.extract.palette_from_pixels(rgb, light) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+priv fn extract_err(paths: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let _ = haven.core.extract.extract_palette(paths, light) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+test "extract color math roundtrip contrast darken lighten" {
+    let (r, g, b) = haven.core.extract.hex_to_rgb("#ff8000")
+    assert r == 255.0 && g == 128.0 && b == 0.0
+    let (zr, zg, zb) = haven.core.extract.hex_to_rgb("bogus")
+    assert zr == 0.0 && zg == 0.0 && zb == 0.0
+    let (nr, ng, nb) = haven.core.extract.hex_to_rgb("336699")
+    assert nr == 51.0 && ng == 102.0 && nb == 153.0
+    assert haven.core.extract.rgb_to_hex(255.0, 128.0, 0.0) == "#ff8000"
+    assert haven.core.extract.rgb_to_hex(-10.0, 300.0, 127.6) == "#00ff80"
+
+    for hex in ["#ff0000", "#00ff00", "#0000ff", "#808080", "#123456", "#e0d040"] {
+        let (hr, hg, hb) = haven.core.extract.hex_to_rgb(hex)
+        let (l, a, bb) = haven.core.extract.rgb_to_oklab(hr, hg, hb)
+        let (rr, rg, rb) = haven.core.extract.oklab_to_rgb(l, a, bb)
+        assert std.f64.abs(rr - hr) <= 1.0
+        assert std.f64.abs(rg - hg) <= 1.0
+        assert std.f64.abs(rb - hb) <= 1.0
+        let (hl, ha, hb2) = haven.core.extract.hex_to_oklab(hex)
+        assert std.f64.abs(hl - l) < 0.0000001
+        assert std.f64.abs(ha - a) < 0.0000001
+        assert std.f64.abs(hb2 - bb) < 0.0000001
+        assert haven.core.extract.oklab_to_hex(hl, ha, hb2) == hex
+    }
+    let (gl, ga, gb) = haven.core.extract.hex_to_oklab("#808080")
+    assert gl > 0.5 && gl < 0.7
+    assert std.f64.abs(ga) < 0.001 && std.f64.abs(gb) < 0.001
+    assert haven.core.extract.oklab_to_hex(1.0, 0.0, 0.0) == "#ffffff"
+    assert haven.core.extract.oklab_to_hex(0.0, 0.0, 0.0) == "#000000"
+
+    let bw = haven.core.extract.contrast_ratio("#000000", "#ffffff")
+    assert std.f64.abs(bw - 21.0) < 0.01
+    assert std.f64.abs(haven.core.extract.contrast_ratio("#123456", "#123456") - 1.0) < 0.0001
+
+    assert haven.core.extract.darken_rgb("#ffffff", 50.0) == "#808080"
+    assert haven.core.extract.lighten_rgb("#000000", 50.0) == "#808080"
+    assert haven.core.extract.darken_rgb("#ff0000", 75.0) == "#bf0000"
+    assert haven.core.extract.lighten_rgb("#000000", 10.0) == "#1a1a1a"
+    assert haven.core.extract.darken_rgb("#101010", 75.0) == "#0c0c0c"
+}
+
+test "extract synthetic chromatic dark and light palettes" {
+    let rgb = pixels_from_hexes(chromatic_hexes().view_of(), 12u64)
+    assert rgb.len() / 3u64 >= 100u64
+    let dark = haven.core.extract.palette_from_pixels(rgb.view_of(), false)?
+    assert_valid_palette(dark.view_of())
+    let (bg_l, _, _) = haven.core.extract.hex_to_oklab(dark[0u64])
+    let (fg_l, _, _) = haven.core.extract.hex_to_oklab(dark[7u64])
+    assert bg_l < 0.35
+    assert fg_l > 0.75
+    assert haven.core.extract.contrast_ratio(dark[0u64], dark[7u64]) >= 7.0
+    for i in 1u64..=6u64 {
+        assert haven.core.extract.contrast_ratio(dark[0u64], dark[i]) >= 4.49
+    }
+    // Chromatic image keeps multiple hue families in the accent row.
+    let (_, a1, b1) = haven.core.extract.hex_to_oklab(dark[1u64])
+    let (_, a6, b6) = haven.core.extract.hex_to_oklab(dark[6u64])
+    assert a1 != a6 || b1 != b6
+    let max_hue_spread = 0.0
+    for i in 1u64..=6u64 {
+        for j in (i + 1u64)..=6u64 {
+            let (_, ai, bi) = haven.core.extract.hex_to_oklab(dark[i])
+            let (_, aj, bj) = haven.core.extract.hex_to_oklab(dark[j])
+            let hi = std.f64.atan2(bi, ai) * 180.0 / 3.141592653589793
+            let hj = std.f64.atan2(bj, aj) * 180.0 / 3.141592653589793
+            let d = std.f64.abs(hi - hj)
+            if d > 180.0 {
+                d = 360.0 - d
+            }
+            if d > max_hue_spread {
+                max_hue_spread = d
+            }
+        }
+    }
+    assert max_hue_spread > 60.0
+
+    let light = haven.core.extract.palette_from_pixels(rgb.view_of(), true)?
+    assert_valid_palette(light.view_of())
+    let (lbg, _, _) = haven.core.extract.hex_to_oklab(light[0u64])
+    let (lfg, _, _) = haven.core.extract.hex_to_oklab(light[7u64])
+    assert lbg > 0.75
+    assert lfg < 0.45
+    assert haven.core.extract.contrast_ratio(light[0u64], light[7u64]) >= 7.0
+    for i in 1u64..=6u64 {
+        assert haven.core.extract.contrast_ratio(light[0u64], light[i]) >= 4.49
+    }
+}
+
+test "extract synthetic monochrome grayscale and tinted" {
+    let gray_rgb = pixels_from_hexes(gray_hexes().view_of(), 12u64)
+    let gray = haven.core.extract.palette_from_pixels(gray_rgb.view_of(), false)?
+    assert_valid_palette(gray.view_of())
+    let (gbg, _, _) = haven.core.extract.hex_to_oklab(gray[0u64])
+    assert gbg < 0.25
+    for i in 1u64..=6u64 {
+        let (_, a, b) = haven.core.extract.hex_to_oklab(gray[i])
+        assert std.f64.sqrt(a * a + b * b) < 0.01
+        assert haven.core.extract.contrast_ratio(gray[0u64], gray[i]) >= 4.49
+    }
+    let (_, ca, cb) = haven.core.extract.hex_to_oklab(gray[2u64])
+    assert std.f64.sqrt(ca * ca + cb * cb) < 0.01
+
+    let cool_rgb = pixels_from_hexes(cool_mono_hexes().view_of(), 12u64)
+    let cool = haven.core.extract.palette_from_pixels(cool_rgb.view_of(), false)?
+    assert_valid_palette(cool.view_of())
+    let (cbg, _, _) = haven.core.extract.hex_to_oklab(cool[0u64])
+    assert cbg < 0.35
+    for i in 1u64..=6u64 {
+        assert haven.core.extract.contrast_ratio(cool[0u64], cool[i]) >= 4.49
+    }
+    // Tinted mono folds all six accents into one hue family (<= ~92 degrees).
+    for i in 1u64..=6u64 {
+        for j in (i + 1u64)..=6u64 {
+            let (_, ai, bi) = haven.core.extract.hex_to_oklab(cool[i])
+            let (_, aj, bj) = haven.core.extract.hex_to_oklab(cool[j])
+            let hi = std.f64.atan2(bi, ai) * 180.0 / 3.141592653589793
+            let hj = std.f64.atan2(bj, aj) * 180.0 / 3.141592653589793
+            let d = std.f64.abs(hi - hj)
+            if d > 180.0 {
+                d = 360.0 - d
+            }
+            assert d <= 110.0
+        }
+    }
+    let (_, ba, bb) = haven.core.extract.hex_to_oklab(cool[1u64])
+    assert std.f64.sqrt(ba * ba + bb * bb) > 0.03
+}
+
+test "extract rejects too few pixels and flat single-color input" {
+    let short = pixels_from_hexes(gray_hexes().view_of(), 2u64) // 20 pixels
+    let e1 = palette_err(short.view_of(), false)
+    assert e1.len() > 0
+    assert e1.contains("Not enough pixels")
+
+    let ragged: Vec<u8> = []
+    ragged.push(1u8)
+    let e2 = palette_err(ragged.view_of(), false)
+    assert e2.len() > 0 && e2.contains("RGB")
+
+    let flat_rgb = pixels_from_hexes(["#336699"], 120u64)
+    let e3 = palette_err(flat_rgb.view_of(), false)
+    assert e3.len() > 0 && e3.contains("Not enough colors")
+}
+
+test "extract equal-weight blend rules" {
+    let empty: Vec<Vec<u8>> = []
+    assert haven.core.extract.blend_rgb_samples(empty).len() == 0u64
+
+    let a: Vec<u8> = []
+    a.push(1u8)
+    a.push(2u8)
+    a.push(3u8)
+    a.push(4u8)
+    a.push(5u8)
+    a.push(6u8)
+    a.push(7u8)
+    a.push(8u8)
+    a.push(9u8)
+    let b: Vec<u8> = []
+    b.push(10u8)
+    b.push(11u8)
+    b.push(12u8)
+    let samples: Vec<Vec<u8>> = []
+    samples.push(a)
+    samples.push(b)
+    let blended = haven.core.extract.blend_rgb_samples(samples)
+    assert blended.len() == 6u64
+    assert blended[0u64] == 1u8 && blended[2u64] == 3u8
+    assert blended[3u64] == 10u8 && blended[5u64] == 12u8
+
+    let none: Vec<u8> = []
+    let samples2: Vec<Vec<u8>> = []
+    samples2.push(none)
+    let zero = haven.core.extract.blend_rgb_samples(samples2)
+    assert zero.len() == 0u64
+
+    // Same stream twice yields the same palette as once.
+    let rgb = pixels_from_hexes(chromatic_hexes().view_of(), 12u64)
+    let dup: Vec<Vec<u8>> = []
+    dup.push(rgb.clone())
+    dup.push(rgb.clone())
+    let merged = haven.core.extract.blend_rgb_samples(dup)
+    let p1 = haven.core.extract.palette_from_pixels(rgb.view_of(), false)?
+    let p2 = haven.core.extract.palette_from_pixels(merged.view_of(), false)?
+    assert palette_eq(p1.view_of(), p2.view_of())
+}
+
+test "extract fixture images through magick" {
+    provide { std.sys.Host } {
+        let warm = "tests/fixtures/palette_warm.png"
+        let cool = "tests/fixtures/palette_cool.png"
+        let px = haven.core.extract.sample_image(warm)?
+        assert px.len() % 3u64 == 0u64
+        let n = px.len() / 3u64
+        assert n >= 100u64 && n <= 50000u64
+
+        let one_paths: Vec<str> = []
+        one_paths.push(warm.clone())
+        let warm_p = haven.core.extract.extract_palette(one_paths.view_of(), false)?
+        assert_valid_palette(warm_p.view_of())
+        let (wbg, _, _) = haven.core.extract.hex_to_oklab(warm_p[0u64])
+        assert wbg < 0.35
+        for i in 1u64..=6u64 {
+            assert haven.core.extract.contrast_ratio(warm_p[0u64], warm_p[i]) >= 4.49
+        }
+        let warm_light = haven.core.extract.extract_palette(one_paths.view_of(), true)?
+        assert_valid_palette(warm_light.view_of())
+        let (wlbg, _, _) = haven.core.extract.hex_to_oklab(warm_light[0u64])
+        assert wlbg > 0.75
+
+        let cool_paths: Vec<str> = []
+        cool_paths.push(cool.clone())
+        let cool_p = haven.core.extract.extract_palette(cool_paths.view_of(), false)?
+        assert_valid_palette(cool_p.view_of())
+
+        let both_paths: Vec<str> = []
+        both_paths.push(warm.clone())
+        both_paths.push(cool.clone())
+        let both_p = haven.core.extract.extract_palette(both_paths.view_of(), false)?
+        assert_valid_palette(both_p.view_of())
+        assert !palette_eq(both_p.view_of(), warm_p.view_of())
+        assert !palette_eq(both_p.view_of(), cool_p.view_of())
+
+        let twice_paths: Vec<str> = []
+        twice_paths.push(warm.clone())
+        twice_paths.push(warm.clone())
+        let twice_p = haven.core.extract.extract_palette(twice_paths.view_of(), false)?
+        assert palette_eq(twice_p.view_of(), warm_p.view_of())
+
+        // Unreadable / missing paths are skipped for blends; none readable fails.
+        let mixed_paths: Vec<str> = []
+        mixed_paths.push("/definitely/not/here.jpg".clone())
+        mixed_paths.push("tests/fixtures/detail.json".clone())
+        mixed_paths.push(warm.clone())
+        let mixed_p = haven.core.extract.extract_palette(mixed_paths.view_of(), false)?
+        assert palette_eq(mixed_p.view_of(), warm_p.view_of())
+
+        let missing_paths: Vec<str> = []
+        missing_paths.push("/definitely/not/here.jpg".clone())
+        let err_text = extract_err(missing_paths.view_of(), false)
+        assert err_text.contains("No readable wallpaper")
+        let empty_paths: Vec<str> = []
+        let empty_err = extract_err(empty_paths.view_of(), false)
+        assert empty_err.contains("No readable wallpaper")
+    }
+}
+
+// --- theme colors.toml + paths + write_theme --------------------------------
+
+priv fn sample_theme_palette() -> Vec<str> {
+    [
+        "#101010", "#aa0000", "#00aa00", "#aaaa00", "#0000aa", "#aa00aa", "#00aaaa", "#d0d0d0",
+        "#505050", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff",
+    ]
+}
+
+priv fn write_theme_err(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } {
+    let _ = haven.core.theme.write_theme(palette, light) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+test "theme colors_toml matches Aether BuildVariables derivations" {
+    let p = sample_theme_palette()
+    let bg = p[0u64]
+    let fg = p[7u64]
+    let text = haven.core.theme.colors_toml(p.view_of(), false)
+    assert text.len() > 0u64
+    assert text.contains("# Generated by Haven for Omarchy v4.\n")
+    assert text.contains("mode = \"dark\"\n")
+    assert text.contains("accent = \"${p[4u64]}\"\n")
+    let sel = haven.core.extract.lighten_rgb(bg, 10.0)
+    let dark_bg = haven.core.extract.darken_rgb(bg, 75.0)
+    let darker_bg = haven.core.extract.darken_rgb(bg, 50.0)
+    let lighter_bg = haven.core.extract.lighten_rgb(bg, 10.0)
+    let dark_fg = haven.core.extract.darken_rgb(fg, 75.0)
+    let light_fg = haven.core.extract.lighten_rgb(fg, 15.0)
+    let bright_fg = haven.core.extract.lighten_rgb(fg, 25.0)
+    let orange = haven.core.extract.lighten_rgb(p[1u64], 15.0)
+    let brown = haven.core.extract.darken_rgb(orange, 60.0)
+    assert text.contains("selection = \"${sel}\"\n")
+    assert text.contains("selection_foreground = \"${bg}\"\n")
+    assert text.contains("muted = \"${p[8u64]}\"\n")
+    assert text.contains("background = \"${bg}\"\n")
+    assert text.contains("dark_background = \"${dark_bg}\"\n")
+    assert text.contains("darker_background = \"${darker_bg}\"\n")
+    assert text.contains("lighter_background = \"${lighter_bg}\"\n")
+    assert text.contains("foreground = \"${fg}\"\n")
+    assert text.contains("dark_foreground = \"${dark_fg}\"\n")
+    assert text.contains("light_foreground = \"${light_fg}\"\n")
+    assert text.contains("bright_foreground = \"${bright_fg}\"\n")
+    assert text.contains("red = \"${p[1u64]}\"\n")
+    assert text.contains("yellow = \"${p[3u64]}\"\n")
+    assert text.contains("green = \"${p[2u64]}\"\n")
+    assert text.contains("cyan = \"${p[6u64]}\"\n")
+    assert text.contains("blue = \"${p[4u64]}\"\n")
+    assert text.contains("magenta = \"${p[5u64]}\"\n")
+    assert text.contains("orange = \"${orange}\"\n")
+    assert text.contains("brown = \"${brown}\"\n")
+    assert text.contains("bright_red = \"${p[9u64]}\"\n")
+    assert text.contains("bright_yellow = \"${p[11u64]}\"\n")
+    assert text.contains("bright_green = \"${p[10u64]}\"\n")
+    assert text.contains("bright_cyan = \"${p[14u64]}\"\n")
+    assert text.contains("bright_blue = \"${p[12u64]}\"\n")
+    assert text.contains("bright_magenta = \"${p[13u64]}\"\n")
+    assert sel == "#282828"
+    assert orange == "#b72626"
+    assert brown == "#6e1717"
+
+    let light_text = haven.core.theme.colors_toml(p.view_of(), true)
+    let light_sel = haven.core.extract.darken_rgb(bg, 85.0)
+    assert light_text.contains("mode = \"light\"\n")
+    assert light_text.contains("selection = \"${light_sel}\"\n")
+    assert light_text.contains("selection_foreground = \"${bg}\"\n")
+
+    let empty: Vec<str> = []
+    assert haven.core.theme.colors_toml(empty.view_of(), false) == ""
+    let short: Vec<str> = []
+    for i in 0..15u64 {
+        short.push(p[i].clone())
+    }
+    assert haven.core.theme.colors_toml(short.view_of(), false) == ""
+}
+
+test "theme display paths and palette sources" {
+    let mons = [mon("HDMI-A-2", 3840, 2160, "16x9"), mon("DP-4", 1440, 2560, "9x16")]
+    let a = haven.model.AssignmentFile { version: 1, displays: Map.new() }
+    a.displays.insert("HDMI-A-2".clone(), haven.model.Assignment { id: "x".clone(), path: "/walls/a.jpg".clone() })
+    a.displays.insert("DP-4".clone(), haven.model.Assignment { id: "y".clone(), path: "".clone() })
+
+    assert haven.core.theme.theme_dir_in("/home/u") == "/home/u/.config/omarchy/themes/haven"
+    let no_paths: Vec<str> = []
+    assert haven.core.theme.paths_key(no_paths.view_of()) == ""
+    let two_paths: Vec<str> = []
+    two_paths.push("/a".clone())
+    two_paths.push("/b".clone())
+    assert haven.core.theme.paths_key(two_paths.view_of()) == "/a|/b"
+
+    assert haven.core.theme.display_wallpaper_path_in("/home/u", mons[0u64], a) == "/walls/a.jpg"
+    assert haven.core.theme.display_wallpaper_path_in("/home/u", mons[1u64], a) == "/home/u/.local/state/omarchy/current/background"
+    let empty_a = haven.model.AssignmentFile { version: 1, displays: Map.new() }
+    assert haven.core.theme.display_wallpaper_path_in("/home/u", mons[0u64], empty_a) == "/home/u/.local/state/omarchy/current/background"
+
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let mixed = haven.core.theme.source_paths(mons, a, haven.model.PaletteSource.Mixed)
+        assert mixed.len() == 2u64
+        assert mixed[0u64] == "/walls/a.jpg"
+        assert mixed[1u64] == "/home/u/.local/state/omarchy/current/background"
+        let d1 = haven.core.theme.source_paths(mons, a, haven.model.PaletteSource.Display(1u64))
+        assert d1.len() == 1u64 && d1[0u64] == "/walls/a.jpg"
+        let d2 = haven.core.theme.source_paths(mons, a, haven.model.PaletteSource.Display(2u64))
+        assert d2.len() == 1u64 && d2[0u64] == "/home/u/.local/state/omarchy/current/background"
+        assert haven.core.theme.source_paths(mons, a, haven.model.PaletteSource.Display(0u64)).len() == 0u64
+        assert haven.core.theme.source_paths(mons, a, haven.model.PaletteSource.Display(3u64)).len() == 0u64
+        let none_mons: Vec<haven.model.Monitor> = []
+        assert haven.core.theme.source_paths(none_mons.view_of(), a, haven.model.PaletteSource.Mixed).len() == 0u64
+    }
+}
+
+test "theme write_theme in MemFs preserves background and validates" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let p = sample_theme_palette()
+        std.sys.Fs.make_dir_all("/home/u/.local/state/omarchy/current")?
+        std.sys.write_text("/home/u/.local/state/omarchy/current/background", "BG-BYTES")?
+        let dir = haven.core.theme.write_theme(p.view_of(), false)?
+        assert dir == "/home/u/.config/omarchy/themes/haven"
+        let colors_file = "/home/u/.config/omarchy/themes/haven/colors.toml"
+        assert std.sys.Fs.exists(colors_file)?
+        let written = std.sys.Fs.read_text(colors_file)?
+        assert written == haven.core.theme.colors_toml(p.view_of(), false)
+        assert std.sys.Fs.exists("/home/u/.config/omarchy/themes/haven/backgrounds")?
+        let copied = "/home/u/.config/omarchy/themes/haven/backgrounds/background"
+        assert std.sys.Fs.exists(copied)?
+        assert std.sys.Fs.read_text(copied)? == "BG-BYTES"
+
+        let empty: Vec<str> = []
+        let e1 = write_theme_err(empty.view_of(), false)
+        assert e1.len() > 0u64
+        let bad = sample_theme_palette()
+        bad[3u64] = "not-hex".clone()
+        let e2 = write_theme_err(bad.view_of(), false)
+        assert e2.len() > 0u64 && e2.contains("invalid")
+        let short: Vec<str> = []
+        for i in 0..15u64 {
+            short.push(p[i].clone())
+        }
+        let e3 = write_theme_err(short.view_of(), false)
+        assert e3.len() > 0u64
+    }
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/v")
+        let p = sample_theme_palette()
+        let dir = haven.core.theme.write_theme(p.view_of(), true)?
+        assert dir == "/home/v/.config/omarchy/themes/haven"
+        assert std.sys.Fs.exists("/home/v/.config/omarchy/themes/haven/colors.toml")?
+        assert std.sys.Fs.read_text("/home/v/.config/omarchy/themes/haven/colors.toml")? == haven.core.theme.colors_toml(p.view_of(), true)
+    }
+}
+
+test "cli parse theme args and usage" {
+    let a = haven.core.cli.parse_theme_args([])
+    assert a is .Some(_)
+    let ta = a ?? haven.core.cli.ThemeArgs {}
+    assert ta.display == "" && !ta.light && !ta.preview
+
+    let b = haven.core.cli.parse_theme_args(["--display", "DP-4", "--light", "--preview"])
+    assert b is .Some(_)
+    let tb = b ?? haven.core.cli.ThemeArgs {}
+    assert tb.display == "DP-4" && tb.light && tb.preview
+
+    let c = haven.core.cli.parse_theme_args(["--target", "all"])
+    let tc = c ?? haven.core.cli.ThemeArgs {}
+    assert tc.display == "all" && !tc.light && !tc.preview
+
+    assert haven.core.cli.parse_theme_args(["--display"]) is .None
+    assert haven.core.cli.parse_theme_args(["--bogus"]) is .None
+    assert haven.core.cli.parse_theme_args(["DP-4"]) is .None
+    assert haven.core.cli.usage_text().contains("haven theme")
+}

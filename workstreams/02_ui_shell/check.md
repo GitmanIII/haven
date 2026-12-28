@@ -2,6 +2,40 @@ pass
 
 # 02_ui_shell check — app state, shell layout, Runner loop
 
+## Theme palette follow-up (2026-12-28)
+
+Implemented per `MODEL.md` § "Follow-up: theme palette — 02_ui_shell":
+
+- `src/ui/state.blood` — `App` theme fields + exact helpers: `fix_theme_source`,
+  `theme_source_paths`, `theme_source_key`, `set_theme_source`,
+  `ensure_theme_palette` (busy guard, empty-key error, cache hit, loading/request
+  pivot, scheduled `.RunThemeExtract`), `finish_theme_extract`, `fail_theme_extract`,
+  `begin_apply_theme` (blocked on busy/loading/<16 colors), `finish_apply_theme`
+  (status Good/Bad), and `inspector_vm` copies the five theme fields.
+- `src/ui/runtime.blood` — `HAVEN_THEME_SOURCE=mixed|<index>` dev hook; startup
+  `fix_theme_source` + `ensure_theme_palette` alongside initial search; `.ThemeSource`,
+  `.ApplyTheme`, `.RunThemeExtract` (calls `haven.core.extract.extract_palette`),
+  `.RunThemeApply` (calls `haven.core.theme.apply_theme`); palette refresh after
+  successful `.RunApply` / `.RunClearDisplay` and `.Refresh`.
+- `tests/ui_shell_tests.blood` — theme source validation/paths, cache hit/miss and
+  extract scheduling/loading transitions, apply blocking/status/inspector VM fields
+  (all under `provide { std.sys.Env.Test }`; no real `omarchy` or theme writes).
+
+| Command | Result |
+|---|---|
+| `_tools/check.sh` | `ok: check` |
+| `_tools/test.sh -k "haven.tests.shell"` | 16 picked, 16 passed, 0 failed, 0 refused |
+| `_tools/build.sh` | `ok: built haven.main -> bin/haven` |
+| `_tools/test.sh` | 53 picked, 53 passed, 0 failed, 0 refused |
+| `python3 -I _tools/links.py` | 22 files, 35 links/inputs, 0 broken |
+
+Visual check (`_tools/look.sh shots/browse.png 5` showing `THEME PALETTE` swatches,
+`COLORS FROM` chips and `Apply theme`) is left for lead integration verification.
+
+---
+
+## Original milestone (2026-12-27)
+
 Checked 2026-12-27 through `_tools/*` (never bare `blood`).
 
 ## Gate

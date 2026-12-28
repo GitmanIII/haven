@@ -87,3 +87,65 @@ Lead note (integration, 2026-12-27): the plugin id was finalized to
 machine, and per-display apply was verified end-to-end, then the desktop was
 restored — details and evidence in `workstreams/04_integration/check.md`. The
 "not enabled live" note above describes the state when core handed off.
+
+## Follow-up (2026-12-28): Aether palette extraction + Omarchy theme
+
+Status: pass (core worker). Owned files only: added `src/core/extract.blood`,
+`src/core/theme.blood`, `tests/fixtures/palette_warm.png`,
+`tests/fixtures/palette_cool.png`; edited `src/core/cli.blood`,
+`tests/core_tests.blood`. Frozen/UI/docs files untouched.
+
+### Evidence
+
+| Command | Result |
+|---|---|
+| `_tools/check.sh src/core/extract.blood src/core/theme.blood src/core/cli.blood tests/core_tests.blood` | `ok: check` (exit 0) |
+| `_tools/check.sh` (whole package) | `ok: check` (exit 0) |
+| `_tools/test.sh -k "haven.tests.core"` | 33 picked, 33 passed, 0 failed, 0 refused |
+| `_tools/blood run haven.core.cli.main -- theme --display DP-4 --preview` | 16 lines `0: #0c0a0a` … `15: #fff1f1` (exit 0, no theme files written) |
+| `_tools/blood run haven.core.cli.main -- theme --preview` | 16 lines blended from HDMI-A-2 fallback + DP-4 assignment (exit 0) |
+| `_tools/blood run haven.core.cli.main -- theme --display DP-4 --preview --light` | 16 lines, light palette (`0: #c6e0df`, dark accents) (exit 0) |
+| `_tools/blood run haven.core.cli.main -- theme --display nope --preview` | `haven: display not found: nope` (exit 1) |
+| `python3 -I _tools/links.py` | 22 files, 36 links/inputs, 0 broken |
+
+Manual palette comparison vs installed Aether
+(`/usr/sbin/aether --extract-palette /home/emil/Pictures/Wallhaven/d8mgjj.jpg --json`):
+every one of the 16 hexes matches within 1 channel unit (e.g. ours `#0c0a0a
+#b88885 #eab699 #ffe0c4 #9f7085 #d897a4 #ffce99 #c6e0df ...` vs Aether
+`#0C0A0A #b88886 #eab699 #ffe0c4 #9f7086 #d897a5 #ffce99 #C6E1DF ...`); same
+dark tinted bg / muted warm accents / bright row shape. Normalization to
+lowercase `#rrggbb` is intentional per MODEL contract.
+
+Coverage added in `tests/core_tests.blood` (namespace `haven.tests.core`):
+
+- pure color math: hex/RGB/OKLab roundtrip (including standard OKLab matrix so
+  roundtrip is exact within 1 channel), contrast (black/white = 21), darken /
+  lighten Aether semantics
+- synthetic pixel palettes: chromatic dark (dark bg, light fg, contrast >= 7
+  fg/bg, >= 4.5 ANSI, multiple hue families) and light, grayscale mono (neutral
+  accents), tinted mono (accents folded into one hue family); readable
+  CoreErrors for too few pixels, bad RGB length, flat single-color input
+- equal-weight blend: truncation to shortest sample, concatenation order,
+  empty/no usable → `[]`, same stream twice → same palette as once
+- fixture image extraction through `magick`: `sample_image` bounds, warm/cool
+  fixtures, light mode, blend differs from each single fixture, same path
+  twice equals once, mocks/unreadable/missing paths skipped, none readable →
+  `"No readable wallpaper…"` CoreError
+- `colors_toml`: all Omarchy v4 template keys/order + `BuildVariables`
+  derivations (`mode`, `accent`, `selection` dark/light, `selection_foreground`,
+  `muted`, bg/fg shades, `orange`/`brown`, bright mappings), `<16` → `""`
+- `theme_dir_in`, `paths_key`, `display_wallpaper_path_in` fallback,
+  `source_paths` Mixed/Display/out-of-range/empty monitors
+- `write_theme` in `MemFs` + `Env.Test`: creates theme dir/backgrounds, atomic
+  `colors.toml` equals `colors_toml`, preserves regular global background
+  file, missing background still succeeds, invalid/short palette CoreErrors
+- CLI `parse_theme_args` (defaults, flags, `--target`, invalid args) and
+  `usage_text` includes `haven theme`
+
+Notes: median-cut uses deterministic OKLab axis tie-breaking and snaps a
+median split to a color boundary so scaling all counts (same wallpaper twice)
+produces the identical palette; palette vs Aether stays within 1 unit. No
+`/usr/sbin/aether` call from app code. No live `omarchy theme set` or user
+theme/config change was made during development; `apply_theme` command path is
+untested live (covered by `write_theme` tests + code inspection), lead runs
+live apply/restore during integration.

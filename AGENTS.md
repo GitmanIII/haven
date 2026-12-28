@@ -10,7 +10,7 @@ system: numbered workstreams with contracts, a shared factory, and checks on dis
 | Folder | Holds |
 |---|---|
 | `_shared/design/DESIGN.md` | the look, layout, copy and behavior (single source of truth) |
-| `_shared/research/` | verified facts: Wallhaven API, Omarchy/Hyprland/plugin, Blood 0.0.25 + UI kit |
+| `_shared/research/` | verified facts: Wallhaven API, Aether palette extraction, Omarchy/Hyprland/plugin, Blood 0.0.25 + UI kit |
 | `_shared/contracts/MODEL.md` | module ownership and the interfaces between workstreams |
 | `src/` | Blood sources (`model.blood`, `core/*`, `ui/*`); `main.blood` is the entry |
 | `shell-plugin/` | Quickshell per-display background service (`haven.wallpaper`) |

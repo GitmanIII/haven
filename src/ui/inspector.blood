@@ -127,6 +127,37 @@ priv fn draw_tags(mut v: ui.View<haven.ui.msg.Msg>, tags: [str]) {
     }
 }
 
+priv fn draw_source_chip(
+    mut v: ui.View<haven.ui.msg.Msg>,
+    slot: u64,
+    label: str,
+    active: bool,
+    move msg: haven.ui.msg.Msg,
+) {
+    let chip_id = v.scope_id().index(slot)
+    let chip_st = v.style(ui.Style {
+        bg: .Some(if active { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
+        hover_bg: .Some(haven.ui.theme.selected())
+        pressed_bg: .Some(haven.ui.theme.selected())
+        border_w: 1.0
+        border: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.border() })
+        hover_border: .Some(haven.ui.theme.accent())
+        radius: 7.0
+        pad: ui.Insets.xy(9.0, 5.0)
+        focus_for: chip_id
+    })
+    let label_st = v.style(ui.Style {
+        color: .Some(if active { haven.ui.theme.text() } else { haven.ui.theme.muted() })
+        hover_color: .Some(haven.ui.theme.text())
+        font: ui.Font { scale: 11.5 / 13.0, face: ui.FACE_MEDIUM }
+    })
+    v.col_ix(slot, ui.Box { w: .Hug, h: .Hug, style: chip_st }) { mut v =>
+        v.on_click(move msg)
+        v.describe_click_label("Colors from ${label}")
+        v.text("label", label, label_st)
+    }
+}
+
 /// Inspector for the selected wallpaper. Content hugs height (no vertical Fill).
 pub fn draw(mut v: ui.View<haven.ui.msg.Msg>, key: str, m: haven.ui.vm.InspectorVm) {
     let wp = m.wallpaper
@@ -213,6 +244,112 @@ pub fn draw(mut v: ui.View<haven.ui.msg.Msg>, key: str, m: haven.ui.vm.Inspector
                         let col = if i < pal_len { haven.ui.theme.hex(m.palette[i]) } else { haven.ui.theme.border() }
                         let sw_st = v.style(ui.Style { bg: .Some(col), radius: 5.0 })
                         v.col_ix(c, ui.Box { w: .Fill, h: .Fill, style: sw_st }) { mut _v => }
+                    }
+                }
+            }
+        }
+
+        // Theme palette block (DESIGN §5.3), after the card palette preview and
+        // before the command box; hidden when no displays are attached.
+        let n_theme_disp = m.displays.len()
+        if n_theme_disp > 0u64 {
+            v.col("theme", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                let lab_st = caps_style(mut v)
+                let mode_st = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.dim())
+                    font: ui.Font { scale: 10.0 / 13.0, align: .Right }
+                })
+                v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("label", "THEME PALETTE", lab_st)
+                    v.space()
+                    v.text("mode", "Auto · dark", mode_st)
+                }
+
+                if m.theme_palette.len() >= 16u64 {
+                    v.col("swatches", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        for r in 0..2u64 {
+                            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed(20.0), gap: 4.0 }) { mut v =>
+                                for c in 0..8u64 {
+                                    let i = r * 8u64 + c
+                                    let col = haven.ui.theme.hex(m.theme_palette[i])
+                                    let sw_st = v.style(ui.Style { bg: .Some(col), radius: 4.0 })
+                                    v.col_ix(c, ui.Box { w: .Fill, h: .Fill, style: sw_st }) { mut _v => }
+                                }
+                            }
+                        }
+                    }
+                } else if m.theme_error != "" {
+                    let err_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.danger())
+                        font: ui.Font { scale: 11.5 / 13.0, line_height: 15.0 }
+                    })
+                    v.text_box("error", m.theme_error.clone(), .Fill, .Hug, err_st)
+                } else {
+                    let load_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.muted())
+                        font: ui.Font { scale: 11.5 / 13.0 }
+                    })
+                    v.text("loading", "Extracting colors…", load_st)
+                }
+
+                let sub_lab_st = caps_style(mut v)
+                v.text("sources_label", "COLORS FROM", sub_lab_st)
+                v.row("sources", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    let mixed_src = haven.model.PaletteSource.Mixed
+                    draw_source_chip(
+                        mut v,
+                        0u64,
+                        "Mixed",
+                        m.theme_source == mixed_src,
+                        haven.ui.msg.Msg.ThemeSource(mixed_src),
+                    )
+                    for i in 0..n_theme_disp {
+                        let d = m.displays[i]
+                        let src = haven.model.PaletteSource.Display(d.index)
+                        draw_source_chip(
+                            mut v,
+                            d.index,
+                            d.name,
+                            m.theme_source == src,
+                            haven.ui.msg.Msg.ThemeSource(src),
+                        )
+                    }
+                }
+
+                let can_apply = m.theme_palette.len() >= 16u64 && !m.theme_loading && !m.theme_busy
+                let apply_label = if m.theme_busy { "Applying theme…" } else { "Apply theme" }
+                let apply_font = ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+                if !can_apply {
+                    let dis_st = v.style(ui.Style {
+                        bg: .Some(haven.ui.theme.accent())
+                        radius: 8.0
+                        opacity: 0.55
+                    })
+                    let dis_lbl = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.accent_ink())
+                        font: apply_font
+                    })
+                    v.row("apply", ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center, justify: .Center, style: dis_st }) { mut v =>
+                        v.describe(ui.DISABLED, "")
+                        v.text("label", apply_label, dis_lbl)
+                    }
+                } else {
+                    let apply_id = v.scope_id().child("apply")
+                    let apply_st = v.style(ui.Style {
+                        bg: .Some(haven.ui.theme.accent())
+                        hover_bg: .Some(haven.ui.theme.accent_hover())
+                        pressed_bg: .Some(haven.ui.theme.accent_hover())
+                        radius: 8.0
+                        focus_for: apply_id
+                    })
+                    let apply_lbl = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.accent_ink())
+                        font: apply_font
+                    })
+                    v.row("apply", ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center, justify: .Center, style: apply_st }) { mut v =>
+                        v.on_click(haven.ui.msg.Msg.ApplyTheme)
+                        v.describe_click_label("Apply theme")
+                        v.text("label", apply_label, apply_lbl)
                     }
                 }
             }

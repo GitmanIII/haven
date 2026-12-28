@@ -1,14 +1,15 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> 48/48 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> 63/63 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
 > broken, plugin `haven.wallpaper` installed and enabled live. Current
-> screenshots: `shots/browse.png`, `shots/target-dp4.png`,
-> `shots/target-dp4-exact.png`, `shots/target-hdmi.png`. The original round-1
-> sections below mention the since-removed Displays view and 47 tests; the
-> follow-up rounds supersede them (round 1: rail nav + no Displays view +
-> format-true masonry; round 2: format-true thumbnails; round 3: one tile scale
-> for 16:9/9:16, flipped).
+> screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
+> (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
+> `shots/target-hdmi.png`. The original round-1 sections below mention the
+> since-removed Displays view and 47 tests; the follow-up rounds supersede them
+> (round 1: rail nav + no Displays view + format-true masonry; round 2:
+> format-true thumbnails; round 3: one tile scale for 16:9/9:16, flipped;
+> round 4: Aether theme palette extraction + Omarchy theme apply).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -276,3 +277,83 @@ Evidence:
 - Reinstalled `~/.local/bin/haven` and relaunched the live window; the user's
   live state (`~/.config/haven/backgrounds.json` with `xed683` on DP-4, local
   library/favorites, caches) was preserved.
+
+---
+
+## Follow-up round 4 (2026-12-28, Aether theme palette + Omarchy theme)
+
+Requested: include Aether's color-palette extractor and allow changing the
+Omarchy theme, choosing colors from either display's wallpaper or a mixed
+palette blended from all displays.
+
+Changes:
+- `src/core/extract.blood` (new): Aether normal-mode extraction — sample
+  images via `magick` (≤400 px, Catrom, ≤~50k samples, skip alpha <128);
+  equal-weight blend (truncate each sample stream to the shortest, concatenate
+  in order); OKLab median-cut 48 colors with graded chroma boost; weighted
+  mono/chromatic classifier; chromatic + monochrome palette generators;
+  accent normalization, finalize and WCAG contrast; dark/light.
+- `src/core/theme.blood` (new): `source_paths` for `PaletteSource.Mixed` (one
+  path per monitor: assigned wallpaper or global Omarchy background) and
+  `Display(i)`; `colors_toml` (Omarchy v4 keys + Aether `BuildVariables`
+  derivations); `write_theme` writes `~/.config/omarchy/themes/haven/colors.toml`
+  atomically and copies the resolved current background into the theme's
+  `backgrounds/` so the active background link stays valid; `apply_theme` runs
+  `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`.
+- `src/model.blood`: `PaletteSource { Mixed, Display(u64) }`.
+- `src/ui/msg.blood` / `vm.blood`: `ThemeSource`, `ApplyTheme`,
+  `RunThemeExtract`, `RunThemeApply`; `InspectorVm` theme palette/source/
+  loading/busy/error fields.
+- `src/ui/state.blood`/`runtime.blood`: theme state + cache keyed by source
+  paths, scheduled extraction/apply, refresh after assignments change,
+  `HAVEN_THEME_SOURCE` dev hook.
+- `src/ui/inspector.blood`: `THEME PALETTE` block — 8×2 swatch grid,
+  `COLORS FROM` chips (`Mixed` index 0, displays at `d.index`), `Apply theme`
+  button, loading/error/busy states; hidden with no monitors.
+- `src/core/cli.blood`: `haven theme [--display NAME|all] [--light] [--preview]`.
+- Docs/contracts: `_shared/research/COLOR.md` (new), `DESIGN.md`, `MODEL.md`,
+  `OMARCHY.md`, workstream contracts/checks, `README.md`, `CHANGELOG.md`,
+  `CONTEXT.md`, `AGENTS.md`.
+- Tests: core 33 (+11), shell 16 (+4), cards 11, model 3 = 63 total.
+
+Evidence:
+- `_tools/check.sh` → `ok: check`
+- `_tools/test.sh` → 63 picked, 63 passed, 0 failed, 0 refused
+  (model 3, core 33, shell 16, cards 11)
+- `_tools/build.sh` → `ok: built haven.main -> bin/haven`
+- `python3 -I _tools/links.py` → 22 files, 36 links and inputs, 0 broken
+- `node shell-plugin/assignment_logic_test.mjs` → `ok assignment logic: 14 assertions`
+- CLI:
+  - `_tools/run.sh monitors` → `HDMI-A-2 3840×2160 landscape -`,
+    `DP-4 1440×2560 portrait d8mgjj`
+  - `_tools/run.sh theme --display DP-4 --preview` → 16 lines
+    `0: #0c0a0a … 15: #fff1f1` (matches
+    `/usr/sbin/aether --extract-palette …/d8mgjj.jpg` within 1 channel unit)
+  - `_tools/run.sh theme --display HDMI-A-2 --preview` → 16 lines from the
+    global background (Liftoff webp): `0: #0a0114 … 15: #ffeb82`
+  - `_tools/run.sh theme --display all --preview` → mixed palette from both
+    displays: `0: #090408 … 15: #ffea84` (warm reds/oranges + purples/yellows)
+  - `_tools/run.sh theme --display nope --preview` →
+    `haven: display not found: nope`, exit 1; `--light` → light background
+    `#c6e0df` with dark accents.
+- Screenshots inspected: `shots/browse.png` (Mixed selected, mixed 16-color
+  palette in inspector), `shots/theme-dp4.png` (`HAVEN_THEME_SOURCE=2`, DP-4
+  chip active, warm palette from d8mgjj), retaken `shots/target-dp4.png`,
+  `shots/target-dp4-exact.png`, `shots/target-hdmi.png` — all show the
+  `THEME PALETTE` block with swatches, source chips and `Apply theme`.
+- Live apply verified + restored:
+  - `_tools/run.sh theme --display DP-4` wrote
+    `~/.config/omarchy/themes/haven/{colors.toml,backgrounds/0-liftoff.webp}`
+    and `theme.name` became `haven`; `omarchy-theme-color` resolved
+    background `#0c0a0a`, accent `#9f7085`, mode `dark`; current
+    `colors.toml` matched; the background symlink still resolved to the
+    copied Liftoff file; `backgrounds.json` was unchanged (DP-4 still
+    d8mgjj). Omarchy's opencode reload restarted the agent server once
+    (expected; desktop unaffected).
+  - Restored with `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set
+    tokyo-night` → `theme.name=tokyo-night`, background `#1a1b26`, accent
+    `#7aa2f7`, background link valid, assignments unchanged; removed the
+    generated test theme directory afterwards (`~/.config/omarchy/themes/haven`
+    is recreated by `Apply theme`).
+- Reinstalled `~/.local/bin/haven` via `_tools/install.sh` (new theme command +
+  binary).

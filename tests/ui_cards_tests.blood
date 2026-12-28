@@ -26,6 +26,16 @@ priv fn rec_on(
         .Target(d) => { r.kind = 7u8; r.a = d; r.b = 0u64 }
         .ClearDisplay(d) => { r.kind = 9u8; r.a = d; r.b = 0u64 }
         .Refresh => { r.kind = 10u8; r.a = 0u64; r.b = 0u64 }
+        .ThemeSource(src) => {
+            r.kind = 11u8
+            r.a = 0u64
+            r.b = 0u64
+            match src {
+                .Mixed => { r.b = 0u64 }
+                .Display(d) => { r.a = d; r.b = 1u64 }
+            }
+        }
+        .ApplyTheme => { r.kind = 12u8; r.a = 0u64; r.b = 0u64 }
         _ => { r.kind = 99u8; r.a = 0u64; r.b = 0u64 }
     }
     move cmds
@@ -38,6 +48,13 @@ priv fn some_image() -> ui.ImageId {
 
 priv fn palette8() -> Vec<str> {
     ["#cc3333", "#ff9900", "#ffff00", "#77cc33", "#0099cc", "#0066cc", "#663399", "#ea4c88"]
+}
+
+priv fn palette16() -> Vec<str> {
+    [
+        "#0c0a0a", "#b88886", "#eab699", "#ffe0c4", "#9f7086", "#d897a5", "#ffce99", "#c6e1df",
+        "#686060", "#d69a97", "#ffc8a3", "#ffdbb9", "#bb819c", "#faa7b9", "#ffe1a0", "#fff1f1",
+    ]
 }
 
 priv fn make_card(
@@ -337,7 +354,9 @@ priv fn make_disp_insp(index: u64, name: str, res: str, orient: str, is_target: 
 }
 
 /// mode bits: 1 busy_apply, 2 busy_download, 4 is_local, 8 no displays, 16 loading tags,
-/// 32 no tags, 64 long tags, 128 empty palette+image, 256 status good, 512 status bad.
+/// 32 no tags, 64 long tags, 128 empty palette+image, 256 status good, 512 status bad,
+/// 1024 theme palette ready, 2048 theme loading, 4096 theme busy, 8192 theme error,
+/// 16384 theme source DP-4 (display 2).
 priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
     let busy_apply = (mode & 1u64) != 0u64
     let busy_download = (mode & 2u64) != 0u64
@@ -349,6 +368,11 @@ priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
     let empty_pal = (mode & 128u64) != 0u64
     let status_good = (mode & 256u64) != 0u64
     let status_bad = (mode & 512u64) != 0u64
+    let theme_ready = (mode & 1024u64) != 0u64
+    let theme_loading = (mode & 2048u64) != 0u64
+    let theme_busy = (mode & 4096u64) != 0u64
+    let theme_error = (mode & 8192u64) != 0u64
+    let theme_disp = (mode & 16384u64) != 0u64
 
     let tags: Vec<str> = []
     if long_tags {
@@ -386,6 +410,17 @@ priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
     let status_text = if status_good { "Set on DP-4 — /tmp/wall.jpg".clone() }
         else if status_bad { "Wallhaven didn't answer.".clone() }
         else { "".clone() }
+    let theme_palette: Vec<str> = if theme_ready { palette16() } else { [] }
+    let theme_source = if theme_disp {
+        haven.model.PaletteSource.Display(2u64)
+    } else {
+        haven.model.PaletteSource.Mixed
+    }
+    let theme_text = if theme_error {
+        "No display wallpaper to extract colors from.".clone()
+    } else {
+        "".clone()
+    }
     haven.ui.vm.InspectorVm {
         index: 42u64
         wallpaper: move wp
@@ -403,6 +438,11 @@ priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
         busy_download: busy_download
         status_kind: status_kind
         status_text: move status_text
+        theme_palette: move theme_palette
+        theme_source: theme_source
+        theme_loading: theme_loading
+        theme_busy: theme_busy
+        theme_error: move theme_text
     }
 }
 
@@ -423,6 +463,11 @@ priv fn insp_no_displays_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_
 priv fn insp_empty_palette_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(128u64, mut v) }
 priv fn insp_status_good_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(256u64, mut v) }
 priv fn insp_status_bad_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(512u64, mut v) }
+priv fn insp_theme_ready_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1024u64, mut v) }
+priv fn insp_theme_loading_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(2048u64, mut v) }
+priv fn insp_theme_busy_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1024u64 | 4096u64, mut v) }
+priv fn insp_theme_error_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(8192u64, mut v) }
+priv fn insp_theme_dp4_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1024u64 | 16384u64, mut v) }
 priv fn insp_empty_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { haven.ui.inspector.empty(mut v, "inspector") }
 
 priv fn reset(mut r: Rec) {
@@ -533,6 +578,7 @@ test "inspector omits display rows when no monitors and renders empty states" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_no_displays_draw)
     assert w.rect_of(ui.key("inspector").child("displays")) is .None
+    assert w.rect_of(ui.key("inspector").child("theme")) is .None
     assert w.rect_of(ui.key("inspector").child("actions").child("apply")) is .Some(_)
 
     let rec2 = Rec {}
@@ -595,4 +641,123 @@ test "inspector tags wrap (long tags), loading, none, empty palette/image and st
     let sh0 = ui.FakeShell {}
     let _ = w0.step_with(rec_0, mut sh0, ui.OutlineText {}, insp_basic_draw)
     assert w0.rect_of(ui.key("inspector").child("status")) is .None
+}
+
+test "inspector theme palette: 8x2 swatches, source chips and Apply theme" {
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 336.0, 1500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_theme_ready_draw)
+    let root = ui.key("inspector")
+    let theme = root.child("theme")
+    assert w.rect_of(theme) is .Some(_)
+    // Theme block sits after palette preview and before command.
+    let pal_r = card_rect(w, root.child("palette"))
+    let th_r = card_rect(w, theme)
+    let cmd_r = card_rect(w, root.child("command"))
+    assert th_r.y >= pal_r.y + pal_r.h - 0.5
+    assert cmd_r.y >= th_r.y + th_r.h - 0.5
+
+    let sw = theme.child("swatches")
+    assert w.rect_of(sw) is .Some(_)
+    for r in 0..2u64 {
+        for c in 0..8u64 {
+            let sr = card_rect(w, sw.index(r).index(c))
+            assert sr.w > 0.0 && (sr.h - 20.0).abs() < 0.6
+            if c > 0u64 {
+                let prev = card_rect(w, sw.index(r).index(c - 1u64))
+                assert (sr.x - prev.x - prev.w - 4.0).abs() < 0.8
+            }
+            if r > 0u64 {
+                let up = card_rect(w, sw.index(r - 1u64).index(c))
+                assert (sr.y - up.y - up.h - 4.0).abs() < 0.8
+            }
+        }
+    }
+    assert w.rect_of(sw.index(2u64).index(0u64)) is .None
+    assert w.rect_of(sw.index(0u64).index(8u64)) is .None
+    // 8 equal columns fill content width 300: (300 - 7*4) / 8 = 34.
+    let first = card_rect(w, sw.index(0u64).index(0u64))
+    assert (first.w - 34.0).abs() < 0.8
+
+    // Source chips: index 0 = Mixed, index d.index = display name.
+    let sources = theme.child("sources")
+    assert w.rect_of(sources.index(0u64)) is .Some(_)
+    assert w.rect_of(sources.index(1u64)) is .Some(_)
+    assert w.rect_of(sources.index(2u64)) is .Some(_)
+    assert w.rect_of(sources.index(3u64)) is .None
+
+    w.input_with(mut rec, .Activate { id: sources.index(0u64) }, insp_theme_ready_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 11u8 && rec.a == 0u64 && rec.b == 0u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: sources.index(1u64) }, insp_theme_ready_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 11u8 && rec.a == 1u64 && rec.b == 1u64
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: sources.index(2u64) }, insp_theme_ready_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 11u8 && rec.a == 2u64 && rec.b == 1u64
+
+    // Apply button emits ApplyTheme; occupies full content width × h 34.
+    let apply_r = card_rect(w, theme.child("apply"))
+    assert (apply_r.w - 300.0).abs() < 0.8
+    assert (apply_r.h - 34.0).abs() < 0.6
+    reset(mut rec)
+    w.input_with(mut rec, .Activate { id: theme.child("apply") }, insp_theme_ready_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 12u8
+
+    // DP-4 source fixture renders and still routes chips to PaletteSource.
+    let rec2 = Rec {}
+    let w2 = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 336.0, 1500.0)
+    let sh2 = ui.FakeShell {}
+    let _ = w2.step_with(rec2, mut sh2, ui.OutlineText {}, insp_theme_dp4_draw)
+    assert w2.rect_of(sources.index(2u64)) is .Some(_)
+    w2.input_with(mut rec2, .Activate { id: sources.index(0u64) }, insp_theme_dp4_draw, rec_on)
+    assert rec2.count == 1u64 && rec2.kind == 11u8 && rec2.a == 0u64 && rec2.b == 0u64
+}
+
+test "inspector theme palette: loading, error and busy states block apply" {
+    // Loading: no palette -> loading line, no swatches, apply occupies box but no route.
+    let rec = Rec {}
+    let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1200.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_theme_loading_draw)
+    let root = ui.key("inspector")
+    let theme = root.child("theme")
+    assert w.rect_of(theme) is .Some(_)
+    assert w.rect_of(theme.child("loading")) is .Some(_)
+    assert w.rect_of(theme.child("error")) is .None
+    assert w.rect_of(theme.child("swatches")) is .None
+    let apply_id = theme.child("apply")
+    let apply_r = card_rect(w, apply_id)
+    assert (apply_r.w - 300.0).abs() < 0.8 && (apply_r.h - 34.0).abs() < 0.6
+    w.input_with(mut rec, .Activate { id: apply_id }, insp_theme_loading_draw, rec_on)
+    assert rec.count == 0u64
+
+    // Error with empty palette: readable error, no swatches/loading, apply disabled.
+    let rec_e = Rec {}
+    let we = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1200.0)
+    let she = ui.FakeShell {}
+    let _ = we.step_with(rec_e, mut she, ui.OutlineText {}, insp_theme_error_draw)
+    assert we.rect_of(theme.child("error")) is .Some(_)
+    assert we.rect_of(theme.child("loading")) is .None
+    assert we.rect_of(theme.child("swatches")) is .None
+    let err_r = card_rect(we, theme.child("error"))
+    assert err_r.h > 0.0
+    we.input_with(mut rec_e, .Activate { id: apply_id }, insp_theme_error_draw, rec_on)
+    assert rec_e.count == 0u64
+
+    // Busy with palette: swatches stay, apply occupies box but has no route.
+    let rec_b = Rec {}
+    let wb = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1500.0)
+    let shb = ui.FakeShell {}
+    let _ = wb.step_with(rec_b, mut shb, ui.OutlineText {}, insp_theme_busy_draw)
+    assert wb.rect_of(theme.child("swatches")) is .Some(_)
+    assert wb.rect_of(theme.child("loading")) is .None
+    assert wb.rect_of(theme.child("error")) is .None
+    let busy_r = card_rect(wb, apply_id)
+    assert (busy_r.w - 300.0).abs() < 0.8 && (busy_r.h - 34.0).abs() < 0.6
+    wb.input_with(mut rec_b, .Activate { id: apply_id }, insp_theme_busy_draw, rec_on)
+    assert rec_b.count == 0u64
+    // Source chips remain usable while apply is busy.
+    wb.input_with(mut rec_b, .Activate { id: theme.child("sources").index(1u64) }, insp_theme_busy_draw, rec_on)
+    assert rec_b.count == 1u64 && rec_b.kind == 11u8 && rec_b.a == 1u64 && rec_b.b == 1u64
 }

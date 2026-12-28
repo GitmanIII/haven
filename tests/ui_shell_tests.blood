@@ -617,3 +617,238 @@ test "grid geometry: portrait tiles keep the landscape tile scale (flipped)" {
     let glh = haven.ui.state.grid_layout_hint(998.0, haven.ui.msg.CardSize.Medium, false)
     assert !glh.portrait && (glh.img_long - gl.img_long).abs() < 0.1
 }
+
+// ---------------------------------------------------------------------------
+// Theme palette state: source validation, paths, cache/extract scheduling,
+// apply blocking, inspector VM fields (Env.Test only, no real omarchy/files)
+// ---------------------------------------------------------------------------
+
+priv fn palette16() -> Vec<str> {
+    [
+        "#101010", "#b88886", "#eab699", "#ffe0c4",
+        "#9f7086", "#d897a5", "#ffce99", "#c6e1df",
+        "#686060", "#d69a97", "#ffc8a3", "#ffdbb9",
+        "#bb819c", "#faa7b9", "#ffe1a0", "#fff1f1",
+    ]
+}
+
+test "theme source validation and source paths" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let s = haven.ui.state.App {}
+        two_monitors(mut s)
+        let assign = haven.model.AssignmentFile {}
+        assign.displays.insert("DP-4", haven.model.Assignment { id: "bbb222", path: "/walls/b.jpg" })
+        s.assignments = assign
+
+        assert s.theme_source is .Mixed
+        let mixed = s.theme_source_paths()
+        assert mixed.len() == 2u64
+        assert mixed[0u64] == "/home/u/.local/state/omarchy/current/background"
+        assert mixed[1u64] == "/walls/b.jpg"
+        assert s.theme_source_key() == haven.core.theme.paths_key(mixed)
+        assert s.theme_source_key() == "/home/u/.local/state/omarchy/current/background|/walls/b.jpg"
+
+        s.set_theme_source(haven.model.PaletteSource.Display(2))
+        assert s.theme_source is .Display(2)
+        let p2 = s.theme_source_paths()
+        assert p2.len() == 1u64 && p2[0u64] == "/walls/b.jpg"
+        assert s.theme_source_key() == "/walls/b.jpg"
+
+        s.set_theme_source(haven.model.PaletteSource.Display(1))
+        assert s.theme_source is .Display(1)
+        let p1 = s.theme_source_paths()
+        assert p1.len() == 1u64
+        assert p1[0u64] == "/home/u/.local/state/omarchy/current/background"
+
+        // Invalid display indices reset to Mixed; setting a source clears error.
+        s.theme_error = "old error"
+        s.set_theme_source(haven.model.PaletteSource.Display(9))
+        assert s.theme_source is .Mixed
+        assert s.theme_error == ""
+        s.set_theme_source(haven.model.PaletteSource.Display(0))
+        assert s.theme_source is .Mixed
+        s.theme_error = "old error"
+        s.set_theme_source(haven.model.PaletteSource.Mixed)
+        assert s.theme_error == ""
+
+        // fix_theme_source catches a stale Display(i) after monitors shrink.
+        let one = haven.ui.state.App {}
+        one.monitors.push(mon("DP-4", 1440i64, 2560i64, 0i64, 0i64, 1.0, "LG:LCD:SN-2"))
+        one.theme_source = haven.model.PaletteSource.Display(2)
+        one.fix_theme_source()
+        assert one.theme_source is .Mixed
+        one.theme_source = haven.model.PaletteSource.Display(0)
+        one.fix_theme_source()
+        assert one.theme_source is .Mixed
+        one.theme_source = haven.model.PaletteSource.Display(1)
+        one.fix_theme_source()
+        assert one.theme_source is .Display(1)
+
+        // Empty monitors -> empty paths/key.
+        let e = haven.ui.state.App {}
+        assert e.theme_source_paths().len() == 0u64
+        assert e.theme_source_key() == ""
+    }
+}
+
+test "theme palette extraction scheduling, cache hit/miss and transitions" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let s = haven.ui.state.App {}
+        two_monitors(mut s)
+        let assign = haven.model.AssignmentFile {}
+        assign.displays.insert("DP-4", haven.model.Assignment { id: "bbb222", path: "/walls/b.jpg" })
+        s.assignments = assign
+
+        // First request: clears palette, sets loading + request key, schedules extract.
+        s.theme_palette = palette16()
+        s.theme_key = "stale"
+        s.theme_error = "stale error"
+        let cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut cmds)
+        let key = s.theme_source_key()
+        assert s.theme_loading
+        assert s.theme_request_key == key
+        assert s.theme_palette.len() == 0u64
+        assert s.theme_key == ""
+        assert s.theme_error == ""
+        assert cmds.len() == 1u64
+        assert cmds.pop() is .Some(.After { delay_ns: 16_000_000u64, msg: .RunThemeExtract })
+
+        // Same key while loading: no duplicate schedule, state untouched.
+        let same_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut same_cmds)
+        assert s.theme_loading && s.theme_request_key == key
+        assert same_cmds.is_empty()
+
+        // Source change while loading: pending extract picks up the new key.
+        s.set_theme_source(haven.model.PaletteSource.Display(2))
+        let new_key = s.theme_source_key()
+        assert new_key == "/walls/b.jpg" && new_key != key
+        let switch_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut switch_cmds)
+        assert s.theme_loading
+        assert s.theme_request_key == new_key
+        assert s.theme_palette.len() == 0u64 && s.theme_key == "" && s.theme_error == ""
+        assert switch_cmds.is_empty()
+
+        // Finish extraction caches under the request key and displays it.
+        let pal = palette16()
+        s.finish_theme_extract(new_key.clone(), pal.clone())
+        assert !s.theme_loading && s.theme_request_key == ""
+        assert s.theme_key == new_key
+        assert s.theme_palette.len() == 16u64 && s.theme_palette[0u64] == "#101010"
+        assert s.theme_error == ""
+        assert s.theme_cache.contains(new_key.clone())
+
+        // Cache hit is instant: no command, restores displayed palette/key, clears error.
+        s.theme_palette = []
+        s.theme_key = ""
+        s.theme_error = "oops"
+        let hit_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut hit_cmds)
+        assert !s.theme_loading && s.theme_request_key == ""
+        assert s.theme_key == new_key
+        assert s.theme_palette.len() == 16u64
+        assert s.theme_error == ""
+        assert hit_cmds.is_empty()
+
+        // Uncached source schedules a new extraction; failure clears palette/key.
+        s.set_theme_source(haven.model.PaletteSource.Mixed)
+        let miss_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut miss_cmds)
+        assert s.theme_loading && s.theme_request_key == key
+        assert miss_cmds.len() == 1u64
+        let _ = miss_cmds.pop()
+        s.fail_theme_extract("No readable wallpaper to extract colors from.")
+        assert !s.theme_loading && s.theme_request_key == ""
+        assert s.theme_palette.len() == 0u64 && s.theme_key == ""
+        assert s.theme_error == "No readable wallpaper to extract colors from."
+
+        // Busy apply blocks ensure_theme_palette entirely.
+        s.theme_busy = true
+        let busy_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        s.ensure_theme_palette(mut busy_cmds)
+        assert !s.theme_loading && s.theme_request_key == ""
+        assert busy_cmds.is_empty()
+        s.theme_busy = false
+
+        // No monitors/no wallpaper paths -> readable error, no schedule.
+        let e = haven.ui.state.App {}
+        let empty_cmds = ui.Cmds.new<haven.ui.msg.Msg>()
+        e.ensure_theme_palette(mut empty_cmds)
+        assert !e.theme_loading && e.theme_request_key == ""
+        assert e.theme_palette.len() == 0u64 && e.theme_key == ""
+        assert e.theme_error == "No display wallpaper to extract colors from."
+        assert empty_cmds.is_empty()
+    }
+}
+
+test "theme apply blocking, status transitions and inspector vm fields" {
+    let s = sample_app()
+    let ivm = match s.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm.theme_palette.len() == 0u64
+    assert ivm.theme_source is .Mixed
+    assert !ivm.theme_loading && !ivm.theme_busy && ivm.theme_error == ""
+
+    // Palette missing blocks apply and leaves busy false.
+    assert !s.begin_apply_theme()
+    assert !s.theme_busy
+
+    // Loading blocks apply.
+    s.theme_palette = palette16()
+    s.theme_loading = true
+    assert !s.begin_apply_theme()
+    assert !s.theme_busy
+    s.theme_loading = false
+
+    // Palette shorter than 16 blocks apply.
+    let short: Vec<str> = []
+    short.push("#101010")
+    s.theme_palette = short
+    assert !s.begin_apply_theme()
+    assert !s.theme_busy
+
+    // Begin clears status and sets busy; second begin blocked while busy.
+    s.theme_palette = palette16()
+    s.status_kind = haven.model.StatusKind.Good
+    s.status_text = "old status"
+    assert s.begin_apply_theme()
+    assert s.theme_busy
+    assert s.status_kind is .None && s.status_text == ""
+    assert !s.begin_apply_theme()
+
+    // Good finish clears busy and sets Good status.
+    s.finish_apply_theme(true, "Theme applied — haven")
+    assert !s.theme_busy
+    assert s.status_kind is .Good
+    assert s.status_text == "Theme applied — haven"
+
+    // Bad finish clears busy and sets Bad status with readable error.
+    assert s.begin_apply_theme()
+    s.finish_apply_theme(false, "Couldn't apply the Omarchy theme.")
+    assert !s.theme_busy
+    assert s.status_kind is .Bad
+    assert s.status_text == "Couldn't apply the Omarchy theme."
+
+    // Inspector VM copies the five theme fields from App state.
+    s.theme_palette = palette16()
+    s.theme_source = haven.model.PaletteSource.Display(2)
+    s.theme_loading = true
+    s.theme_busy = true
+    s.theme_error = "extract failed"
+    let ivm2 = match s.inspector_vm() {
+        .Some(v) => v
+        .None => return
+    }
+    assert ivm2.theme_palette.len() == 16u64
+    assert ivm2.theme_palette[15u64] == "#fff1f1"
+    assert ivm2.theme_source is .Display(2)
+    assert ivm2.theme_loading
+    assert ivm2.theme_busy
+    assert ivm2.theme_error == "extract failed"
+}

@@ -38,13 +38,20 @@ orientation, and sets a different wallpaper per monitor.
   per-screen assignments keyed serial-first (`make:model:serial`, connector
   fallback). Without the service, applying to a display falls back to
   `omarchy theme bg set` and the UI says so.
+- **Theme palette from your displays** — Aether's OKLab median-cut extractor
+  in the inspector's `THEME PALETTE` block: pick a single display's current
+  wallpaper or `Mixed` (every display's current wallpaper blended equally,
+  each weighted 1/N) and preview the 16-color ANSI palette. `Apply theme`
+  writes `~/.config/omarchy/themes/haven/colors.toml` and runs Omarchy's
+  `theme set haven` without changing wallpapers or per-display assignments.
+  The same extractor is available from the CLI (`haven theme`).
 - **Favorites, Local downloads and an All tab** merged with dedupe, all in one
   Wallpapers view. The rail has just **Wallpapers** (always returns to the All
   overview, even from Favorites) and **Favorites** (the Favorites tab); there is
   no separate Displays view — the display strip and inspector rows handle
   monitor targeting and clearing.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
-  `haven tags`.
+  `haven tags`, `haven theme`.
 
 | Wallpapers overview (All displays) | Portrait target (DP-4, flipped portrait tiles) |
 |---|---|
@@ -61,9 +68,15 @@ orientation, and sets a different wallpaper per monitor.
   library, config and assignments (`store.blood`), palette swatches
   (`palette.blood`), downloads + apply/clear + format-true thumbnail selection
   (`apply.blood`), and the CLI (`cli.blood`).
+- **`src/core/palette.blood`** — 8-swatch card/inspector palette from Wallhaven
+  metadata, and **`src/core/extract.blood`** — pure-reaching Aether normal-mode
+  extraction (OKLab median-cut, chroma boost, mono/chromatic auto-detect,
+  accent normalization; single image or equal-weight multi-image pixel blend),
+  **`src/core/theme.blood`** — display source paths, Omarchy v4 `colors.toml`
+  generation and theme write/apply (`haven`).
 - **`src/ui/runtime.blood`** — a `ui.app.Runner` loop. `update` handles every
   `Msg` (search, target/resolution changes, filters, favorites, apply/download,
-  clear) and schedules slow work one frame later so a busy state paints first;
+  clear, theme source/extract/apply) and schedules slow work one frame later so a busy state paints first;
   `draw` (`haven.ui.shell`) is pure. Between turns the loop decodes queued
   thumbnails with `image.decode` and uploads them to the GPU via
   `Runner.with_window` + `sh.upload_image`.
@@ -72,8 +85,8 @@ orientation, and sets a different wallpaper per monitor.
   grid geometry (`grid_layout`: shared long side for 16:9/9:16 tiles, narrow
   portrait columns, landscape columns for mixed sets), thumbnail scheduling.
 - **`src/ui/{cards,inspector,widgets,shell}.blood`** — presentation: format-true
-  masonry + skeleton/empty states, inspector with per-display Set/Clear rows,
-  rail/top bar/display strip/filter bar.
+  masonry + skeleton/empty states, inspector with per-display Set/Clear rows
+  and the `THEME PALETTE` block, rail/top bar/display strip/filter bar.
 - **`src/model.blood`, `src/ui/{theme,msg,vm}.blood`** — the frozen contract
   types, design tokens, messages and view models shared by all modules.
 - **`shell-plugin/background/`** — Quickshell service `haven.wallpaper`
@@ -107,6 +120,8 @@ _tools/run.sh search "mountains" --display 2
 _tools/run.sh set 6lglqw --display HDMI-A-2
 _tools/run.sh set 6lglqw --display all
 _tools/run.sh tags 6lglqw
+_tools/run.sh theme --display DP-4 --preview
+_tools/run.sh theme --display all
 ```
 
 `_tools/wgpu-cc` (used automatically by `_tools/blood`) embeds an rpath to
@@ -127,8 +142,9 @@ Usage:
   haven search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]
   haven set <id> [--display NAME|all]
   haven tags <id>
+  haven theme [--display NAME|all] [--light] [--preview]
 
-Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
+Set and theme read WALLHAVEN_API_KEY / ~/.config/haven/config.json as needed.
 ```
 
 - `--display` accepts a connector name (`DP-4`), a serial key, or a 1-based
@@ -140,6 +156,10 @@ Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
   global `omarchy theme bg set` and says so).
 - `tags` prints a wallpaper's Wallhaven tags; `monitors` prints each display
   with its effective resolution, orientation and current wallpaper id.
+- `theme` extracts a 16-color palette from the chosen display's current
+  wallpaper (or every display blended equally with `--display all`), prints it
+  with `--preview`, or writes and applies the Omarchy theme `haven` (colors
+  only; wallpapers untouched). `--light` generates a light variant.
 
 Examples:
 
@@ -151,6 +171,8 @@ haven search --display DP-4 --any
 haven set 6lglqw --display HDMI-A-2
 haven set 6lglqw --display all
 haven tags 6lglqw
+haven theme --display DP-4 --preview
+haven theme --display all
 ```
 
 Install for the user (binary, icon, application menu entry; optional plugin):
@@ -205,6 +227,42 @@ services survive reloads with stale code), and `omarchy-shell` caches compiled
 QML by file URL for the life of the process — use a fresh plugin id or restart
 the shell to load edited service code.
 
+## Theme palette
+
+Haven includes Aether's color-palette extraction so the desktop theme can follow
+your wallpapers:
+
+![Theme palette in the inspector — DP-4 source](shots/theme-dp4.png)
+
+- **Sources.** In the inspector's `THEME PALETTE` block, `COLORS FROM` offers
+  `Mixed` plus each attached display (`HDMI-A-2`, `DP-4`, …). A display source
+  reads that display's assigned wallpaper, or the current global Omarchy
+  background when the display has no Haven assignment.
+- **Extraction.** Aether's normal mode: sample each image at ≤ 400 px, median-cut
+  in OKLab (48 dominant colors, vivid pixels boosted), then auto-detect
+  monochrome vs chromatic and build the 16-color ANSI palette (dark background,
+  readable accents, bright variants). `Mixed` blends every display's wallpaper
+  equally (1/N per display, regardless of resolution) before quantizing, so two
+  differently colored wallpapers produce one coherent palette. `--light` and a
+  light mode in the core/CLI are supported; the inspector previews dark.
+- **Apply.** `Apply theme` writes `~/.config/omarchy/themes/haven/colors.toml`
+  (the Omarchy v4 semantic palette derived from the 16 colors), copies the
+  current background image into that theme so the active background symlink
+  stays valid, and runs
+  `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`. Wallpapers,
+  per-display assignments and Haven state are left untouched; Omarchy retints
+  the shell/apps from the new theme. Status reports `✓ Theme applied — haven`.
+- **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
+  `N: #rrggbb` without touching the theme; `haven theme --display DP-4` (or
+  `--display all` for the mixed palette) writes and applies it.
+- **Rollback / switching.** `omarchy theme set tokyo-night` (or any installed
+  theme) switches back; `~/.config/omarchy/themes/haven` is a normal user theme
+  you can inspect or remove. `omarchy theme list` shows it as `haven`.
+
+Not included yet: Aether's extra extraction modes, adjustment sliders,
+blueprints/saved theme history, or per-app template editing (Omarchy generates
+its own app configs from `colors.toml`).
+
 ## Files Haven owns
 
 | Path | Contents |
@@ -215,6 +273,7 @@ the shell to load edited service code.
 | `~/.local/state/haven/library.json` | downloaded wallpapers |
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
 | `~/Pictures/Wallhaven/<id>.<ext>` | full-resolution downloads (`HAVEN_DIR` overrides) |
+| `~/.config/omarchy/themes/haven/` | user Omarchy theme generated by `Apply theme` (`colors.toml` + preserved background copy) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
 (`WALLHAVEN_API_KEY` or `api_key` in `config.json`). API limit is 45 requests
@@ -230,16 +289,16 @@ folder structure carries the orchestration.
 |---|---|
 | `AGENTS.md`, `CONTEXT.md` | entry routing + workspace contract |
 | `_shared/design/DESIGN.md` | tokens, layout, components, copy, monitor rules, acceptance |
-| `_shared/research/` | verified Wallhaven, Omarchy/Hyprland/plugin and Blood facts |
+| `_shared/research/` | verified Wallhaven, Omarchy/Hyprland/plugin, Aether color extraction (`COLOR.md`) and Blood facts |
 | `_shared/contracts/MODEL.md` | ownership + interfaces between workstreams |
 | `workstreams/01_core`, `02_ui_shell`, `03_ui_cards`, `04_integration` | contracts + `check.md` verdicts |
 | `src/model.blood`, `src/ui/{theme,msg,vm}.blood` | frozen shared types, tokens, messages, view models |
-| `src/core/*` | monitors, net, paths, wallhaven, store, palette, apply, CLI |
+| `src/core/*` | monitors, net, paths, wallhaven, store, palette, extract, theme, apply, CLI |
 | `src/ui/{state,widgets,shell,runtime}.blood` | app state, shell layout, Runner loop, image pump |
-| `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display Set/Clear rows |
+| `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display rows + theme palette |
 | `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) |
-| `tests/` | 48 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
-| `workstreams/04_integration/check.md` | verification log: initial build + three live-bug follow-up rounds |
+| `tests/` | 63 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
+| `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
 | `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install scripts, `links.py` |
 | `shots/` | screenshots taken while verifying |
 
@@ -247,21 +306,23 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 48 tests: model, core, shell, cards
+_tools/test.sh                                    # 63 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
 LOOK_ENV='HAVEN_TARGET=2 HAVEN_RES=exact' _tools/look.sh shots/target-dp4-exact.png 5
 LOOK_ENV='HAVEN_TARGET=1' _tools/look.sh shots/target-hdmi.png 5  # landscape target
+LOOK_ENV='HAVEN_THEME_SOURCE=2' _tools/look.sh shots/theme-dp4.png 5  # single-display theme palette
+_tools/run.sh theme --display DP-4 --preview      # 16-color extracted palette
 _tools/install-plugin.sh                          # validate + lint + copy plugin (no shell touch)
 python3 -I _tools/links.py                        # every docs link/input resolves
 node shell-plugin/assignment_logic_test.mjs       # plugin key-matching logic
 ```
 
 The `HAVEN_TAB` (favorites|local|all|wallhaven), `HAVEN_TARGET` (1-based
-display index) and `HAVEN_RES` (atleast|exact|any) environment variables are
-development hooks for screenshots
-(`LOOK_ENV` passes them through `omarchy agent look app`).
+display index), `HAVEN_RES` (atleast|exact|any) and `HAVEN_THEME_SOURCE`
+(mixed or a 1-based display index) environment variables are development hooks
+for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
 
 ## Limits & notes
 
@@ -276,8 +337,17 @@ development hooks for screenshots
   side 300 px) for portrait/other formats. Cards and the inspector preview use
   this same image, so a 1440×2560 wallpaper shows the full portrait artwork —
   never a zoomed crop.
-- Palette swatches come from Wallhaven's `colors` (padded to 8 tones); Haven
-  does not extract themes or change Omarchy theme colors.
+- Palette swatches on cards and the `PALETTE PREVIEW` block come from Wallhaven's
+  `colors` (padded to 8 tones). The separate `THEME PALETTE` / `haven theme`
+  extractor uses Aether's normal mode only (no adjustment sliders, blueprint
+  history or alternate extraction modes); `Apply theme` changes app/shell
+  colors through Omarchy's theme system, not Haven's own UI colors.
+- `Apply theme` keeps wallpapers intact (`OMARCHY_THEME_SKIP_BACKGROUND=1`) and
+  copies the current background into the generated `haven` theme so the active
+  background link stays valid; switching to another Omarchy theme behaves as
+  usual. The theme palette is extracted in the background after a painted
+  busy state (a fraction of a second with ImageMagick `magick`, which is
+  required for extraction).
 - Only Linux/Omarchy is targeted; monitor detection needs Hyprland
   (`hyprctl monitors all -j`). Without monitors the app still browses with the
   `Any` constraint.
@@ -289,4 +359,5 @@ Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from
 [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in
 [Aether](https://github.com/GitmanIII/aether/releases/tag/v0.4.2) (the brief's
 reference screenshot); per-display service approach follows its Quickshell
-plugin, cloned from Omarchy's own `omarchy.background`.
+plugin, cloned from Omarchy's own `omarchy.background`, and the palette
+extractor is ported from the Aether fork's OKLab median-cut implementation.

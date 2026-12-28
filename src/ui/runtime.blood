@@ -58,6 +58,21 @@ pub fn main() -> u8 {
                 }
                 .None => {}
             }
+            match std.sys.Env.var("HAVEN_THEME_SOURCE") {
+                .Some(v) => {
+                    if v == "mixed" {
+                        st.theme_source = haven.model.PaletteSource.Mixed
+                    } else {
+                        let n = std.num.parse_u64(v) ?? 0u64
+                        if n >= 1u64 {
+                            st.theme_source = haven.model.PaletteSource.Display(n)
+                        } else {
+                            st.theme_source = haven.model.PaletteSource.Mixed
+                        }
+                    }
+                }
+                .None => {}
+            }
 
             while r.next(
                 mut st,
@@ -83,6 +98,8 @@ pub fn main() -> u8 {
                                 s.loading = true
                                 s.error_text = ""
                                 s.schedule_detail(mut cmds)
+                                s.fix_theme_source()
+                                s.ensure_theme_palette(mut cmds)
                                 cmds.after(std.time.millis(16), .RunSearch)
                             } else {
                                 s.tick_armed = false
@@ -202,6 +219,8 @@ pub fn main() -> u8 {
                             }
                             s.assignments = haven.core.store.load_assignments()
                             s.service_ok = haven.core.apply.service_available()
+                            s.fix_theme_source()
+                            s.ensure_theme_palette(mut cmds)
                             s.begin_query()
                             cmds.after(std.time.millis(16), .RunSearch)
                         }
@@ -216,6 +235,15 @@ pub fn main() -> u8 {
                                 let _ = haven.core.store.save_favorites(s.favorites)
                                 s.schedule_detail(mut cmds)
                                 s.schedule_tick(mut cmds)
+                            }
+                        }
+                        .ThemeSource(src) => {
+                            s.set_theme_source(src)
+                            s.ensure_theme_palette(mut cmds)
+                        }
+                        .ApplyTheme => {
+                            if s.begin_apply_theme() {
+                                cmds.after(std.time.millis(16), .RunThemeApply)
                             }
                         }
                         .Apply(ix) => {
@@ -321,6 +349,8 @@ pub fn main() -> u8 {
                                             }
                                             let id = w.id.clone()
                                             let _ = s.thumb_failed.remove(id)
+                                            s.fix_theme_source()
+                                            s.ensure_theme_palette(mut cmds)
                                         },
                                         .Err(err) => {
                                             let text = match err {
@@ -341,6 +371,8 @@ pub fn main() -> u8 {
                                                 let _ = haven.core.store.save_library(s.library)
                                                 s.rebuild_preserve()
                                             }
+                                            s.fix_theme_source()
+                                            s.ensure_theme_palette(mut cmds)
                                         },
                                         .Err(err) => {
                                             let text = match err {
@@ -395,6 +427,8 @@ pub fn main() -> u8 {
                                         s.assignments = file
                                         let text = "✓ Cleared ${name}"
                                         s.set_status(haven.model.StatusKind.Good, text)
+                                        s.fix_theme_source()
+                                        s.ensure_theme_palette(mut cmds)
                                     },
                                     .Err(err) => {
                                         let text = match err {
@@ -403,6 +437,36 @@ pub fn main() -> u8 {
                                         s.set_status(haven.model.StatusKind.Bad, text)
                                     },
                                 }
+                            }
+                        }
+                        .RunThemeExtract => {
+                            let key = if s.theme_request_key.len() > 0u64 {
+                                s.theme_request_key.clone()
+                            } else {
+                                s.theme_source_key()
+                            }
+                            let paths = s.theme_source_paths()
+                            let outcome = try haven.core.extract.extract_palette(paths, false)
+                            match outcome {
+                                .Ok(palette) => s.finish_theme_extract(key, move palette),
+                                .Err(err) => {
+                                    let text = match err {
+                                        haven.model.CoreError.Message { text } => text
+                                    }
+                                    s.fail_theme_extract(text)
+                                },
+                            }
+                        }
+                        .RunThemeApply => {
+                            let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
+                            match outcome {
+                                .Ok(_name) => s.finish_apply_theme(true, "Theme applied — haven"),
+                                .Err(err) => {
+                                    let text = match err {
+                                        haven.model.CoreError.Message { text } => text
+                                    }
+                                    s.finish_apply_theme(false, text)
+                                },
                             }
                         }
                     }

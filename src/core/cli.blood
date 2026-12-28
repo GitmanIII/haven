@@ -19,6 +19,13 @@ pub struct SetArgs {
     pub display: str = ""
 }
 
+@derive(Eq)
+pub struct ThemeArgs {
+    pub display: str = ""
+    pub light: bool = false
+    pub preview: bool = false
+}
+
 priv fn parse_u64_arg(text: str) -> Option<u64> {
     let v = std.num.parse_u64(text) ?? std.u64.MAX
     if v == std.u64.MAX {
@@ -112,6 +119,29 @@ pub fn parse_set_args(args: [str]) -> Option<SetArgs> {
     .Some(out)
 }
 
+pub fn parse_theme_args(args: [str]) -> Option<ThemeArgs> {
+    let out = ThemeArgs { display: "", light: false, preview: false }
+    let i = 0u64
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--display" || arg == "--target" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            out.display = args[i].clone()
+        } else if arg == "--light" {
+            out.light = true
+        } else if arg == "--preview" {
+            out.preview = true
+        } else {
+            return .None
+        }
+        i += 1
+    }
+    .Some(out)
+}
+
 /// Resolve --display: "all" -> 0, monitor name or serial key (case-insensitive)
 /// -> i+1, or a 1-based display index -> n.
 pub fn resolve_display(monitors: [haven.model.Monitor], raw_spec: str) -> Option<u64> {
@@ -170,6 +200,7 @@ Usage:
   haven search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]
   haven set <id> [--display NAME|all]
   haven tags <id>
+  haven theme [--display NAME|all] [--light] [--preview]
 
 Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
 """
@@ -279,6 +310,45 @@ priv fn run_tags(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.C
     0u8
 }
 
+priv fn run_theme(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.CoreError } {
+    let parsed = match parse_theme_args(args) {
+        .Some(a) => a,
+        .None => {
+            fail_line("usage: haven theme [--display NAME|all] [--light] [--preview]")
+            return 1
+        },
+    }
+    let mons = haven.core.monitors.load()
+    let source = haven.model.PaletteSource.Mixed
+    if parsed.display.len() > 0 {
+        match resolve_display(mons, parsed.display) {
+            .Some(n) => {
+                if n == 0u64 {
+                    source = haven.model.PaletteSource.Mixed
+                } else {
+                    source = haven.model.PaletteSource.Display(n)
+                }
+            },
+            .None => {
+                fail_line("display not found: ${parsed.display}")
+                return 1
+            },
+        }
+    }
+    let assignments = haven.core.store.load_assignments()
+    let paths = haven.core.theme.source_paths(mons, assignments, source)
+    let palette = haven.core.extract.extract_palette(paths, parsed.light)?
+    if parsed.preview {
+        for i in 0..palette.len() {
+            outln("${i}: ${palette[i]}")
+        }
+        return 0
+    }
+    let _ = haven.core.theme.apply_theme(palette, parsed.light)?
+    outln("Theme applied — haven")
+    0u8
+}
+
 priv fn run_monitors() -> u8 needs { std.sys.Host } {
     let mons = haven.core.monitors.load()
     let assignments = haven.core.store.load_assignments()
@@ -314,6 +384,9 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host } fails { haven.model.Cor
     }
     if cmd == "tags" {
         return run_tags(rest)?
+    }
+    if cmd == "theme" {
+        return run_theme(rest)?
     }
     fail_line("unknown command: ${cmd}")
     1u8

@@ -32,8 +32,9 @@ Rules:
 
 - Enums: `Orientation {Landscape, Portrait, Square}`, `Purity {Sfw, Sketchy,
   Nsfw}`, `SortKey {Latest, Relevance, Top, Views, Favorites, Random}`,
-  `ResMode {AtLeast, Exact, Any}`, `StatusKind {None, Info, Good, Bad}`,
-  `CoreError.Message { text }` (+ `err(text)` helper).
+  `ResMode {AtLeast, Exact, Any}`, `PaletteSource {Mixed, Display(u64)}`
+  (1-based monitor index; `Mixed` blends all displays), `StatusKind {None, Info,
+  Good, Bad}`, `CoreError.Message { text }` (+ `err(text)` helper).
 - `Monitor { name, description, make, model, serial, x, y, raw_w, raw_h,
   width, height, scale, transform, focused, portrait, key, ratio }`
   (`width`/`height` are effective pixels after rotation; `key` = serial-first
@@ -179,6 +180,70 @@ or `e => e.text`? — catch variant or `ee => ee.text`; check language guide).
   — fetch image, return path.
 - `pub fn open_url(url: str) -> bool` — `xdg-open <url>` best effort (short timeout, don't block app: `sh -c "xdg-open '<url>' >/dev/null 2>&1 &"` via run_status).
 
+### `src/core/extract.blood` — `haven.core.extract` (Aether palette extraction)
+
+Reference: `_shared/research/COLOR.md` and `/tmp/opencode/aether-fork/internal/{extraction,color}`.
+Normal mode only (auto mono/chromatic), dark when `light=false`, light when
+`true`. Never call `/usr/sbin/aether`; reimplement in Blood. All math helpers
+below are pure and exported for tests/theme.
+
+- Color helpers: `hex_to_rgb(hex) -> (f64, f64, f64)` (0..255; invalid → 0),
+  `rgb_to_hex(r, g, b) -> str` (`#rrggbb` lowercase, rounded/clamped),
+  `rgb_to_oklab(r, g, b) -> (f64, f64, f64)`, `oklab_to_rgb(l, a, b) -> (f64,
+  f64, f64)` (clamped sRGB 0..255), `hex_to_oklab(hex)`, `oklab_to_hex(l, a, b)`,
+  `contrast_ratio(hex1, hex2) -> f64`, `darken_rgb(hex, percent) -> str`,
+  `lighten_rgb(hex, percent) -> str` (Aether semantics: multiply channels by
+  percent/100 rounded; lighten blends toward white by percent/100 rounded).
+- `pub fn palette_from_pixels(rgb: [u8], light: bool) -> Vec<str> fails { haven.model.CoreError }`
+  — pure; flat RGB bytes (len multiple of 3, ≥ 100 pixels); OKLab median-cut
+  (48 colors), graded chroma boost, monochrome-weighted classifier,
+  chromatic/monochrome palette generation + normalize/finalize (Aether normal
+  mode); returns 16 lowercase `#rrggbb` in ANSI order 0..15 (0 bg, 7 fg,
+  8 comment, 9–15 brights). Readable CoreError on too few pixels/no colors.
+- `pub fn blend_rgb_samples(samples: Vec<Vec<u8>>) -> Vec<u8>` — pure; equal
+  weight blend: truncate each image's flat RGB stream to the shortest pixel
+  count (min len/3) and concatenate in order. Empty/no usable → `[]`.
+- `pub fn sample_image(path: str) -> Vec<u8> needs { std.sys.Process } fails { haven.model.CoreError }`
+  — sample one image with `magick` (fit ≤ 400×400 CatmullRom-ish, raw RGBA or
+  RGB via `std.sys.run_bytes`, skip alpha < 128, ≤ ~50k samples) → flat RGB
+  bytes. Readable CoreError on failure/unreadable/too few pixels.
+- `pub fn extract_palette(paths: [str], light: bool) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
+  — sample each non-empty readable image (skip failed/unreadable paths), blend
+  equally with `blend_rgb_samples`, run `palette_from_pixels`. If no image
+  could be sampled fail `CoreError` with a readable sentence (e.g. `"No
+  readable wallpaper to extract colors from."`).
+
+### `src/core/theme.blood` — `haven.core.theme` (palette sources + Omarchy theme)
+
+Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
+
+- `pub fn theme_dir_in(home: str) -> str` — `<home>/.config/omarchy/themes/haven`.
+- `pub fn paths_key(paths: [str]) -> str` — pure; join with `"|"` for palette
+  cache keys (empty paths → `""`).
+- `pub fn display_wallpaper_path_in(home: str, m: Monitor, a: AssignmentFile) -> str`
+  — pure; assigned path when `store.assigned_for(a, m)` has a non-empty path,
+  else `<home>/.local/state/omarchy/current/background`.
+- `pub fn source_paths(monitors: [Monitor], a: AssignmentFile, source: PaletteSource) -> Vec<str> needs { std.sys.Env }`
+  — `Mixed`: one path per monitor in order (each display's actual wallpaper,
+  global-background fallback); `Display(i)`: that monitor's path if valid
+  (1-based) else `[]`. No existence/dedup filtering (extract skips bad paths).
+- `pub fn colors_toml(palette: [str], light: bool) -> str` — pure; Omarchy v4
+  `colors.toml` text from 16 ANSI colors using Aether
+  `templates/colors.v4.toml` + `BuildVariables` derivations (see COLOR.md).
+  Empty string if palette has < 16 entries.
+- `pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
+  — validate palette (≥16 valid hexes), make `theme_dir_in(home)` and
+  `backgrounds/`, write `colors.toml` atomically, preserve the current global
+  background image: resolve `~/.local/state/omarchy/current/background` via
+  `std.path.resolve` (catch missing), if a regular file copy it to
+  `<theme dir>/backgrounds/<basename>` so the existing symlink stays valid
+  after Omarchy swaps `current/theme`; returns theme dir. Does not call
+  omarchy.
+- `pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
+  — `write_theme`, then run `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme
+  set haven` (timeout ~60 s); nonzero/Io failure → readable CoreError
+  (`"Couldn't apply the Omarchy theme."` etc.); returns `"haven"`.
+
 ### `src/core/cli.blood` — `haven.core.cli`
 - `pub fn main() -> u8` — own entry so `_tools/blood run haven.core.cli.main --
   monitors` works while `haven.main` is still a stub. Provides `std.sys.Host`
@@ -194,6 +259,12 @@ or `e => e.text`? — catch variant or `ee => ee.text`; check language guide).
     apply_all; prints `Set on <label> — <path>` (and a note line when
     used_fallback); exit 1 with message on error.
   - `tags <id>`: print tag names.
+  - `theme [--display NAME|all] [--light] [--preview]`: resolve source
+    (`all`/default = `PaletteSource.Mixed`, else monitor index/name/serial),
+    `source_paths` → `extract_palette(paths, light)`; `--preview` prints 16
+    lines `<index>: <#rrggbb>` and exits 0 without touching theme files;
+    otherwise calls `apply_theme` and prints `Theme applied — haven`.
+    Update `usage_text()` with the command.
 - Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
   (lead wires it).
 
@@ -287,6 +358,40 @@ pub fn empty(mut v: ui.View<msg.Msg>, key: str)
   screenshot evidence (ask lead/self via a small scratch harness or once the
   shell compiles: `_tools/look.sh shots/ui-cards.png 3`).
 
+### Follow-up: inspector theme palette block — 03_ui_cards
+
+- `src/ui/vm.blood` `InspectorVm` gains (with defaults, existing fixtures
+  compile unchanged unless testing the block): `theme_palette: Vec<str>`,
+  `theme_source: haven.model.PaletteSource`, `theme_loading: bool`,
+  `theme_busy: bool`, `theme_error: str`.
+- `src/ui/inspector.blood` draws the block per DESIGN §5.3 after the existing
+  `palette` block and before `command`, only when `m.displays.len() > 0`.
+  Root key `"theme"`:
+  - header row: caps label `THEME PALETTE`, right `Auto · dark`.
+  - if `m.theme_palette.len() >= 16`: 8 columns × 2 rows swatches under
+    `theme.child("swatches")` (`swatches.index(r).index(c)`), row 0 = colors
+    0–7, row 1 = 8–15; swatch height 20, radius 4, gap 4.
+  - else if `m.theme_error != ""`: readable error text (native TextBox wrap,
+    danger 11.5) keyed `"error"`; else muted `Extracting colors…` keyed
+    `"loading"`.
+  - caps label `COLORS FROM`, row `theme.child("sources")`: chip index 0 =
+    `Mixed` → `Msg.ThemeSource(haven.model.PaletteSource.Mixed)`, chip index
+    `d.index` (1-based) = `d.name` → `Msg.ThemeSource(PaletteSource.Display(d.index))`.
+    Active when `m.theme_source` equals that source (`selected` + accent
+    border); idle `raised` + border; 7px radius, 9×5 padding.
+  - button `theme.child("apply")` full width h 34 radius 8 accent bg /
+    accent-ink 12.5 semibold: `Apply theme` → `Msg.ApplyTheme`. Disabled when
+    `theme_palette.len() < 16 || theme_loading || theme_busy` (no click route,
+    visual dim; busy label `Applying theme…`). Still occupies its box.
+- `tests/ui_cards_tests.blood`: extend `Rec`/`rec_on` for `ThemeSource` and
+  `ApplyTheme` and add headless tests: click Mixed/display chips emit
+  `Msg.ThemeSource` with the right `PaletteSource`; Apply emits `Msg.ApplyTheme`;
+  loading state shows `loading` and blocks apply; error shows `error` and
+  blocks apply; busy shows `Applying theme…` and blocks apply; no displays
+  hides `theme`; swatch grid present with 16-color palette (8×2 rects).
+- Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.cards"`; lead
+  re-runs and integrates screenshots.
+
 ## 02_ui_shell (worker `ui-shell`, namespace prefix `haven.ui.`)
 
 Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
@@ -373,6 +478,80 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
 - Keep an eye on compile time and `blood check` errors across owners; run
   `_tools/check.sh` on your files (`_tools/check.sh src/ui/state.blood …`).
 
+### Follow-up: theme palette (Aether extraction → Omarchy theme) — 02_ui_shell
+
+- Frozen contract additions: `model.PaletteSource { Mixed, Display(u64) }`;
+  `Msg.ThemeSource(PaletteSource)`, `Msg.ApplyTheme`, scheduled
+  `Msg.RunThemeExtract`, `Msg.RunThemeApply`; `InspectorVm` gains
+  `theme_palette: Vec<str> = []`, `theme_source: PaletteSource = .Mixed`,
+  `theme_loading: bool = false`, `theme_busy: bool = false`,
+  `theme_error: str = ""`.
+- `src/ui/state.blood` `App` fields (all with defaults):
+  `theme_source: haven.model.PaletteSource = .Mixed`, `theme_palette: Vec<str> =
+  []` (16 colors shown), `theme_key: str = ""` (key of displayed palette),
+  `theme_request_key: str = ""`, `theme_loading: bool = false`,
+  `theme_busy: bool = false`, `theme_error: str = ""`,
+  `theme_cache: Map<str, Vec<str>> = Map.new()`.
+- State helpers (names exact):
+  - `App.fix_theme_source(mut s)` — if `Display(i)` is out of range
+    (`i < 1 || i > monitors.len()`) reset to `Mixed`.
+  - `App.theme_source_paths(s) -> Vec<str> needs { std.sys.Env }` —
+    `haven.core.theme.source_paths(s.monitors, s.assignments, s.theme_source)`.
+  - `App.theme_source_key(s) -> str needs { std.sys.Env }` —
+    `haven.core.theme.paths_key(s.theme_source_paths())`.
+  - `App.set_theme_source(mut s, source: PaletteSource)` — validate display
+    index against monitors (invalid → `Mixed`), update `theme_source`, clear
+    `theme_error`.
+  - `App.ensure_theme_palette(mut s, mut cmds: ui.Cmds<Msg>) needs { std.sys.Env }`
+    — if `theme_busy` return; `fix_theme_source`; `key =
+    theme_source_key()`; if key empty → clear palette/key, loading/request_key
+    false/empty, `theme_error = "No display wallpaper to extract colors from."`;
+    if `theme_cache.lookup(key)` → set palette/key, loading/request_key
+    false/empty, clear error; else if `theme_loading` → if `theme_request_key !=
+    key` update request key and clear palette/key/error (the pending scheduled
+    extract reads current state); else set loading true, request key, clear
+    palette/key/error and `cmds.after(std.time.millis(16), .RunThemeExtract)`.
+  - `App.finish_theme_extract(mut s, key: str, move palette: Vec<str>)` — cache
+    palette under key, set displayed palette/key, loading false, request key
+    empty, error empty.
+  - `App.fail_theme_extract(mut s, text: str)` — loading false, request key
+    empty, palette/key empty, `theme_error = text`.
+  - `App.begin_apply_theme(mut s) -> bool` — false when `theme_busy` or
+    `theme_loading` or `theme_palette.len() < 16`; else busy true, clear status,
+    true.
+  - `App.finish_apply_theme(mut s, ok: bool, text: str)` — busy false, status
+    Good/Bad with text.
+  - `App.inspector_vm` copies the five new `InspectorVm` fields from state.
+- `src/ui/runtime.blood`:
+  - Startup (first `.Tick`, after monitors/assignments load): honour dev hook
+    `HAVEN_THEME_SOURCE=mixed|<1-based display index>` (optional parsing; invalid
+    → Mixed), call `fix_theme_source`, `ensure_theme_palette(mut cmds)` alongside
+    the initial search scheduling.
+  - `.ThemeSource(src)` → `set_theme_source(src); ensure_theme_palette(mut cmds)`.
+  - `.ApplyTheme` → if `begin_apply_theme()` then
+    `cmds.after(16ms, .RunThemeApply)`.
+  - `.RunThemeExtract` → `let key = s.theme_request_key.clone()` (fallback
+    current `theme_source_key`); `paths = s.theme_source_paths()`; call
+    `haven.core.extract.extract_palette(paths, false)`; Ok palette →
+    `finish_theme_extract(key, palette)`, Err text → `fail_theme_extract(text)`.
+    (Extraction is synchronous in `.RunThemeExtract`, always scheduled after a
+    painted loading state.)
+  - `.RunThemeApply` → call `haven.core.theme.apply_theme(s.theme_palette.clone(),
+    false)`; Ok name → `finish_apply_theme(true, "Theme applied — haven")`, Err
+    text → `finish_apply_theme(false, text)`.
+  - After `.RunApply` / `.RunClearDisplay` success and `.Refresh`, call
+    `fix_theme_source` + `ensure_theme_palette(mut cmds)` so changed display
+    wallpapers refresh the palette (cache hit is instant; changed path triggers
+    a new scheduled extraction).
+  - `Delete`/image pumps unchanged.
+- Tests (`tests/ui_shell_tests.blood`): state helpers with a temp/Env test setup
+  (cache hit/miss, source validation, display/mixed source paths, loading
+  transitions, apply blocking when palette missing/loading/busy, inspector VM
+  fields); headless/state tests must not run real `omarchy`.
+- Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.shell"` pass;
+  after core lands `_tools/build.sh` succeeds and `_tools/look.sh shots/browse.png 5`
+  shows the theme palette swatches/chips in the inspector (lead re-runs).
+
 ## Entry wiring (lead, at integration)
 
 `main.blood` (`namespace haven`, `pub fn main() -> u8`) will dispatch:
@@ -393,4 +572,10 @@ Do not edit `main.blood` yourself.
    user) whether to install/enable it live; E2E apply check only if enabled /
    restore prior wallpaper afterwards.
 6. README + desktop entry + icon (`assets/haven.svg`, `assets/haven.desktop`,
-   `_tools/install.sh` optional).
+   `_tools/install.sh` optional), README documents theme palette/apply/rollback.
+7. Theme palette: `haven theme --display DP-4 --preview` matches Aether's
+   palette shape; mixed palette differs coherently from each single display;
+   `haven theme --display DP-4` writes `~/.config/omarchy/themes/haven/colors.toml`
+   and applies live with wallpapers preserved (restore the previous theme
+   afterward); `_tools/look.sh shots/browse.png 5` shows the inspector's
+   `THEME PALETTE` swatches/source chips/`Apply theme`; tests green.

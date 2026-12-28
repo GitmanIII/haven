@@ -28,9 +28,15 @@ In scope for v1:
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
-- A small CLI sharing the same core (`haven set <id> --display DP-4`).
+- Theme palette & Omarchy theme (from Aether): extract a 16-color ANSI palette
+  from one display's current wallpaper or a blended palette from all displays
+  (equal-weight OKLab median-cut extractor), preview it in the inspector, and
+  apply it as the user Omarchy theme `haven` (colors only; wallpapers stay).
+- A small CLI sharing the same core (`haven set <id> --display DP-4`,
+  `haven theme --display DP-4 --preview`).
 
-Out of scope: theme/palette extraction and applying color themes, image
+Out of scope: color-adjustment sliders, blueprints/saved themes, light-mode UI
+toggle (dark only in the inspector; CLI `--light` is available), image
 editing/cropping/blur, accounts, sources other than Wallhaven, video wallpapers.
 
 ## 2. Principles
@@ -212,6 +218,27 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   title-case, file type from after `/`, human size 1 decimal).
 - Palette: header row `PALETTE PREVIEW` (caps 10 dim) … `Auto · dark` (10 dim);
   grid 4 columns × 2 rows of swatches, height 26, radius 5, gap 6.
+- Theme palette block (`theme`, rendered only when at least one monitor is
+  attached): header row `THEME PALETTE` (caps 10 dim) … `Auto · dark` (10 dim).
+  Below it an 8-column × 2-row ANSI swatch grid (`swatches`: row 0 = colors
+  0–7, row 1 = colors 8–15; each swatch height 20, radius 4, gap 4) from the
+  extracted 16-color palette. While extracting with no palette show
+  `Extracting colors…` (11.5 muted); on error show the readable message
+  (11.5 danger) instead of swatches. Then caps label `COLORS FROM` and a row
+  of source chips (`sources`): `Mixed` (index 0; blends every display's
+  current wallpaper equally) then one chip per display in monitor order
+  (index = 1-based monitor index, label = monitor name). Active chip =
+  `selected` bg + accent border; idle = `raised` + border. Clicking emits
+  `Msg.ThemeSource(PaletteSource.Mixed | PaletteSource.Display(index))`.
+  Default source is `Mixed`. The palette source for a display is its assigned
+  wallpaper path, or the global Omarchy background when unassigned. Below the
+  chips a full-width accent button (`apply`, h 34, radius 8, accent-ink text
+  12.5 semibold): `Apply theme`; while busy `Applying theme…` (dim, no click);
+  disabled/no-op while loading, busy, or palette missing. Clicking emits
+  `Msg.ApplyTheme`, which writes ~/.config/omarchy/themes/haven/colors.toml and
+  runs `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`; the status
+  line reports `✓ Theme applied — haven` or the readable error. Existing
+  wallpapers/assignments are untouched.
 - Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
   `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
   success `✓ per-display service active` or warning `! per-display service
@@ -301,6 +328,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Display strip | `DISPLAYS`, `All displays`, `Resolution`, `At least`, `Exact`, `Any` |
 | Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
 | Size control | `Palette preview`, `S`, `M`, `L` |
+| Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `Apply theme`, `Applying theme…` |
+| Theme apply success | `✓ Theme applied — haven` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -341,3 +370,11 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    this wallpaper removes its assignment.
 7. Network failure, zero results, no monitors and missing plugin all render
    sensible states without crashing.
+8. Inspector shows `THEME PALETTE` with a 16-color swatch grid, `COLORS FROM`
+   chips (`Mixed`, `HDMI-A-2`, `DP-4`) and `Apply theme`. Selecting a display
+   extracts that display's wallpaper palette; `Mixed` blends all displays'
+   current wallpapers and gives a coherent palette derived from both. `Apply
+   theme` writes `~/.config/omarchy/themes/haven/colors.toml`, runs `omarchy
+   theme set haven` without touching wallpapers, and reports success; the CLI
+   `haven theme --display DP-4 --preview` prints the same 16 colors and
+   `haven theme --display DP-4` applies them.

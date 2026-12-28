@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — 2026-12-28
+
+- Aether palette extraction and Omarchy theme apply: the inspector's new
+  `THEME PALETTE` block extracts a 16-color ANSI palette from any display's
+  current wallpaper or `Mixed` (equal-weight blend of all displays), previews
+  it and applies the user theme `haven` without changing wallpapers. CLI:
+  `haven theme [--display NAME|all] [--light] [--preview]`.
+
 ## 0.0.1 — 2026-12-28
 
 First public snapshot of Haven, a Wallhaven wallpaper manager for Omarchy

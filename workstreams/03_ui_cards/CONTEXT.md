@@ -78,6 +78,27 @@ or `_tools/`.
 - `tests/ui_cards_tests.blood`
 - verification screenshot(s) in `shots/` when the app is runnable
 
+## Follow-up (2026-12-28): inspector theme palette block
+
+One job: add the `THEME PALETTE` block to the inspector (16-color swatch grid,
+`COLORS FROM` source chips, `Apply theme` button, loading/error/busy states)
+and its headless tests.
+
+- Read: `../../_shared/design/DESIGN.md` §5.3/§8, `../../_shared/research/COLOR.md`,
+  `../../_shared/contracts/MODEL.md` § "Follow-up: inspector theme palette
+  block — 03_ui_cards", frozen `src/model.blood`, `src/ui/msg.blood`,
+  `src/ui/vm.blood`.
+- Own: `src/ui/inspector.blood`, `tests/ui_cards_tests.blood` (same as before).
+  Do not edit frozen/UI shell/core files.
+- Implement root key structure/IDs exactly as MODEL.md specifies (`theme`,
+  `swatches`, `sources` index 0 = Mixed / index d.index = display, `apply`,
+  `loading`/`error`); only show the block when `m.displays.len() > 0`.
+- Tests: headless `Scene` tests for source chip messages (Mixed and each
+  display), `ApplyTheme`, disabled/loading/error/busy behavior, swatches
+  present, no-displays hides it.
+- Check: `_tools/check.sh && _tools/test.sh -k "haven.tests.cards"`; report
+  lead with evidence and any screenshot observations.
+
 ## Check
 
 `_tools/check.sh && _tools/test.sh -k "haven.tests.cards"` pass; your modules

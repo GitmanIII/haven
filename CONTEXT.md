@@ -6,9 +6,12 @@ attached display (size + orientation) and sets wallpapers per display.
 ## What leaves the workspace
 
 - `bin/haven` — the desktop app (`haven.main`, Blood + `ui.app.Runner`) and the
-  CLI (`haven monitors | search | set | tags`).
+  CLI (`haven monitors | search | set | tags | theme`).
 - `shell-plugin/background/` — Omarchy Quickshell service `haven.wallpaper`
   (per-display background rendering, stock-compatible) + `_tools/install-plugin.sh`.
+- `~/.config/omarchy/themes/haven/` — generated Omarchy theme colors from the
+  palette extractor (`colors.toml` + preserved background copy), applied with
+  `omarchy theme set haven` without changing wallpapers.
 - `shots/` — screenshots proving the UI; `workstreams/*/check.md` — verdicts.
 
 ## How work flows
@@ -40,13 +43,21 @@ exact inputs, owned files, check command and expected outputs; status is on disk
    display Set/Clear rows and tags); targeting DP-4 renders narrow portrait
    tiles (the same tile scale as landscape, flipped 90°, in 5 columns at M).
 3. CLI works: `_tools/run.sh monitors`, `search mountains`, `set <id> --display …`
-   (set only verified live with the user's go-ahead; otherwise unit-tested).
-4. Plugin validates (`omarchy plugin validate shell-plugin/background`),
+   (set only verified live with the user's go-ahead; otherwise unit-tested),
+   `theme --display DP-4 --preview` (matches Aether's palette shape) and
+   `theme --display DP-4` / `--display all`.
+4. Theme palette: inspector `THEME PALETTE` shows the extracted 16-color ANSI
+   palette and source chips (`Mixed`, each display); selecting a display or
+   `Mixed` re-extracts; `Apply theme` writes
+   `~/.config/omarchy/themes/haven/colors.toml` and applies Omarchy theme
+   `haven` with `OMARCHY_THEME_SKIP_BACKGROUND=1` (wallpapers preserved;
+   rollback documented).
+5. Plugin validates (`omarchy plugin validate shell-plugin/background`),
    installs via `_tools/install-plugin.sh` and (with the user's go-ahead) is
    enabled live as `haven.wallpaper`; rollback documented.
-5. `README.md` explains architecture, CLI, build/run, install-plugin, files Haven
-   owns, checks, dev hooks and limits; follow-up rounds are logged in
-   `workstreams/04_integration/check.md`.
+6. `README.md` explains architecture, CLI, build/run, install-plugin, theme
+   palette, files Haven owns, checks, dev hooks and limits; follow-up rounds
+   are logged in `workstreams/04_integration/check.md`.
 
 ## Immediate next step
 

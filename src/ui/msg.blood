@@ -45,6 +45,10 @@ pub enum Msg {
     Select(u64),
     Favorite(u64),
 
+    // Theme palette (extracted from the display wallpapers)
+    ThemeSource(haven.model.PaletteSource),
+    ApplyTheme,
+
     // Actions (u64 = index into App.all_items; display index is 1-based, 0 = all)
     Apply(u64),
     ApplyTo(u64, u64),
@@ -58,4 +62,6 @@ pub enum Msg {
     RunApply,
     RunDownload,
     RunClearDisplay,
+    RunThemeExtract,
+    RunThemeApply,
 }
