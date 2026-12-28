@@ -99,3 +99,16 @@ Lead follow-up (2026-12-27, after live use): removed the Displays view
 masonry (portrait wallpapers are tall cards). `shots/shell-check-displays.png`
 is kept as history of the removed view; `shots/displays.png` was deleted.
 Re-verified in `workstreams/04_integration/check.md`.
+
+---
+
+## Theme mixer follow-up (2026-12-28)
+
+- Pending per-display picks implemented in `state.blood`/`runtime.blood`:
+  `.Select` remembers the card for the targeted display without applying,
+  `.Target`/search reselects that display's choice, `Mixed`/`Display(i)` palette
+  sources blend chosen wallpapers (Local full file, else format-true thumbnail
+  fetched in `.RunThemeExtract`), and apply/clear keep choices in sync. Display
+  chips show pending ids in accent; card `assigned` covers pending picks.
+- Verification: `_tools/check.sh` clean, `_tools/test.sh` 64/64 (including new
+  pending-choice test), `_tools/build.sh` ok, app screenshot inspected.

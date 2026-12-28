@@ -3,6 +3,8 @@ namespace haven.core.theme
 // Theme palette sources and Omarchy v4 user theme writing/apply.
 // Never touches the live theme from tests; apply runs
 // `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`.
+// Themes are written only under ~/.config/omarchy/themes/haven (a new user
+// theme); stock themes in /usr/share/omarchy/themes are never modified.
 
 pub fn theme_dir_in(home: str) -> str {
     std.path.join(home, ".config/omarchy/themes/haven")
@@ -187,6 +189,7 @@ pub fn write_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.s
         fail haven.model.err("Theme palette needs 16 colors.")
     }
     let home = haven.core.paths.home()
+    // Always a new user theme, never a stock theme directory.
     let dir = theme_dir_in(home)
     let bg_dir = std.path.join(dir, "backgrounds")
     std.sys.Fs.make_dir_all(bg_dir) catch {

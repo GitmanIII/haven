@@ -1224,6 +1224,9 @@ test "theme write_theme in MemFs preserves background and validates" {
         let copied = "/home/u/.config/omarchy/themes/haven/backgrounds/background"
         assert std.sys.Fs.exists(copied)?
         assert std.sys.Fs.read_text(copied)? == "BG-BYTES"
+        // New user theme only: stock theme directories are never written.
+        assert !(std.sys.Fs.exists("/usr/share/omarchy/themes/haven/colors.toml")?)
+        assert !(std.sys.Fs.exists("/usr/share/omarchy/themes/tokyo-night/colors.toml")?)
 
         let empty: Vec<str> = []
         let e1 = write_theme_err(empty.view_of(), false)

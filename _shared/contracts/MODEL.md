@@ -237,8 +237,9 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
   background image: resolve `~/.local/state/omarchy/current/background` via
   `std.path.resolve` (catch missing), if a regular file copy it to
   `<theme dir>/backgrounds/<basename>` so the existing symlink stays valid
-  after Omarchy swaps `current/theme`; returns theme dir. Does not call
-  omarchy.
+  after Omarchy swaps `current/theme`; returns theme dir. Writes only the new
+  user theme `~/.config/omarchy/themes/haven`; stock `/usr/share/omarchy/themes/*`
+  are never touched. Does not call omarchy.
 - `pub fn apply_theme(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
   — `write_theme`, then run `env OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme
   set haven` (timeout ~60 s); nonzero/Io failure → readable CoreError
@@ -263,7 +264,7 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
     (`all`/default = `PaletteSource.Mixed`, else monitor index/name/serial),
     `source_paths` → `extract_palette(paths, light)`; `--preview` prints 16
     lines `<index>: <#rrggbb>` and exits 0 without touching theme files;
-    otherwise calls `apply_theme` and prints `Theme applied — haven`.
+    otherwise calls `apply_theme` and prints `Saved new theme — haven`.
     Update `usage_text()` with the command.
 - Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
   (lead wires it).
@@ -495,8 +496,11 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
 - State helpers (names exact):
   - `App.fix_theme_source(mut s)` — if `Display(i)` is out of range
     (`i < 1 || i > monitors.len()`) reset to `Mixed`.
-  - `App.theme_source_paths(s) -> Vec<str> needs { std.sys.Env }` —
-    `haven.core.theme.source_paths(s.monitors, s.assignments, s.theme_source)`.
+  - `App.theme_source_paths(s) -> Vec<str> needs { std.sys.Env }` — pending
+    per-display choices first (`App.choices`, keyed by monitor key + connector,
+    local full file or format-true thumbnail cache), then assigned wallpaper
+    paths, then global Omarchy background; `Mixed` = one path per monitor in
+    order, `Display(i)` = that monitor's path.
   - `App.theme_source_key(s) -> str needs { std.sys.Env }` —
     `haven.core.theme.paths_key(s.theme_source_paths())`.
   - `App.set_theme_source(mut s, source: PaletteSource)` — validate display
@@ -537,8 +541,17 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     (Extraction is synchronous in `.RunThemeExtract`, always scheduled after a
     painted loading state.)
   - `.RunThemeApply` → call `haven.core.theme.apply_theme(s.theme_palette.clone(),
-    false)`; Ok name → `finish_apply_theme(true, "Theme applied — haven")`, Err
+    false)`; Ok name → `finish_apply_theme(true, "Saved new theme — haven")`, Err
     text → `finish_apply_theme(false, text)`.
+  - Pending choices: `.Select(ix)` with a display target records `ix`'s
+    wallpaper as that display's choice (without applying/downloading) and
+    refreshes the palette; `.Target` reselects the target display's choice;
+    `apply_search_result` reselects it when present; `.RunApply` records the
+    applied wallpaper as the choice for that display (all displays for a global
+    set); `.RunClearDisplay` clears the choice; `.RunThemeExtract` fetches
+    format-true thumbnails for non-local chosen wallpapers before extracting.
+    Display chip shows the pending choice id in accent until applied (success
+    green); card `assigned` covers pending choices.
   - After `.RunApply` / `.RunClearDisplay` success and `.Refresh`, call
     `fix_theme_source` + `ensure_theme_palette(mut cmds)` so changed display
     wallpapers refresh the palette (cache hit is instant; changed path triggers

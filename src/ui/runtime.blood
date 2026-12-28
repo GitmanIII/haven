@@ -138,9 +138,13 @@ pub fn main() -> u8 {
                         }
                         .Target(t) => {
                             if s.set_target(t) {
+                                let picked = s.prefer_choice_selection()
                                 if s.active_filter() {
                                     s.begin_query()
                                     cmds.after(std.time.millis(16), .RunSearch)
+                                } else if picked {
+                                    s.schedule_detail(mut cmds)
+                                    s.schedule_tick(mut cmds)
                                 }
                             }
                         }
@@ -225,7 +229,11 @@ pub fn main() -> u8 {
                             cmds.after(std.time.millis(16), .RunSearch)
                         }
                         .Select(ix) => {
-                            if s.select_index(ix) {
+                            let changed = s.select_index(ix)
+                            if s.choose_for_target(ix) {
+                                s.ensure_theme_palette(mut cmds)
+                            }
+                            if changed {
                                 s.schedule_detail(mut cmds)
                                 s.schedule_tick(mut cmds)
                             }
@@ -340,12 +348,14 @@ pub fn main() -> u8 {
                                     match outcome {
                                         .Ok(out) => {
                                             s.assignments = out.assignments
+                                            s.set_choice(s.monitors[d - 1u64].clone(), w.clone())
                                             let text = "✓ Set on ${out.display_label} — ${out.path}"
                                             s.set_status(haven.model.StatusKind.Good, text)
                                             let added = s.ensure_in_library(w.clone())
                                             if added {
                                                 let _ = haven.core.store.save_library(s.library)
                                                 s.rebuild_preserve()
+                                                let _ = s.prefer_choice_selection()
                                             }
                                             let id = w.id.clone()
                                             let _ = s.thumb_failed.remove(id)
@@ -364,6 +374,9 @@ pub fn main() -> u8 {
                                     match outcome {
                                         .Ok(out) => {
                                             s.assignments = out.assignments
+                                            for m in s.monitors {
+                                                s.set_choice(m, w.clone())
+                                            }
                                             let text = "✓ Set on ${out.display_label} — ${out.path}"
                                             s.set_status(haven.model.StatusKind.Good, text)
                                             let added = s.ensure_in_library(w.clone())
@@ -425,6 +438,7 @@ pub fn main() -> u8 {
                                 match outcome {
                                     .Ok(file) => {
                                         s.assignments = file
+                                        s.clear_choice(s.monitors[d - 1u64].clone())
                                         let text = "✓ Cleared ${name}"
                                         s.set_status(haven.model.StatusKind.Good, text)
                                         s.fix_theme_source()
@@ -445,6 +459,18 @@ pub fn main() -> u8 {
                             } else {
                                 s.theme_source_key()
                             }
+                            // A pending choice that isn't downloaded uses its
+                            // format-true thumbnail as the palette source.
+                            for m in s.monitors {
+                                match s.choice_for(m) {
+                                    .Some(w) => {
+                                        if !s.is_local(w.id.clone()) {
+                                            let _ = haven.core.apply.fetch_thumb(w)
+                                        }
+                                    },
+                                    .None => {},
+                                }
+                            }
                             let paths = s.theme_source_paths()
                             let outcome = try haven.core.extract.extract_palette(paths, false)
                             match outcome {
@@ -460,7 +486,7 @@ pub fn main() -> u8 {
                         .RunThemeApply => {
                             let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
                             match outcome {
-                                .Ok(_name) => s.finish_apply_theme(true, "Theme applied — haven"),
+                                .Ok(_name) => s.finish_apply_theme(true, "Saved new theme — haven"),
                                 .Err(err) => {
                                     let text = match err {
                                         haven.model.CoreError.Message { text } => text

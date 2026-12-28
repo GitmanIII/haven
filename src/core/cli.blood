@@ -345,7 +345,7 @@ priv fn run_theme(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.
         return 0
     }
     let _ = haven.core.theme.apply_theme(palette, parsed.light)?
-    outln("Theme applied — haven")
+    outln("Saved new theme — haven")
     0u8
 }
 

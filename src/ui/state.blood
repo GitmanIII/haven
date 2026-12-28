@@ -12,6 +12,10 @@ pub struct App {
     pub service_ok: bool = false
     pub monitors: Vec<haven.model.Monitor> = []
     pub assignments: haven.model.AssignmentFile = haven.model.AssignmentFile {}
+    // Pending per-display wallpaper choices (keyed by monitor key + connector).
+    // Choosing a card for a display does not download or apply it; Mixed/Display
+    // theme extraction uses these picks before the applied assignments.
+    pub choices: Map<str, haven.model.Wallpaper> = Map.new<str, haven.model.Wallpaper>()
 
     // Navigation + query controls
     pub tab: haven.ui.msg.SourceTab = haven.ui.msg.SourceTab.Wallhaven
@@ -143,6 +147,85 @@ pub fn App.assigned_id(s: App, m: haven.model.Monitor) -> str {
     match s.assigned_for_monitor(m) {
         .Some(a) => if a.id.len() > 0 { a.id.clone() } else { "" }
         .None => ""
+    }
+}
+
+pub fn App.choice_for(s: App, m: haven.model.Monitor) -> Option<haven.model.Wallpaper> {
+    if m.key.len() > 0u64 {
+        match s.choices.lookup_str(m.key) {
+            .Some(w) => return .Some(w.clone()),
+            .None => (),
+        }
+    }
+    if m.name.len() > 0u64 && m.name != m.key {
+        match s.choices.lookup_str(m.name) {
+            .Some(w) => return .Some(w.clone()),
+            .None => (),
+        }
+    }
+    .None
+}
+
+pub fn App.choice_id(s: App, m: haven.model.Monitor) -> str {
+    match s.choice_for(m) {
+        .Some(w) => w.id.clone(),
+        .None => "",
+    }
+}
+
+/// Remember a pending wallpaper pick for `m` under both serial key and connector.
+pub fn App.set_choice(mut s: App, m: haven.model.Monitor, w: haven.model.Wallpaper) {
+    if m.key.len() > 0u64 {
+        s.choices.insert(m.key.clone(), w.clone())
+    }
+    if m.name.len() > 0u64 {
+        s.choices.insert(m.name.clone(), w.clone())
+    }
+}
+
+pub fn App.clear_choice(mut s: App, m: haven.model.Monitor) {
+    if m.key.len() > 0u64 {
+        let _ = s.choices.remove(m.key.clone())
+    }
+    if m.name.len() > 0u64 {
+        let _ = s.choices.remove(m.name.clone())
+    }
+}
+
+/// Record card `index` as the pending choice for the targeted display.
+pub fn App.choose_for_target(mut s: App, index: u64) -> bool {
+    if index >= s.all_items.len() || s.target == 0u64 || s.target > s.monitors.len() {
+        return false
+    }
+    if !s.visible.contains(index) {
+        return false
+    }
+    let m = s.monitors[s.target - 1u64].clone()
+    let w = s.all_items[index].clone()
+    s.set_choice(m, w)
+    true
+}
+
+/// If the target display has a pending choice visible in the current list,
+/// select that card. Returns true when selection changed.
+pub fn App.prefer_choice_selection(mut s: App) -> bool {
+    let m = match s.target_monitor() {
+        .Some(v) => v,
+        .None => return false,
+    }
+    let id = s.choice_id(m)
+    if id.len() == 0u64 {
+        return false
+    }
+    match s.find_visible_by_id(id) {
+        .Some(ix) => {
+            if s.selected is .Some(cur) && cur == ix {
+                return false
+            }
+            s.selected = .Some(ix)
+            true
+        },
+        .None => false,
     }
 }
 
@@ -527,6 +610,7 @@ pub fn App.apply_search_result(mut s: App, move res: haven.model.SearchResult, a
     s.error_text = ""
     s.loaded_once = true
     s.rebuild_preserve()
+    let _ = s.prefer_choice_selection()
 }
 
 pub fn App.apply_search_error(mut s: App, text: str, append: bool) {
@@ -697,21 +781,21 @@ pub fn App.palette_of(s: App, w: haven.model.Wallpaper) -> Vec<str> {
 }
 
 /// True when the wallpaper is currently set on the active target display
-/// (or any display when target = All).
+/// (or any display when target = All), or is its pending choice.
 pub fn App.is_assigned_to_target(s: App, id: str) -> bool {
     if id.len() == 0 {
         return false
     }
     if s.target == 0u64 {
         for m in s.monitors {
-            if s.assigned_id(m) == id {
+            if s.assigned_id(m.clone()) == id || s.choice_id(m) == id {
                 return true
             }
         }
         return false
     }
     match s.target_monitor() {
-        .Some(m) => s.assigned_id(m) == id
+        .Some(m) => s.assigned_id(m.clone()) == id || s.choice_id(m) == id,
         .None => false
     }
 }
@@ -1033,8 +1117,41 @@ pub fn App.fix_theme_source(mut s: App) {
     }
 }
 
+/// Image path for a pending chosen wallpaper: its downloaded full file when it
+/// is in Local, otherwise its format-true thumbnail cache file (fetched before
+/// extraction by `.RunThemeExtract`).
+pub fn App.choice_palette_path(s: App, w: haven.model.Wallpaper) -> str needs { std.sys.Env } {
+    if s.is_local(w.id) {
+        return haven.core.apply.download_path(w, haven.core.paths.wallpaper_dir(s.config.clone()))
+    }
+    haven.core.apply.thumb_path(w.id)
+}
+
+/// Palette source image for one display: pending choice first, then assigned
+/// wallpaper path, then the global Omarchy background.
+pub fn App.display_theme_path(s: App, m: haven.model.Monitor) -> str needs { std.sys.Env } {
+    match s.choice_for(m.clone()) {
+        .Some(w) => return s.choice_palette_path(w),
+        .None => {}
+    }
+    haven.core.theme.display_wallpaper_path_in(haven.core.paths.home(), m, s.assignments)
+}
+
 pub fn App.theme_source_paths(s: App) -> Vec<str> needs { std.sys.Env } {
-    haven.core.theme.source_paths(s.monitors, s.assignments, s.theme_source)
+    let out: Vec<str> = []
+    match s.theme_source {
+        .Mixed => {
+            for m in s.monitors {
+                out.push(s.display_theme_path(m))
+            }
+        },
+        .Display(i) => {
+            if i >= 1u64 && i <= s.monitors.len() {
+                out.push(s.display_theme_path(s.monitors[i - 1u64].clone()))
+            }
+        },
+    }
+    out
 }
 
 pub fn App.theme_source_key(s: App) -> str needs { std.sys.Env } {

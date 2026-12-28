@@ -221,9 +221,12 @@ priv fn display_chip(mut v: ui.View<haven.ui.msg.Msg>, key: str, s: haven.ui.sta
         color: .Some(haven.ui.theme.muted())
         font: haven.ui.theme.meta_font()
     })
-    let id = s.assigned_id(m)
+    let assigned = s.assigned_id(m.clone())
+    let chosen = s.choice_id(m.clone())
+    let id = if chosen.len() > 0u64 { chosen.clone() } else { assigned.clone() }
+    let pending = chosen.len() > 0u64 && chosen != assigned
     let id_st = v.style(ui.Style {
-        color: .Some(haven.ui.theme.success())
+        color: .Some(if pending { haven.ui.theme.accent() } else { haven.ui.theme.success() })
         font: haven.ui.theme.meta_font()
     })
     v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0, style: chip_st }) { mut v =>

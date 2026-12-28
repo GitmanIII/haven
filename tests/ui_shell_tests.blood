@@ -692,6 +692,74 @@ test "theme source validation and source paths" {
     }
 }
 
+test "pending per-display choices drive Mixed palette paths and target selection" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let s = sample_app()
+        s.target = 1u64
+        assert s.choose_for_target(0u64)
+        assert s.choice_id(s.monitors[0u64].clone()) == "aaa111"
+        assert s.choice_id(s.monitors[1u64].clone()) == ""
+        assert s.choices.contains("HDMI-A-2")
+        assert s.choices.contains("LG:LCD:SN-1")
+
+        // Picking a card for DP-4 keeps both pending choices; nothing is applied.
+        s.target = 2u64
+        assert s.choose_for_target(1u64)
+        assert s.choice_id(s.monitors[1u64].clone()) == "bbb222"
+        assert s.assignments.displays.contains("DP-4") == false
+        let mixed = s.theme_source_paths()
+        assert mixed.len() == 2u64
+        assert mixed[0u64] == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg"
+        assert mixed[1u64] == "/home/u/Pictures/Wallhaven/bbb222.png"
+        assert s.theme_source_key() == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg|/home/u/Pictures/Wallhaven/bbb222.png"
+
+        // Display sources use only that display's pending choice.
+        s.set_theme_source(haven.model.PaletteSource.Display(1u64))
+        let d1 = s.theme_source_paths()
+        assert d1.len() == 1u64 && d1[0u64] == "/home/u/.cache/haven/thumbs/aaa111.aspect.jpg"
+        s.set_theme_source(haven.model.PaletteSource.Display(2u64))
+        let d2 = s.theme_source_paths()
+        assert d2.len() == 1u64 && d2[0u64] == "/home/u/Pictures/Wallhaven/bbb222.png"
+        s.set_theme_source(haven.model.PaletteSource.Mixed)
+
+        // Card flags cover pending choices; targeting a display reselects its choice.
+        s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+        s.target = 2u64
+        let _ = s.select_index(0u64)
+        assert s.selected_id() == "aaa111"
+        assert s.prefer_choice_selection()
+        assert s.selected_id() == "bbb222"
+        assert s.is_assigned_to_target("bbb222")
+        assert !s.is_assigned_to_target("aaa111")
+        s.target = 0u64
+        assert s.is_assigned_to_target("aaa111")
+        assert s.is_assigned_to_target("bbb222")
+
+        // A fresh search result re-selects the target display's pending choice.
+        s.target = 2u64
+        let items: Vec<haven.model.Wallpaper> = []
+        items.push(wall("ccc333", 2560i64, 1440i64, [], []))
+        items.push(wall("bbb222", 1440i64, 2560i64, [], []))
+        let res = haven.model.SearchResult { items: items, meta: haven.model.SearchMeta {} }
+        s.apply_search_result(res, false)
+        assert s.selected_id() == "bbb222"
+
+        // Target All does not record a per-display choice.
+        s.target = 0u64
+        assert !s.choose_for_target(0u64)
+
+        // Clearing removes both keys and falls back to the applied/global path.
+        s.clear_choice(s.monitors[1u64].clone())
+        assert s.choice_id(s.monitors[1u64].clone()) == ""
+        assert !s.choices.contains("DP-4")
+        assert !s.choices.contains("LG:LCD:SN-2")
+        s.set_theme_source(haven.model.PaletteSource.Display(2u64))
+        let d2_after = s.theme_source_paths()
+        assert d2_after.len() == 1u64 && d2_after[0u64] == "/home/u/.local/state/omarchy/current/background"
+    }
+}
+
 test "theme palette extraction scheduling, cache hit/miss and transitions" {
     provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/u")
@@ -823,10 +891,10 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert !s.begin_apply_theme()
 
     // Good finish clears busy and sets Good status.
-    s.finish_apply_theme(true, "Theme applied — haven")
+    s.finish_apply_theme(true, "Saved new theme — haven")
     assert !s.theme_busy
     assert s.status_kind is .Good
-    assert s.status_text == "Theme applied — haven"
+    assert s.status_text == "Saved new theme — haven"
 
     // Bad finish clears busy and sets Bad status with readable error.
     assert s.begin_apply_theme()

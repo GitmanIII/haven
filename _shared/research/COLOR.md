@@ -7,13 +7,16 @@ palette output (`aether --extract-palette <image> --json`).
 
 ## What Haven adds
 
-- Extract a 16-color ANSI palette from one display's current wallpaper, or an
-  equal-weight blended palette from all displays' current wallpapers.
+- Choose a pending wallpaper per display (clicking a card while a display is
+  targeted; no download/apply), then extract a 16-color ANSI palette from one
+  display's chosen/current wallpaper, or an equal-weight blended palette from
+  all displays' chosen/current wallpapers.
 - Preview it in the inspector (`THEME PALETTE`, 8×2 swatches, `COLORS FROM`
   chips `Mixed` / each display, `Apply theme`).
-- Apply it as a user Omarchy theme `haven`
+- Save it as a new user Omarchy theme `haven`
   (`~/.config/omarchy/themes/haven/colors.toml`) without changing wallpapers or
-  per-display assignments.
+  per-display assignments; stock themes in `/usr/share/omarchy/themes` are
+  never modified.
 
 In scope: Aether's `normal` extraction mode (auto mono/chromatic), dark mode
 by default, `--light` in the core/CLI, equal-weight multi-image blend.

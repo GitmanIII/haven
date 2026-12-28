@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Theme mixer pending picks** — clicking a card while a display is the target
+  remembers it as that display's pending choice without downloading or applying
+  it. The display chip shows the pending id in accent, switching displays
+  reselects each display's choice, and `Mixed` / per-display `THEME PALETTE`
+  sources now blend chosen wallpapers (format-true thumbnail until Local, full
+  file once downloaded) so picking HDMI-A-2's wallpaper and then DP-4's mixes
+  both palettes before either is applied. Choosing a card for `All displays`
+  does not create a per-display choice; applying and clearing keep choices in
+  sync.
+- **New user theme save** — `Apply theme` / `haven theme` writes only a new
+  user Omarchy theme at `~/.config/omarchy/themes/haven` (never stock
+  `/usr/share/omarchy/themes/*`) and reports `Saved new theme — haven`.
+- **Tests/docs** — 64 Blood tests (shell +1: pending choices, Mixed/Display
+  paths, reselection, fallback), core test asserts stock theme dirs untouched;
+  DESIGN/MODEL/README updated.
+
 ## 0.0.2 — 2026-12-28
 
 - **Theme palette from Aether** — new inspector `THEME PALETTE` block with a

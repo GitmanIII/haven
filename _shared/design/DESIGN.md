@@ -28,10 +28,11 @@ In scope for v1:
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
-- Theme palette & Omarchy theme (from Aether): extract a 16-color ANSI palette
-  from one display's current wallpaper or a blended palette from all displays
-  (equal-weight OKLab median-cut extractor), preview it in the inspector, and
-  apply it as the user Omarchy theme `haven` (colors only; wallpapers stay).
+- Theme palette & Omarchy theme (from Aether): choose a pending wallpaper per
+  display, extract a 16-color ANSI palette from one display's chosen/current
+  wallpaper or a blended palette from all displays (equal-weight OKLab
+  median-cut extractor), preview it in the inspector, and save it as a new user
+  Omarchy theme `haven` (colors only; wallpapers stay; stock themes untouched).
 - A small CLI sharing the same core (`haven set <id> --display DP-4`,
   `haven theme --display DP-4 --preview`).
 
@@ -145,9 +146,10 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   padding, vertically scrollable.
 - **Display strip (48px, `strip`):** tiny caps label
   `DISPLAYS`; chips: `[All displays]` then one per monitor (orientation glyph,
-  name, `W×H`, and `· <id>` in success when assigned). Selected target =
-  `selected` bg + accent border. Right aligned: tiny label `Resolution` and a
-  mini segmented `At least | Exact | Any`.
+  name, `W×H`, and `· <id>`: the display's pending choice in accent while it
+  differs from what is applied, else its applied assignment in success).
+  Selected target = `selected` bg + accent border. Right aligned: tiny label
+  `Resolution` and a mini segmented `At least | Exact | Any`.
 - **Filter bar (52px, canvas, bottom hairline, 16px side padding):**
   - 12 color swatches 18×18 (radius 4, gap 4): `cc3333 ff9900 ffff00 77cc33
     0099cc 0066cc 663399 ea4c88 996633 000000 999999 ffffff`. Single-select;
@@ -226,18 +228,26 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   `Extracting colors…` (11.5 muted); on error show the readable message
   (11.5 danger) instead of swatches. Then caps label `COLORS FROM` and a row
   of source chips (`sources`): `Mixed` (index 0; blends every display's
-  current wallpaper equally) then one chip per display in monitor order
+  chosen/current wallpaper equally) then one chip per display in monitor order
   (index = 1-based monitor index, label = monitor name). Active chip =
   `selected` bg + accent border; idle = `raised` + border. Clicking emits
   `Msg.ThemeSource(PaletteSource.Mixed | PaletteSource.Display(index))`.
-  Default source is `Mixed`. The palette source for a display is its assigned
-  wallpaper path, or the global Omarchy background when unassigned. Below the
-  chips a full-width accent button (`apply`, h 34, radius 8, accent-ink text
-  12.5 semibold): `Apply theme`; while busy `Applying theme…` (dim, no click);
-  disabled/no-op while loading, busy, or palette missing. Clicking emits
-  `Msg.ApplyTheme`, which writes ~/.config/omarchy/themes/haven/colors.toml and
-  runs `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`; the status
-  line reports `✓ Theme applied — haven` or the readable error. Existing
+  Default source is `Mixed`. Clicking a card while a display is the target
+  records that wallpaper as the display's pending choice without downloading or
+  applying it; switching target reselects that display's pending choice, and a
+  fresh search re-selects it when present. The palette source for a display is
+  its pending choice (downloaded full file when Local, else its format-true
+  thumbnail, fetched before extraction), then its assigned wallpaper path, or
+  the global Omarchy background when unassigned. `Mixed` blends each display's
+  choice/assignment equally, so choosing one wallpaper per display updates the
+  mixed palette before either is applied. Below the chips a full-width accent
+  button (`apply`, h 34, radius 8, accent-ink text 12.5 semibold): `Apply
+  theme`; while busy `Applying theme…` (dim, no click); disabled/no-op while
+  loading, busy, or palette missing. Clicking emits `Msg.ApplyTheme`, which
+  writes a new user theme under `~/.config/omarchy/themes/haven/colors.toml`
+  (never a stock theme directory) and runs
+  `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`; the status line
+  reports `✓ Saved new theme — haven` or the readable error. Existing
   wallpapers/assignments are untouched.
 - Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
   `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
@@ -329,7 +339,7 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
 | Size control | `Palette preview`, `S`, `M`, `L` |
 | Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `Apply theme`, `Applying theme…` |
-| Theme apply success | `✓ Theme applied — haven` |
+| Theme apply success | `✓ Saved new theme — haven` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -371,10 +381,14 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 7. Network failure, zero results, no monitors and missing plugin all render
    sensible states without crashing.
 8. Inspector shows `THEME PALETTE` with a 16-color swatch grid, `COLORS FROM`
-   chips (`Mixed`, `HDMI-A-2`, `DP-4`) and `Apply theme`. Selecting a display
-   extracts that display's wallpaper palette; `Mixed` blends all displays'
-   current wallpapers and gives a coherent palette derived from both. `Apply
-   theme` writes `~/.config/omarchy/themes/haven/colors.toml`, runs `omarchy
-   theme set haven` without touching wallpapers, and reports success; the CLI
-   `haven theme --display DP-4 --preview` prints the same 16 colors and
-   `haven theme --display DP-4` applies them.
+   chips (`Mixed`, `HDMI-A-2`, `DP-4`) and `Apply theme`. Choosing a card for
+   HDMI-A-2 and then a card for DP-4 remembers both pending choices (display
+   chips show the pending id in accent, cards show a dot), reselects each
+   display's choice when switching targets, and makes `Mixed` blend the two
+   chosen wallpapers without applying either. Selecting a display extracts that
+   display's chosen/current wallpaper palette. `Apply theme` writes a new user
+   theme `~/.config/omarchy/themes/haven/colors.toml` (never a stock theme),
+   runs `omarchy theme set haven` without touching wallpapers, and reports
+   `✓ Saved new theme — haven`; the CLI `haven theme --display DP-4 --preview`
+   prints the same 16 colors and `haven theme --display DP-4` saves/applies
+   them.

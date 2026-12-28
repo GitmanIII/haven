@@ -371,3 +371,39 @@ Evidence:
 - Gate after version/docs edits: `_tools/check.sh`, `_tools/test.sh` 63/63,
   `_tools/build.sh`, `links.py` 0 broken, plugin assignment test 14 assertions.
 - Tag `v0.0.2` and GitHub release `Haven 0.0.2`.
+
+---
+
+## Round 6 (2026-12-28): theme mixer pending picks + new user theme
+
+- `src/ui/state.blood` — `App.choices` (per-display pending wallpaper map keyed
+  by serial key + connector), `choice_for` / `choice_id` / `set_choice` /
+  `clear_choice` / `choose_for_target` / `prefer_choice_selection`;
+  `theme_source_paths` prefers each display's pending choice (Local full download
+  or format-true thumbnail cache) then applied assignment then global
+  background; fresh search results reselect the target display's choice; card
+  `assigned` flag covers pending choices.
+- `src/ui/runtime.blood` — `.Select` records the picked card for the targeted
+  display and refreshes the palette; `.Target` restores that display's choice;
+  `.RunApply` records the applied wallpaper as the choice (all displays for a
+  global set); `.RunClearDisplay` drops the choice; `.RunThemeExtract` fetches
+  format-true thumbnails for non-local chosen wallpapers before extraction;
+  apply success status is `Saved new theme — haven`.
+- `src/ui/widgets.blood` — display chip shows the pending choice id in accent
+  until it matches the applied assignment (then success green).
+- `src/core/theme.blood` — comments/guardrails make clear `write_theme` only
+  creates the new user theme `~/.config/omarchy/themes/haven`; stock themes
+  under `/usr/share/omarchy/themes` are never written. CLI success copy matches.
+- Tests: `tests/ui_shell_tests.blood` +1 (64 total) covering pending choices,
+  Mixed/Display source paths (local full file vs thumbnail cache), target
+  reselection, search reselection, `All displays` no-choice, clearing/fallback;
+  `tests/core_tests.blood` asserts stock theme paths stay absent after
+  `write_theme`.
+- Docs: `DESIGN.md`, `MODEL.md`, `COLOR.md`, `README.md`, `CHANGELOG.md`.
+- Evidence:
+  - `_tools/check.sh` → `ok: check`
+  - `_tools/test.sh` → 64 picked, 64 passed, 0 failed, 0 skipped, 0 refused
+  - `_tools/build.sh` → `ok: built haven.main -> bin/haven`
+  - `_tools/look.sh /tmp/opencode/haven-check.png 4` inspected: app renders
+    with `THEME PALETTE` swatches, `COLORS FROM` chips (`Mixed`, `HDMI-A-2`,
+    `DP-4`) and `Apply theme` button.
