@@ -8,7 +8,7 @@
   </picture>
 </p>
 
-**Version 0.0.2** — [changelog](CHANGELOG.md)
+**Version 0.0.3** — [changelog](CHANGELOG.md)
 
 **Wallhaven wallpapers for every Omarchy display.** Haven is a native desktop app
 (and small CLI) written in [Blood](https://github.com/anomalyco/blood) that

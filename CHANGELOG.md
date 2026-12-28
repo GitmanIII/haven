@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.3 — 2026-12-28
 
 - **Apply theme applies chosen wallpapers** — clicking `Apply theme` now first
   sets every display's pending chosen wallpaper (download if needed, write

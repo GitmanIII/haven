@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> 69/69 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> Release 0.0.3 — 69/69 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
 > broken, plugin `haven.wallpaper` installed and enabled live. Current
 > screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
 > (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
@@ -593,3 +593,17 @@ Gate:
   `✓ per-display service active`; display chip `HDMI-A-2 3840×2160 · ogv5q9`;
   populated masonry/inspector/theme block render normally (only HDMI present
   at that moment because DP-4 was disconnected).
+
+---
+
+## Release 0.0.3 (2026-12-28)
+
+- `package.blood` version `0.0.2` → `0.0.3`; README header/changelog and
+  GitHub release updated.
+- Includes round 6 (theme mixer pending picks + new user theme), round 7
+  (per-target Load more memory + bounded GPU thumbnails), and round 8 (Apply
+  theme applies pending wallpapers; single-display Set requires/uses the
+  per-display service and never overwrites the other display).
+- Gate after version/docs edits: `_tools/check.sh`, `_tools/test.sh` 69/69,
+  `_tools/build.sh`, `links.py` 0 broken, plugin assignment test 14 assertions.
+- Tag `v0.0.3` and GitHub release `Haven 0.0.3`.
