@@ -1,6 +1,14 @@
 # Haven
 
-**Version 0.0.1** — [changelog](CHANGELOG.md)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/haven-wordmark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/haven-wordmark-light.svg">
+    <img src="assets/haven-wordmark.svg" width="360" alt="Haven">
+  </picture>
+</p>
+
+**Version 0.0.2** — [changelog](CHANGELOG.md)
 
 **Wallhaven wallpapers for every Omarchy display.** Haven is a native desktop app
 (and small CLI) written in [Blood](https://github.com/anomalyco/blood) that
@@ -288,6 +296,7 @@ folder structure carries the orchestration.
 | Where | What |
 |---|---|
 | `AGENTS.md`, `CONTEXT.md` | entry routing + workspace contract |
+| `assets/` | Wave-H brand: icon (`haven.svg`, `haven-512.png`), marks, wordmarks (`BRAND.md`), desktop entry |
 | `_shared/design/DESIGN.md` | tokens, layout, components, copy, monitor rules, acceptance |
 | `_shared/research/` | verified Wallhaven, Omarchy/Hyprland/plugin, Aether color extraction (`COLOR.md`) and Blood facts |
 | `_shared/contracts/MODEL.md` | ownership + interfaces between workstreams |

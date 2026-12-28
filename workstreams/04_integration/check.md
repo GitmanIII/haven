@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> 63/63 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> Release 0.0.2 — 63/63 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
 > broken, plugin `haven.wallpaper` installed and enabled live. Current
 > screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
 > (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
@@ -357,3 +357,17 @@ Evidence:
     is recreated by `Apply theme`).
 - Reinstalled `~/.local/bin/haven` via `_tools/install.sh` (new theme command +
   binary).
+
+---
+
+## Release 0.0.2 (2026-12-28)
+
+- `package.blood` version `0.0.1` → `0.0.2`; README header/changelog and
+  GitHub release updated.
+- Includes round 4 (Aether theme palette extraction + Omarchy theme apply) and
+  the Wave-H brand refresh (`assets/BRAND.md`, `assets/haven.svg`,
+  `assets/haven-512.png`, marks and wordmarks; desktop icon reinstalled via
+  `_tools/install.sh`).
+- Gate after version/docs edits: `_tools/check.sh`, `_tools/test.sh` 63/63,
+  `_tools/build.sh`, `links.py` 0 broken, plugin assignment test 14 assertions.
+- Tag `v0.0.2` and GitHub release `Haven 0.0.2`.

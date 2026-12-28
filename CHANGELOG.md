@@ -1,12 +1,26 @@
 # Changelog
 
-## Unreleased — 2026-12-28
+## 0.0.2 — 2026-12-28
 
-- Aether palette extraction and Omarchy theme apply: the inspector's new
-  `THEME PALETTE` block extracts a 16-color ANSI palette from any display's
-  current wallpaper or `Mixed` (equal-weight blend of all displays), previews
-  it and applies the user theme `haven` without changing wallpapers. CLI:
-  `haven theme [--display NAME|all] [--light] [--preview]`.
+- **Theme palette from Aether** — new inspector `THEME PALETTE` block with a
+  16-color OKLab median-cut ANSI palette (Aether normal mode, dark/light),
+  `COLORS FROM` chips for `Mixed` (equal-weight blend of every display's
+  current wallpaper) or any individual display, and `Apply theme`.
+- **Omarchy theme apply** — `Apply theme` writes the Omarchy v4 user theme
+  `~/.config/omarchy/themes/haven/colors.toml` (preserving the current
+  background image) and runs `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set
+  haven`, so shell/app colors change while wallpapers and display assignments
+  stay untouched. Rollback: switch back to any Omarchy theme.
+- **CLI** — `haven theme [--display NAME|all] [--light] [--preview]` sharing
+  the same extractor and theme writer.
+- **Wave-H brand refresh** — new Haven icon (`assets/haven.svg`,
+  `assets/haven-512.png`), monochrome marks and dark/light wordmarks, with the
+  brand guide in `assets/BRAND.md`; the briefing and screenshots are included.
+- **Docs & verification** — recipe/contracts updated (`_shared/research/COLOR.md`,
+  `DESIGN.md`, `MODEL.md`), 63 Blood tests (model 3, core 33, shell 16,
+  cards 11), plugin assignment test, `_tools/check.sh`, `_tools/build.sh`,
+  `links.py` clean, refreshed screenshots including `shots/theme-dp4.png`;
+  live theme apply verified and restored.
 
 ## 0.0.1 — 2026-12-28
 
