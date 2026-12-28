@@ -676,6 +676,41 @@ test "store assignments set get clear" {
     }
 }
 
+test "single-display apply requires per-display service and preserves the other display" {
+    let allowed = haven.core.apply.display_apply_plan(true, "DP-4")
+    assert allowed.per_screen && allowed.error == ""
+    let blocked = haven.core.apply.display_apply_plan(false, "DP-4")
+    assert !blocked.per_screen
+    assert blocked.error.contains("Per-display service isn't installed")
+    assert blocked.error.contains("DP-4")
+    assert blocked.error.contains("without changing the other display")
+    let hdmi_err = haven.core.apply.single_display_unavailable("HDMI-A-2")
+    assert hdmi_err.contains("HDMI-A-2")
+
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        let hdmi = mon("HDMI-A-2", 3840i64, 2160i64, "16x9")
+        let dp = mon("DP-4", 1440i64, 2560i64, "9x16")
+        let a0 = haven.core.store.load_assignments()
+        let a1 = haven.core.store.set_assignment(a0, hdmi, "hdmi1", "/walls/hdmi1.jpg")
+        let a2 = haven.core.store.set_assignment(a1, dp, "dp1", "/walls/dp1.jpg")
+        assert haven.core.store.save_assignments(a2)
+        // Updating DP-4 must leave HDMI-A-2's assignment untouched.
+        let a3 = haven.core.store.set_assignment(a2, dp, "dp2", "/walls/dp2.jpg")
+        let h = haven.core.store.assigned_for(a3, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+        let d = haven.core.store.assigned_for(a3, dp) ?? haven.model.Assignment { id: "", path: "" }
+        assert h.id == "hdmi1" && h.path == "/walls/hdmi1.jpg"
+        assert d.id == "dp2" && d.path == "/walls/dp2.jpg"
+        assert haven.core.store.save_assignments(a3)
+        let loaded = haven.core.store.load_assignments()
+        let lh = haven.core.store.assigned_for(loaded, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+        let ld = haven.core.store.assigned_for(loaded, dp) ?? haven.model.Assignment { id: "", path: "" }
+        assert lh.id == "hdmi1" && ld.id == "dp2"
+    }
+}
+
 test "store tolerates malformed files" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/u")

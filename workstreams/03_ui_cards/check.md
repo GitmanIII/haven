@@ -47,3 +47,10 @@ Lead follow-up (2026-12-27, after live use): the Displays view and
 history). `cards.grid` became a format-true masonry with new layout/format
 tests; the inspector gained the per-display Clear button + success dot with a
 headless test. Re-verified in `workstreams/04_integration/check.md`.
+
+---
+
+Lead follow-up (2026-12-28, round 8): inspector service warning copy changed to
+`! per-display service not installed — single-display Set unavailable` (a
+single-display Set now errors instead of calling global `omarchy theme bg set`).
+No layout/key changes; `tests/ui_cards_tests.blood` unchanged (11/11 green).

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Apply theme applies chosen wallpapers** — clicking `Apply theme` now first
+  sets every display's pending chosen wallpaper (download if needed, write
+  assignments, refresh the per-display service), leaving displays without a
+  pending choice untouched, then writes/applies the new user theme with
+  `OMARCHY_THEME_SKIP_BACKGROUND=1` so both wallpapers and theme land together.
+  The busy state runs until both finish; partial failures report readable
+  theme/wallpaper errors, and the palette source re-keys after picks become
+  Local downloads.
+- **Single-display Set never overwrites the other display** — `apply_display`
+  now requires the per-display background service (`haven.wallpaper`); without
+  it, `Set for DP-4` / `haven set <id> --display DP-4` fails with
+  `Per-display service isn't installed — can't set DP-4 without changing the
+  other display.` instead of calling global `omarchy theme bg set`. The
+  `haven.wallpaper` plugin was reinstalled/re-enabled and verified live for
+  independent wallpapers on both displays, with a cache-buster reload so
+  in-place theme swaps cannot leave an unassigned screen stale or black.
+- **Tests/docs** — 69 Blood tests (core +1: single-display plan/no fallback and
+  preserving the other display's assignment; shell +1: Apply-theme pending
+  picks order/omission and success/partial/theme-failure statuses + busy
+  lifecycle); DESIGN/MODEL/README/OMARCHY updated; plugin validate/qmllint +
+  assignment-logic test clean; live plugin/theme/Set/Clear verified.
 - **Load more survives display switches** — each display target (and
   `All displays`) remembers its last loaded search pages for the current
   query, so switching monitors and back restores pages added with `Load more`

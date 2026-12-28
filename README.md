@@ -49,17 +49,21 @@ orientation, and sets a different wallpaper per monitor.
 - **Per-display wallpapers** through Haven's own Quickshell background service
   (`haven.wallpaper`), a clone of Omarchy's `omarchy.background` that adds
   per-screen assignments keyed serial-first (`make:model:serial`, connector
-  fallback). Without the service, applying to a display falls back to
-  `omarchy theme bg set` and the UI says so.
+  fallback). Setting one display never overwrites the other: without the
+  service, a single-display Set reports `Per-display service isn't installed —
+  can't set <display> without changing the other display.` and does not call
+  global `omarchy theme bg set`.
 - **Theme palette from your displays** — Aether's OKLab median-cut extractor
   in the inspector's `THEME PALETTE` block. Clicking a card while a display is
   the target remembers it as that display's pending choice (no download/apply);
   switch displays to pick one per monitor, and `Mixed` blends the chosen
   wallpapers (or applied/global fallback) equally, each weighted 1/N. `Apply
-  theme` saves the 16-color ANSI palette as a new user Omarchy theme
-  `~/.config/omarchy/themes/haven` and runs Omarchy's `theme set haven` without
-  changing wallpapers or per-display assignments; stock themes are never
-  modified. The same extractor is available from the CLI (`haven theme`).
+  theme` applies each display's pending chosen wallpaper to that display
+  first, then saves the 16-color ANSI palette as a new user Omarchy theme
+  `~/.config/omarchy/themes/haven` and runs Omarchy's `theme set haven` with
+  `OMARCHY_THEME_SKIP_BACKGROUND=1` so the applied wallpapers stay; stock
+  themes are never modified. The same extractor is available from the CLI
+  (`haven theme`).
 - **Favorites, Local downloads and an All tab** merged with dedupe, all in one
   Wallpapers view. The rail has just **Wallpapers** (always returns to the All
   overview, even from Favorites) and **Favorites** (the Favorites tab); there is
@@ -175,8 +179,11 @@ Set and theme read WALLHAVEN_API_KEY / ~/.config/haven/config.json as needed.
 - `search` defaults to the `At least` constraint for the target and prints
   `id  W×H  category  purity  url` lines (`--limit` defaults to 8).
 - `set` downloads the full image to `~/Pictures/Wallhaven/`, writes
-  `backgrounds.json`, and refreshes the per-display service (or falls back to a
-  global `omarchy theme bg set` and says so).
+  `backgrounds.json`, and refreshes the per-display service. A single-display
+  `set` requires that service: without it `haven set <id> --display DP-4`
+  reports `Per-display service isn't installed — can't set DP-4 without
+  changing the other display.` and exits non-zero instead of overwriting the
+  other monitor; `--display all` sets the global background.
 - `tags` prints a wallpaper's Wallhaven tags; `monitors` prints each display
   with its effective resolution, orientation and current wallpaper id.
 - `theme` extracts a 16-color palette from the chosen display's current
@@ -229,15 +236,23 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
 - Haven checks `omarchy-shell background assignments` (without `-q`, whose
   quiet mode succeeds even when the method is missing). When present, `Set for
   <display>` saves the image under `~/Pictures/Wallhaven/`, writes both keys to
-  `backgrounds.json` and calls `omarchy-shell -q background refresh`. When
-  absent, it applies globally and reports the fallback.
-- `Set for all displays` clears the per-display map and calls
-  `omarchy theme bg set <path>`.
+  `backgrounds.json` and calls `omarchy-shell -q background refresh`; other
+  displays' assignments are untouched. When absent, a single-display Set fails
+  with the readable error `Per-display service isn't installed — can't set
+  <display> without changing the other display.` and never calls global
+  `omarchy theme bg set` (so it cannot overwrite the other monitor); the
+  inspector service line says `! per-display service not installed —
+  single-display Set unavailable`.
+- `Set for all displays` clears the per-display map, calls
+  `omarchy theme bg set <path>`, and refreshes the background service.
 - **Status on this machine:** `haven.wallpaper` is installed and enabled; the
   stock `omarchy.background` is disabled. It behaves like stock for any screen
   without an assignment. Per-display rendering was verified live (e.g.
-  `6lglqw` on HDMI-A-2 with `d8mgjj` on DP-4 rendered simultaneously); whatever
-  is currently set lives in `~/.config/haven/backgrounds.json`.
+  `ogv5q9` on HDMI-A-2 with `k82j5m` on DP-4 rendered simultaneously); whatever
+  is currently set lives in `~/.config/haven/backgrounds.json`. The plugin
+  reloads the displayed global still after an in-place theme swap (cache-buster
+  bump in `applyPendingTheme`/`refresh`/unsuspend) so `Apply theme` cannot leave
+  an unassigned screen stale or black.
 - Roll back at any time:
 
   ```sh
@@ -273,15 +288,22 @@ your wallpapers:
   quantizing, so two differently colored wallpapers produce one coherent
   palette without applying either. `--light` and a light mode in the core/CLI
   are supported; the inspector previews dark.
-- **Save as a new theme.** `Apply theme` writes a new user theme
-  `~/.config/omarchy/themes/haven/colors.toml` (the Omarchy v4 semantic palette
-  derived from the 16 colors), copies the current background image into that
-  theme so the active background symlink stays valid, and runs
-  `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set haven`. Only Haven's user
-  theme is written — stock themes under `/usr/share/omarchy/themes` are never
-  modified. Wallpapers, per-display assignments and Haven state are left
-  untouched; Omarchy retints the shell/apps from the new theme. Status reports
-  `✓ Saved new theme — haven`.
+- **Save as a new theme (and apply chosen wallpapers).** `Apply theme` first
+  applies every display's pending chosen wallpaper to that display (download
+  if needed, write both keys in `backgrounds.json`, refresh the per-display
+  service), leaving displays without a pending choice untouched. It then
+  writes a new user theme `~/.config/omarchy/themes/haven/colors.toml` (the
+  Omarchy v4 semantic palette derived from the 16 colors), copies the current
+  global background image into that theme so the active background symlink
+  stays valid, and runs `OMARCHY_THEME_SKIP_BACKGROUND=1 omarchy theme set
+  haven` so the applied wallpapers survive. Only Haven's user theme is written
+  — stock themes under `/usr/share/omarchy/themes` are never modified. The
+  busy state stays until both the chosen wallpapers and the theme finish.
+  Status reports `✓ Saved new theme — haven` when no choices were pending, or
+  `✓ Saved new theme — haven · wallpapers set on HDMI-A-2, DP-4` when choices
+  were applied; partial failures are reported readably (for example
+  `✕ Saved new theme — haven; wallpaper set failed: DP-4: …`). The palette
+  source refreshes after picks become downloaded Local files.
 - **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
   `N: #rrggbb` without touching the theme; `haven theme --display DP-4` (or
   `--display all` for the mixed palette) writes and applies it.
@@ -337,7 +359,7 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 67 tests: model, core, shell, cards
+_tools/test.sh                                    # 69 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
@@ -376,15 +398,17 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   extractor uses Aether's normal mode only (no adjustment sliders, blueprint
   history or alternate extraction modes); `Apply theme` changes app/shell
   colors through Omarchy's theme system, not Haven's own UI colors.
-- `Apply theme` saves a new user theme under
-  `~/.config/omarchy/themes/haven` (never a stock theme), keeps wallpapers
-  intact (`OMARCHY_THEME_SKIP_BACKGROUND=1`) and copies the current background
+- `Apply theme` applies each display's pending chosen wallpaper first, then
+  saves a new user theme under `~/.config/omarchy/themes/haven` (never a stock
+  theme), preserves those wallpapers
+  (`OMARCHY_THEME_SKIP_BACKGROUND=1`) and copies the current global background
   into that theme so the active background link stays valid; switching to
-  another Omarchy theme behaves as usual. Pending choices are session state in
-  the app; after a restart preferences fall back to applied assignments until
-  cards are clicked again. The theme palette is extracted in the background
-  after a painted busy state (a fraction of a second with ImageMagick `magick`,
-  which is required for extraction).
+  another Omarchy theme behaves as usual. Displays without a pending choice are
+  left untouched, and partial failures are reported readably. Pending choices
+  are session state in the app; after a restart preferences fall back to
+  applied assignments until cards are clicked again. The theme palette is
+  extracted in the background after a painted busy state (a fraction of a
+  second with ImageMagick `magick`, which is required for extraction).
 - Only Linux/Omarchy is targeted; monitor detection needs Hyprland
   (`hyprctl monitors all -j`). Without monitors the app still browses with the
   `Any` constraint.

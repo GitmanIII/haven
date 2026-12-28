@@ -101,9 +101,21 @@ Plugin rules:
   directly and calls `omarchy-shell -q background refresh`.
 - App-side capability check: per-display active iff `omarchy-shell background
   assignments` (WITHOUT `-q` — quiet mode returns success even for a missing
-  method! stock returns exit 1 "Function not found.") exits 0. Without it,
-  applying to a display falls back to the global `omarchy theme bg set` and
-  says so in the UI.
+  method! stock returns exit 1 "Function not found.") exits 0. Without it, a
+  single-display Set fails with a readable error and never falls back to the
+  global `omarchy theme bg set` (which would overwrite the other monitor); the
+  UI service line says `single-display Set unavailable`.
+- Desktop reliability (round 8): `omarchy theme set` with
+  `OMARCHY_THEME_SKIP_BACKGROUND=1` replaces `~/.local/state/omarchy/current/theme`
+  in place without a background transition/repoint. If the displayed global
+  background path lives under that theme directory, the file is replaced at the
+  same path; `BackgroundMedia` (cached image) and `recoverBackground` (refuses
+  the same path as failed) can leave a stale/black wallpaper. The plugin's
+  `reloadDisplayedBackground()` clears the path signature and bumps
+  `reloadVersion` (cache-buster URL) and is called from `applyPendingTheme()`,
+  the `refresh` IPC and `setSuspended(false)`; `refresh` also reloads
+  assignments. Enabling `haven.wallpaper` live was verified with both displays
+  assigned (no black desktop).
 
 ## Files Haven owns
 

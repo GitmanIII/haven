@@ -506,16 +506,63 @@ pub fn main() -> u8 {
                             }
                         }
                         .RunThemeApply => {
+                            // Apply each display's pending choice first (so the
+                            // per-display service shows the chosen wallpapers
+                            // before the theme switch), leaving displays without
+                            // a choice untouched.
+                            let picks = s.pending_picks()
+                            let applied_labels: Vec<str> = []
+                            let failures: Vec<str> = []
+                            let added_any = false
+                            for i in 0..picks.len() {
+                                let pick = picks[i].clone()
+                                let outcome = try haven.core.apply.apply_display(pick.monitor.clone(), pick.wallpaper.clone(), s.config.clone())
+                                match outcome {
+                                    .Ok(out) => {
+                                        s.assignments = out.assignments
+                                        s.set_choice(pick.monitor.clone(), pick.wallpaper.clone())
+                                        applied_labels.push(out.display_label.clone())
+                                        let added = s.ensure_in_library(pick.wallpaper.clone())
+                                        if added {
+                                            added_any = true
+                                        }
+                                        let _ = s.thumb_failed.remove(pick.wallpaper.id.clone())
+                                    },
+                                    .Err(err) => {
+                                        let text = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                        failures.push("${pick.name}: ${text}")
+                                    },
+                                }
+                            }
+                            if added_any {
+                                let _ = haven.core.store.save_library(s.library)
+                                s.rebuild_preserve()
+                            }
+                            // Theme apply runs after the wallpapers and keeps them
+                            // (OMARCHY_THEME_SKIP_BACKGROUND=1).
+                            let theme_ok = false
+                            let theme_text = ""
                             let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
                             match outcome {
-                                .Ok(_name) => s.finish_apply_theme(true, "Saved new theme — haven"),
+                                .Ok(_name) => {
+                                    theme_ok = true
+                                    theme_text = "Saved new theme — haven"
+                                },
                                 .Err(err) => {
-                                    let text = match err {
+                                    theme_text = match err {
                                         haven.model.CoreError.Message { text } => text
                                     }
-                                    s.finish_apply_theme(false, text)
                                 },
                             }
+                            s.fix_theme_source()
+                            s.finish_apply_theme_picks(theme_ok, theme_text, applied_labels.clone(), failures.clone())
+                            // Chosen files may now be Local (full file instead
+                            // of thumbnail cache): re-key/refresh the palette
+                            // after busy clears.
+                            s.ensure_theme_palette(mut cmds)
+                            s.schedule_tick(mut cmds)
                         }
                     }
                 } },

@@ -1051,6 +1051,72 @@ test "results scroll id reports live wheel offset (headless Scene)" {
     assert w.scroll_of(sid) > 0.0
 }
 
+test "apply theme applies pending picks and reports partial results" {
+    let s = sample_app()
+    s.theme_palette = palette16()
+
+    // No pending picks: theme-only copy stays unchanged.
+    assert s.pending_picks().len() == 0u64
+    assert s.begin_apply_theme()
+    assert s.theme_busy
+    s.finish_apply_theme_picks(true, "Saved new theme — haven", [], [])
+    assert !s.theme_busy
+    assert s.status_kind is .Good && s.status_text == "Saved new theme — haven"
+
+    // Choices for both displays: pending_picks is in monitor order and carries
+    // each display's index, label, monitor and wallpaper.
+    let hdmi = s.monitors[0u64].clone()
+    let dp = s.monitors[1u64].clone()
+    let w_hdmi = s.results[0u64].clone()
+    let w_dp = s.results[1u64].clone()
+    s.set_choice(hdmi.clone(), w_hdmi.clone())
+    s.set_choice(dp.clone(), w_dp.clone())
+    let picks = s.pending_picks()
+    assert picks.len() == 2u64
+    assert picks[0u64].display_index == 1u64 && picks[0u64].name == "HDMI-A-2"
+    assert picks[0u64].wallpaper.id == "aaa111"
+    assert picks[1u64].display_index == 2u64 && picks[1u64].name == "DP-4"
+    assert picks[1u64].wallpaper.id == "bbb222"
+
+    // A display without a pending choice is omitted (left untouched).
+    s.clear_choice(hdmi.clone())
+    let only_dp = s.pending_picks()
+    assert only_dp.len() == 1u64 && only_dp[0u64].name == "DP-4"
+    s.set_choice(hdmi.clone(), w_hdmi.clone())
+
+    // Success with picks reports both the theme and the applied displays.
+    assert s.begin_apply_theme()
+    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["HDMI-A-2", "DP-4"], [])
+    assert !s.theme_busy
+    assert s.status_kind is .Good
+    assert s.status_text.contains("Saved new theme — haven")
+    assert s.status_text.contains("HDMI-A-2") && s.status_text.contains("DP-4")
+
+    // Partial wallpaper failure: theme applied, failure readable, status bad.
+    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["HDMI-A-2"], ["DP-4: Per-display service isn't installed"])
+    assert s.status_kind is .Bad
+    assert s.status_text.contains("Saved new theme — haven")
+    assert s.status_text.contains("DP-4: Per-display service isn't installed")
+
+    // Theme failure after wallpapers were set: both sides reported.
+    s.finish_apply_theme_picks(false, "Couldn't apply the Omarchy theme.", ["HDMI-A-2", "DP-4"], [])
+    assert s.status_kind is .Bad
+    assert s.status_text.contains("HDMI-A-2") && s.status_text.contains("DP-4")
+    assert s.status_text.contains("Couldn't apply the Omarchy theme.")
+
+    // Both fail: readable failures for both.
+    s.finish_apply_theme_picks(false, "Couldn't apply the Omarchy theme.", [], ["HDMI-A-2: download failed"])
+    assert s.status_kind is .Bad
+    assert s.status_text.contains("download failed")
+    assert s.status_text.contains("Couldn't apply the Omarchy theme.")
+
+    // Busy remains until picks + theme finish; second press is blocked.
+    assert s.begin_apply_theme()
+    assert s.theme_busy && !s.begin_apply_theme()
+    s.finish_apply_theme_picks(true, "Saved new theme — haven", ["DP-4"], [])
+    assert !s.theme_busy
+}
+
 test "theme apply blocking, status transitions and inspector vm fields" {
     let s = sample_app()
     let ivm = match s.inspector_vm() {

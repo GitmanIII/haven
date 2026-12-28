@@ -379,7 +379,7 @@ pub fn draw(mut v: ui.View<haven.ui.msg.Msg>, key: str, m: haven.ui.vm.Inspector
             let svc = if m.service_ok {
                 "✓ per-display service active"
             } else {
-                "! per-display service not installed — sets all displays"
+                "! per-display service not installed — single-display Set unavailable"
             }
             let svc_st = v.style(ui.Style {
                 color: .Some(if m.service_ok { haven.ui.theme.success() } else { haven.ui.theme.warning() })

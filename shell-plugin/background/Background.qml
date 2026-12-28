@@ -207,6 +207,19 @@ Item {
     refreshAssignments()
   }
 
+  // Re-decode the displayed global still after an in-place file replacement
+  // (a theme switch with OMARCHY_THEME_SKIP_BACKGROUND=1 replaces
+  // current/theme without a background transition, and the unchanged path can
+  // otherwise keep a stale or failed pixmap). Bumping reloadVersion changes the
+  // BackgroundMedia cache-buster URL so Qt reloads the file from disk.
+  function reloadDisplayedBackground() {
+    if (!displayedBackground || isVideo(displayedBackground)) return
+    var seen = Object.assign({}, root.seenPathSignatures)
+    delete seen[displayedBackground]
+    root.seenPathSignatures = seen
+    root.reloadVersion += 1
+  }
+
   // The desktop must never be left without a wallpaper. A path that stops
   // loading, say one that ran through a theme since replaced, is resolved
   // again from the background link, which a theme switch always repoints.
@@ -305,6 +318,7 @@ Item {
     pendingThemeVersion = -1
     pendingColorsRaw = ""
     pendingShellRaw = ""
+    if (!incomingBackground) reloadDisplayedBackground()
   }
 
   function transitionBackgroundWithTheme(fromPath, path, finalPath, colorsB64, shellB64) {
@@ -479,6 +493,7 @@ Item {
 
     function refresh(): void {
       root.refreshBackground()
+      root.reloadDisplayedBackground()
     }
 
     function set(path: string): void {
@@ -490,7 +505,13 @@ Item {
     }
 
     function setSuspended(value: string): void {
-      root.suspended = value === "true"
+      var next = value === "true"
+      var was = root.suspended
+      root.suspended = next
+      if (was && !next) {
+        root.refreshAssignments()
+        root.reloadDisplayedBackground()
+      }
     }
 
     function transition(fromPath: string, path: string): void {

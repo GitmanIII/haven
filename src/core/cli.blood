@@ -181,7 +181,7 @@ pub fn search_line(w: haven.model.Wallpaper) -> str {
 pub fn set_output(outcome: haven.core.apply.ApplyOutcome) -> str {
     let line = "Set on ${outcome.display_label} — ${outcome.path}"
     if outcome.used_fallback {
-        return "${line}\n! per-display service not installed — sets all displays"
+        return "${line}\n! per-display service not installed — single-display Set unavailable"
     }
     line
 }

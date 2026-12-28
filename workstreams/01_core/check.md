@@ -149,3 +149,16 @@ produces the identical palette; palette vs Aether stays within 1 unit. No
 theme/config change was made during development; `apply_theme` command path is
 untested live (covered by `write_theme` tests + code inspection), lead runs
 live apply/restore during integration.
+
+## Round 8 follow-up (2026-12-28, lead)
+
+- `src/core/apply.blood`: added `single_display_unavailable` and pure
+  `DisplayApplyPlan`/`display_apply_plan`; `apply_display` now refuses when
+  `service_available()` is false (readable error, no fetch/save/global call),
+  so a single-display Set cannot overwrite the other monitor; `apply_all`
+  refreshes the background service after the global set. `src/core/cli.blood`
+  fallback warning copy updated.
+- `tests/core_tests.blood` +1: plan true/false + error copy; `set_assignment`
+  for DP-4 preserves HDMI-A-2 entries and persists both.
+- `_tools/check.sh` clean; `_tools/test.sh` 69/69 (core 34); plugin validate +
+  qmllint clean; `node shell-plugin/assignment_logic_test.mjs` 14 assertions.

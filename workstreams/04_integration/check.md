@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> 67/67 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> 69/69 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
 > broken, plugin `haven.wallpaper` installed and enabled live. Current
 > screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
 > (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
@@ -11,7 +11,8 @@ pass
 > format-true thumbnails; round 3: one tile scale for 16:9/9:16, flipped;
 > round 4: Aether theme palette extraction + Omarchy theme apply; round 6:
 > theme mixer pending picks; round 7: per-target Load more memory +
-> bounded GPU thumbnail working set).
+> bounded GPU thumbnail working set; round 8: Apply theme applies pending
+> wallpapers + per-display Set never global-fallbacks + plugin live).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -479,3 +480,116 @@ Evidence:
   palette). `shots/target-hdmi.png` retaken as well.
 - `_tools/run.sh monitors` → `HDMI-A-2 3840×2160 landscape 21wypm`,
   `DP-4 1440×2560 portrait  yqwexx` (live user state preserved).
+
+---
+
+## Round 8 (2026-12-28): Apply theme applies picks + per-display Set non-overwrite + live plugin
+
+Follow-up from the user testing Round 7 (`9370a71`): `Apply theme` only changed
+colors and ignored pending display choices; `Set for DP-4` overwrote HDMI-A-2
+because `haven.wallpaper` was not installed and `apply_display` fell back to
+global `omarchy theme bg set`.
+
+Changes:
+1. **Apply theme applies pending wallpapers first.**
+   - `src/ui/state.blood`: `PendingPick { display_index, name, monitor,
+     wallpaper }`, `App.pending_picks()` (current monitors with a pending
+     choice, in order; unchosen displays omitted), and
+     `App.finish_apply_theme_picks(theme_ok, theme_text, applied, failures)`
+     (clears `theme_busy`; success copy `Saved new theme — haven` without
+     picks or `Saved new theme — haven · wallpapers set on <labels>` with
+     picks; partial/theme/both failures are `Bad` and list applied labels,
+     theme error and failed `"<display>: <error>"` entries).
+   - `src/ui/runtime.blood` `.RunThemeApply`: loops picks and calls
+     `haven.core.apply.apply_display` (collecting failures; successes update
+     `assignments`, choice, library/thumb state), then calls
+     `haven.core.theme.apply_theme(..., false)` with
+     `OMARCHY_THEME_SKIP_BACKGROUND=1` so the wallpapers stay, then
+     `fix_theme_source()` + `ensure_theme_palette(mut cmds)` after busy clears
+     so picks that became downloaded Local files re-key the palette. Busy stays
+     `Applying theme…` until the whole sequence finishes.
+2. **Single-display Set never overwrites the other monitor.**
+   - `src/core/apply.blood`: new `single_display_unavailable(display_label)`
+     and pure `DisplayApplyPlan`/`display_apply_plan(service_ok, label)`.
+     `apply_display` now requires `service_available()` and fails before any
+     fetch/save/global call with `Per-display service isn't installed — can't
+     set <display> without changing the other display.`; no fallback to global
+     `omarchy theme bg set`. `apply_all` still clears assignments + sets global
+     and now also refreshes the per-display service after the global set.
+   - `src/ui/inspector.blood` + `src/core/cli.blood` warning copy updated to
+     `! per-display service not installed — single-display Set unavailable`.
+3. **Plugin reinstalled/enabled live + black-screen root cause hardened.**
+   - `shell-plugin/background/Background.qml` gained
+     `reloadDisplayedBackground()` (clears seen signature + bumps
+     `reloadVersion`, the BackgroundMedia `?v=` cache-buster) called from
+     `applyPendingTheme()` when no transition is active, the `refresh` IPC, and
+     `setSuspended(false)` (which also reloads assignments). This fixes the
+     in-place `current/theme` swap under `OMARCHY_THEME_SKIP_BACKGROUND=1`
+     where the displayed path is unchanged: `BackgroundMedia` could keep a
+     stale/failed pixmap and `recoverBackground` refuses the same path.
+   - Reinstalled plugin, enabled `haven.wallpaper` (stock `omarchy.background`
+     disabled), restarted the shell once with `omarchy-restart-shell` to clear
+     Quickshell's per-URL QML cache and load fresh code; shell returned ready
+     with assignments and both screens rendering.
+
+Tests/docs:
+- `tests/core_tests.blood` +1: `display_apply_plan` true/false + error copy;
+  `store.set_assignment` for DP-4 leaves HDMI-A-2's assignment untouched and
+  persists both.
+- `tests/ui_shell_tests.blood` +1: `pending_picks` order and omission of
+  unchosen displays; `finish_apply_theme_picks` success (no picks/exact copy
+  and both labels), partial wallpaper failure, theme failure after wallpaper
+  success, both fail, and busy lifecycle (second apply blocked).
+- Docs/contracts: `_shared/design/DESIGN.md` (§1, §5.3, §7, §8, §9),
+  `_shared/contracts/MODEL.md` (core apply API, plugin notes, 02_ui_shell,
+  round 8), `_shared/research/OMARCHY.md` (capability/no-fallback + reload
+  diagnosis), `README.md`, `CHANGELOG.md`.
+
+Live verification (this machine):
+- `omarchy plugin list` → `omarchy.background disabled`, `haven.wallpaper
+  enabled`; `omarchy-shell background assignments` → both assignments JSON
+  (`DP-4`/serial k82j5m, `HDMI-A-2`/serial ogv5q9); `_tools/install-plugin.sh`
+  validated manifest + qmllint clean; `node shell-plugin/assignment_logic_test.mjs`
+  → `ok assignment logic: 14 assertions`.
+- Single-display non-overwrite: `_tools/run.sh set 21wypm --display DP-4`
+  updated only DP-4 keys in `~/.config/haven/backgrounds.json` (HDMI-A-2/serial
+  stayed `ogv5q9`); `grim` screenshot inspected showed DP-4 on 21wypm while
+  HDMI-A-2 stayed ogv5q9; original `backgrounds.json` restored and refreshed.
+- Unavailable-service error: with a fake `omarchy-shell` on PATH returning 1
+  for `background assignments`, `_tools/run.sh set 21wypm --display HDMI-A-2`
+  printed `haven: Per-display service isn't installed — can't set HDMI-A-2
+  without changing the other display.`, exit 1, and `backgrounds.json` was
+  byte-identical afterwards.
+- Apply theme with plugin active: `_tools/run.sh theme --display DP-4` updated
+  `~/.config/omarchy/themes/haven/colors.toml`; `grim` inspected afterwards
+  showed both displays still rendering their assigned wallpapers (no black
+  screen), assignments JSON unchanged. (`omarchy theme set` restarted the
+  opencode server as expected; desktop unaffected.)
+- Reload/global-fallback live check with the new plugin code: temporarily
+  emptied assignments + refresh → both screens showed the global yqwexx.png;
+  swapped the file at the same theme-background path to ogv5q9.jpg + refresh →
+  both screens updated to ogv5q9 (cache-buster works); restored original
+  theme-background bytes (`cmp` ok) and original assignments + refresh.
+- Clear fallback live check: removed DP-4 keys + refresh → DP-4 fell back to
+  the global yqwexx.png while HDMI-A-2 kept its `ogv5q9` assignment; original
+  `backgrounds.json` restored + refresh.
+- Desktop state: user's `~/.config/omarchy/themes/haven` and both display
+  assignments (`k82j5m` DP-4, `ogv5q9` HDMI-A-2) preserved; theme `haven`
+  remains active. Note: DP-4 physically hotplug-disconnected at 04:40
+  (`/sys/class/drm/card2-DP-4/status` disconnected; Hyprland hotplug event) —
+  not caused by Haven; its assignment remains saved and the plugin will render
+  it on reconnect. HDMI-A-2 remains working with its assigned wallpaper.
+
+Gate:
+- `_tools/check.sh` → `ok: check`
+- `_tools/test.sh` → 69 picked, 69 passed, 0 failed, 0 skipped, 0 refused
+  (model 3, core 34, shell 21, cards 11)
+- `_tools/build.sh` → `ok: built haven.main -> bin/haven`
+- `_tools/install.sh` → installed `~/.local/bin/haven`, icon and desktop entry
+- `python3 -I _tools/links.py` → 22 files, 36 links and inputs, 0 broken
+- `_tools/install-plugin.sh` → manifest validate + qmllint clean, installed
+- `node shell-plugin/assignment_logic_test.mjs` → `ok assignment logic: 14 assertions`
+- `_tools/look.sh /tmp/opencode/haven-round8.png 5` inspected: service line now
+  `✓ per-display service active`; display chip `HDMI-A-2 3840×2160 · ogv5q9`;
+  populated masonry/inspector/theme block render normally (only HDMI present
+  at that moment because DP-4 was disconnected).

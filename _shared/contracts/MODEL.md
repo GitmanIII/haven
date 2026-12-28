@@ -164,16 +164,28 @@ or `e => e.text`? — catch variant or `ee => ee.text`; check language guide).
 - `@derive(Eq) pub struct ApplyOutcome { pub path: str, pub display_label: str,
   pub per_screen: bool, pub used_fallback: bool, pub assignments:
   haven.model.AssignmentFile }`
+- `pub fn single_display_unavailable(display_label: str) -> str` — readable
+  single-display error:
+  `Per-display service isn't installed — can't set <display> without changing
+  the other display.`
+- `DisplayApplyPlan { error, per_screen }` +
+  `pub fn display_apply_plan(service_ok: bool, display_label: str) -> DisplayApplyPlan`
+  — pure decision (`service_ok` → empty error + `per_screen=true`; else the
+  readable error + `per_screen=false`).
 - `pub fn apply_display(m: haven.model.Monitor, w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome fails { haven.model.CoreError }`
-  — fetch image; load assignments; set both keys; save backgrounds.json; if
-  `service_available()`: `omarchy-shell -q background refresh` (per_screen=true,
-  used_fallback=false); else: `omarchy theme bg set <path>` (used_fallback=true,
-  per_screen=false; keep the saved assignment too so installing the plugin
-  later picks it up); display_label = `m.name`; returns outcome.
+  — **requires** `service_available()`: when unavailable fail with
+  `single_display_unavailable(m.name)` before fetching/saving/writing anything
+  (never call global `omarchy theme bg set`, which would overwrite the other
+  display); otherwise fetch image, load assignments, set both keys, save
+  backgrounds.json, `omarchy-shell -q background refresh` (per_screen=true,
+  used_fallback=false); display_label = `m.name`; returns outcome. Other
+  displays' assignment entries are untouched.
 - `pub fn apply_all(w: haven.model.Wallpaper, cfg: haven.model.Config) -> ApplyOutcome fails { haven.model.CoreError }`
   — fetch image; clear all assignments + save; `omarchy theme bg set <path>`
-  (fallback `omarchy-shell -q background set <path>`); display_label = "all
-  displays"; per_screen = service_available(); used_fallback=false.
+  (fallback `omarchy-shell -q background set <path>`); then
+  `omarchy-shell -q background refresh` so a file watcher lag doesn't keep old
+  assignments; display_label = "all displays"; per_screen =
+  service_available(); used_fallback=false.
 - `pub fn clear_display(m: haven.model.Monitor) -> haven.model.AssignmentFile fails { haven.model.CoreError }`
   — clear keys for m, save, `omarchy-shell -q background refresh`; returns file.
 - `pub fn download_only(w: haven.model.Wallpaper, cfg: haven.model.Config) -> str fails { haven.model.CoreError }`
@@ -524,7 +536,8 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     `theme_loading` or `theme_palette.len() < 16`; else busy true, clear status,
     true.
   - `App.finish_apply_theme(mut s, ok: bool, text: str)` — busy false, status
-    Good/Bad with text.
+    Good/Bad with text (compatibility wrapper around
+    `finish_apply_theme_picks(ok, text, [], [])`; see round 8 below).
   - `App.inspector_vm` copies the five new `InspectorVm` fields from state.
 - `src/ui/runtime.blood`:
   - Startup (first `.Tick`, after monitors/assignments load): honour dev hook
@@ -540,9 +553,11 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     `finish_theme_extract(key, palette)`, Err text → `fail_theme_extract(text)`.
     (Extraction is synchronous in `.RunThemeExtract`, always scheduled after a
     painted loading state.)
-  - `.RunThemeApply` → call `haven.core.theme.apply_theme(s.theme_palette.clone(),
-    false)`; Ok name → `finish_apply_theme(true, "Saved new theme — haven")`, Err
-    text → `finish_apply_theme(false, text)`.
+  - `.RunThemeApply` → apply every pending display pick first via
+    `haven.core.apply.apply_display` (failures collected; unchosen displays
+    untouched), then `haven.core.theme.apply_theme(s.theme_palette.clone(),
+    false)`; finish through `finish_apply_theme_picks` and refresh
+    palette/source (see round 8 below for exact status rules).
   - Pending choices: `.Select(ix)` with a display target records `ix`'s
     wallpaper as that display's choice (without applying/downloading) and
     refreshes the palette; `.Target` reselects the target display's choice;
@@ -552,6 +567,20 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     format-true thumbnails for non-local chosen wallpapers before extracting.
     Display chip shows the pending choice id in accent until applied (success
     green); card `assigned` covers pending choices.
+  - Apply theme applies picks: `PendingPick { display_index, name, monitor,
+    wallpaper }` + `App.pending_picks()` returns every monitor with a pending
+    choice in monitor order (unchosen displays omitted). `.RunThemeApply`
+    loops the picks: `apply_display` each (failures collected readably as
+    `"<display>: <error>"`; successes update `assignments`, choice, library and
+    thumb state), then `theme.apply_theme(palette, false)` with
+    `OMARCHY_THEME_SKIP_BACKGROUND=1`, then `fix_theme_source()` +
+    `ensure_theme_palette(cmds)` after busy clears (picks that became Local
+    re-key the palette). `App.finish_apply_theme_picks(theme_ok, theme_text,
+    applied, failures)` clears `theme_busy` and composes the status: no picks
+    keeps `Saved new theme — haven`; picks add
+    `· wallpapers set on <labels>`; partial/full failures are `Bad` and include
+    both the theme result and failed `"<display>: <error>"` entries.
+    `finish_apply_theme(ok, text)` delegates to it with empty lists.
   - After `.RunApply` / `.RunClearDisplay` success and `.Refresh`, call
     `fix_theme_source` + `ensure_theme_palette(mut cmds)` so changed display
     wallpapers refresh the palette (cache hit is instant; changed path triggers
@@ -603,6 +632,27 @@ and `tests/ui_shell_tests.blood` (lead as integrator after worker handoff):
 - Tests: shell tests +3 (pagination/target memory + dedupe + append cancel;
   image windowing/geometry/candidate/pinning/reconcile; headless Scene wheel
   scroll reports `results_scroll_id()` offset).
+
+### Follow-up: Apply theme applies picks + single-display non-overwrite (2026-12-28, lead round 8)
+
+- `src/core/apply.blood`: added `single_display_unavailable`,
+  `DisplayApplyPlan`/`display_apply_plan`; `apply_display` now fails when the
+  per-display service is unavailable instead of falling back to global
+  `omarchy theme bg set`; `apply_all` refreshes the background service after the
+  global set. `src/core/cli.blood` fallback warning copy updated (branch remains
+  for the `set_output` helper/tests).
+- `src/ui/state.blood` + `src/ui/runtime.blood`: `PendingPick`/`pending_picks`
+  and `finish_apply_theme_picks`; `.RunThemeApply` applies all pending display
+  picks first, then applies the theme, reports partial failures and refreshes
+  theme palette/source. `src/ui/inspector.blood` service warning copy updated to
+  `! per-display service not installed — single-display Set unavailable`.
+- `shell-plugin/background/Background.qml`: `reloadDisplayedBackground()`
+  cache-buster reload for in-place theme file swaps, invoked from
+  `applyPendingTheme`, `refresh` IPC and unsuspend; `refresh` reloads
+  assignments too. Plugin remains `haven.wallpaper` with stock IPC behavior.
+- Tests: core +1 (single-display plan/no fallback + set_assignment preserving
+  the other display), shell +1 (pending picks order/omission + finish statuses
+  for success/partial/theme failure/both failure + busy lifecycle); 69 total.
 
 ## Entry wiring (lead, at integration)
 

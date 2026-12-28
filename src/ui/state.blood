@@ -1392,6 +1392,35 @@ pub fn App.clear_status(mut s: App) {
 // Theme palette state + extraction/apply transitions
 // ---------------------------------------------------------------------------
 
+/// One display's pending wallpaper choice that `Apply theme` will set.
+pub struct PendingPick {
+    pub display_index: u64
+    pub name: str
+    pub monitor: haven.model.Monitor
+    pub wallpaper: haven.model.Wallpaper
+}
+
+/// Pending choices for every monitor that has one, in monitor order. Displays
+/// without a pending choice are omitted (left untouched by `Apply theme`).
+pub fn App.pending_picks(s: App) -> Vec<PendingPick> {
+    let out: Vec<PendingPick> = []
+    for i in 0..s.monitors.len() {
+        let m = s.monitors[i].clone()
+        match s.choice_for(m.clone()) {
+            .Some(w) => if w.id.len() > 0u64 {
+                out.push(PendingPick {
+                    display_index: i + 1u64
+                    name: m.name.clone()
+                    monitor: m.clone()
+                    wallpaper: w.clone()
+                })
+            },
+            .None => {}
+        }
+    }
+    out
+}
+
 pub fn App.fix_theme_source(mut s: App) {
     match s.theme_source {
         .Display(i) => {
@@ -1529,7 +1558,44 @@ pub fn App.begin_apply_theme(mut s: App) -> bool {
 }
 
 pub fn App.finish_apply_theme(mut s: App, ok: bool, text: str) {
+    s.finish_apply_theme_picks(ok, text, [], [])
+}
+
+/// Finish `Apply theme` after applying pending display wallpapers and the
+/// theme. `applied` are the display labels whose wallpaper was set; `failures`
+/// are readable `"<display>: <error>"` entries. Busy clears and the status line
+/// reports success or readable partial/full failure.
+pub fn App.finish_apply_theme_picks(mut s: App, theme_ok: bool, theme_text: str, applied: Vec<str>, failures: Vec<str>) {
     s.theme_busy = false
+    let applied_txt = std.text.join(applied, ", ")
+    let fail_txt = std.text.join(failures, "; ")
+    let any_fail = failures.len() > 0u64
+    let msg = if theme_ok && !any_fail {
+        if applied.len() == 0u64 {
+            theme_text.clone()
+        } else {
+            "${theme_text} · wallpapers set on ${applied_txt}"
+        }
+    } else if theme_ok && any_fail {
+        if applied.len() == 0u64 {
+            "${theme_text}; wallpaper set failed: ${fail_txt}"
+        } else {
+            "${theme_text} · wallpapers set on ${applied_txt}; failed: ${fail_txt}"
+        }
+    } else if !theme_ok && !any_fail {
+        if applied.len() == 0u64 {
+            theme_text.clone()
+        } else {
+            "Wallpapers set on ${applied_txt}, but ${theme_text}"
+        }
+    } else {
+        if applied.len() == 0u64 {
+            "${theme_text}; wallpaper set failed: ${fail_txt}"
+        } else {
+            "Wallpapers set on ${applied_txt}, but ${theme_text}; failed: ${fail_txt}"
+        }
+    }
+    let ok = theme_ok && !any_fail
     let kind = if ok { haven.model.StatusKind.Good } else { haven.model.StatusKind.Bad }
-    s.set_status(kind, text)
+    s.set_status(kind, msg)
 }

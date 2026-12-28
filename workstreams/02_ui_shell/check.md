@@ -130,3 +130,20 @@ Re-verified in `workstreams/04_integration/check.md`.
   chips show pending ids in accent; card `assigned` covers pending picks.
 - Verification: `_tools/check.sh` clean, `_tools/test.sh` 64/64 (including new
   pending-choice test), `_tools/build.sh` ok, app screenshot inspected.
+
+## Round 8 follow-up (2026-12-28, lead)
+
+- `src/ui/state.blood`: `PendingPick`, `App.pending_picks()`,
+  `App.finish_apply_theme_picks(...)` (status composition for theme success +
+  applied labels, partial wallpaper failure, theme failure, both failure;
+  clears `theme_busy`; `finish_apply_theme` delegates with empty lists).
+- `src/ui/runtime.blood`: `.RunThemeApply` applies every pending pick through
+  `core.apply.apply_display` first (collecting readable failures, updating
+  assignments/choice/library/thumb state), then `core.theme.apply_theme` with
+  `OMARCHY_THEME_SKIP_BACKGROUND=1`, finishes via
+  `finish_apply_theme_picks`, then fixes theme source and refreshes the palette
+  after busy clears.
+- `tests/ui_shell_tests.blood` +1: pending picks ordering/omission, success/
+  partial/theme-failure/both-failure statuses, busy lifecycle; 69/69 total
+  (shell 21). Live verification and plugin/theme tests in
+  `workstreams/04_integration/check.md` round 8.
