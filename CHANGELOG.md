@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Load more survives display switches** — each display target (and
+  `All displays`) remembers its last loaded search pages for the current
+  query, so switching monitors and back restores pages added with `Load more`
+  and reselects that display's pending choice (including choices picked from a
+  later page). Paging appends now dedupe by id, a fresh query cancels any
+  pending append, and `Refresh` clears the target memory.
+- **No more greyed-out cards after loading many pages** — thumbnails are now a
+  bounded working set around the results scroll viewport (plus the selected
+  wallpaper and assigned display wallpapers). Images scrolled out of range are
+  released from the GPU with `Window.release_image` and re-decoded on return,
+  keeping Haven well under the UI host's 256-image table instead of running
+  out of slots after ~10 pages.
 - **Theme mixer pending picks** — clicking a card while a display is the target
   remembers it as that display's pending choice without downloading or applying
   it. The display chip shows the pending id in accent, switching displays

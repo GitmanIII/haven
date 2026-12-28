@@ -6,6 +6,12 @@ namespace haven.ui.widgets
 pub const RAIL_TOTAL: f32 = 73.0
 pub const INSPECTOR_TOTAL: f32 = 337.0
 
+/// Stable node id of the scrollable results area (used between turns to read
+/// the live scroll offset for the thumbnail working set).
+pub fn results_scroll_id() -> ui.Id {
+    ui.key("root").child("main").child("split").child("center").child("results_scroll")
+}
+
 priv fn semibold(scale: f32) -> ui.Font {
     ui.Font { scale, face: ui.FACE_SEMIBOLD }
 }

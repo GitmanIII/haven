@@ -21,7 +21,12 @@ orientation, and sets a different wallpaper per monitor.
 
 - **Browses Wallhaven** with query, 12 color swatches, sort (Latest, Relevance,
   Top, Views, Favorites, Random), purity (SFW / Sketchy / NSFW), categories
-  (All / General / Anime / People), and "Load more" pagination.
+  (All / General / Anime / People), and "Load more" pagination. Each display
+  target remembers its loaded pages for the current query, so switching
+  monitors and back restores the extended view and that display's pending
+  choice (including cards picked from a later page). Thumbnails use a bounded
+  GPU working set around the visible masonry, so loading many pages never
+  exhausts image slots or greys cards out.
 - **Mirrors your displays.** The display strip lists every enabled Hyprland
   monitor with its effective resolution and orientation — e.g. `HDMI-A-2
   3840×2160 landscape` and `DP-4 1440×2560 portrait` on a rotated panel. Pick a
@@ -106,6 +111,14 @@ orientation, and sets a different wallpaper per monitor.
   `omarchy theme bg set`, `omarchy-shell background …`). No background daemon of
   Haven's own; the Quickshell plugin is the only long-running piece and lives in
   Omarchy's shell.
+
+The shell (`src/ui/state.blood`, `runtime.blood`, `widgets.blood`) keeps
+per-target search memories (loaded pages + meta + seed for each query
+signature) and a bounded GPU thumbnail working set: only cards near the
+results scroll viewport (plus the selected and assigned wallpapers) hold
+uploaded `ui.ImageId`s; scrolled-away textures are released with
+`sh.release_image` and re-decoded on return, staying under the UI host's
+256-image limit.
 
 The design (tokens, layout, copy, monitor rules, acceptance) is
 `_shared/design/DESIGN.md`; module ownership and interfaces are
@@ -324,7 +337,7 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 63 tests: model, core, shell, cards
+_tools/test.sh                                    # 67 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
@@ -345,7 +358,10 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
 ## Limits & notes
 
 - Blood is early pre-alpha (0.0.25); the UI uses `ui` / `ui.app` with uploaded
-  thumbnails (`Runner.with_window` + `sh.upload_image`).
+  thumbnails (`Runner.with_window` + `sh.upload_image`). The UI host's GPU image
+  table holds at most 256 textures, so Haven releases offscreen thumbnails as
+  you scroll and re-decodes them when they come back into range (a brief
+  placeholder can appear while a newly scrolled-in card loads its thumbnail).
 - Downloads and applies run synchronously in the UI turn after painting a busy
   state; a full wallpaper download can pause the window for a second or two
   depending on the connection.

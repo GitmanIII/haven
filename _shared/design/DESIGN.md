@@ -235,7 +235,10 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   Default source is `Mixed`. Clicking a card while a display is the target
   records that wallpaper as the display's pending choice without downloading or
   applying it; switching target reselects that display's pending choice, and a
-  fresh search re-selects it when present. The palette source for a display is
+  fresh search re-selects it when present. Switching back to a display target
+  (or `All displays`) restores the pages previously loaded there with
+  `Load more` for the same query, so a pending choice picked from a later page
+  is still visible and selected. The palette source for a display is
   its pending choice (downloaded full file when Local, else its format-true
   thumbnail, fetched before extraction), then its assigned wallpaper path, or
   the global Omarchy background when unassigned. `Mixed` blends each display's
@@ -311,6 +314,21 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   changes (while tab is Wallhaven or All), `.Refresh`. Not on every keystroke
   in Wallhaven tab (Enter only). Local/Favorites/All client-side filtering is
   live on `QueryEdited`.
+- Each target (`All displays`, monitor 1, monitor 2, …) remembers its loaded
+  search results and `meta` for the current query signature (query text, color,
+  categories, purity, sort, resolution mode, target). Switching target
+  restores that memory when the signature matches (including pages appended
+  with `Load more`, and reselecting the target's pending choice); otherwise it
+  runs a fresh page-1 search. `Load more` appends the next page deduped by id
+  and updates the memory; a fresh query cancels a pending append; `Refresh`
+  clears the memory.
+- `Load more` results extend the masonry without exhausting GPU images:
+  thumbnails are fetched, decoded and kept on the GPU only for cards in and
+  around the current results scroll viewport (plus the selected wallpaper and
+  assigned display wallpapers). Images that scroll outside that working set
+  are released via `Window.release_image` and re-decoded when they return,
+  staying below the UI host's 256-image limit (the working set is capped at
+  180), so old pages never accumulate into grey placeholders.
 - Rail navigation: `Nav.Wallpapers` → `tab = All` (rebuild lists; selection is
   kept by id when still visible, else first visible); `Nav.Favorites` → `tab =
   Favorites`. Neither re-runs the search.
@@ -370,7 +388,9 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    `resolutions=3840x2160,1440x2560`; portrait results render as narrow
    portrait tiles of the same size as the landscape tiles (flipped), in 5
    columns at M instead of 3.
-4. Search "mountains" + Enter updates counts; Load more appends page 2.
+4. Search "mountains" + Enter updates counts; Load more appends page 2
+   (deduped) and further Load more presses keep loading pages without card
+   thumbnails turning grey; scrolling back/forth keeps thumbnails populated.
 5. Heart toggles Favorites tab; Local shows downloaded wallpapers; All merges
    with dedupe. From the Favorites tab, pressing rail Wallpapers lands on All;
    pressing Favorites lands on Favorites; there is no Displays item.
@@ -385,7 +405,9 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    HDMI-A-2 and then a card for DP-4 remembers both pending choices (display
    chips show the pending id in accent, cards show a dot), reselects each
    display's choice when switching targets, and makes `Mixed` blend the two
-   chosen wallpapers without applying either. Selecting a display extracts that
+   chosen wallpapers without applying either. Choices picked from pages
+   loaded with `Load more` survive switching monitors and back (the loaded
+   pages return and the chosen card is selected again). Selecting a display extracts that
    display's chosen/current wallpaper palette. `Apply theme` writes a new user
    theme `~/.config/omarchy/themes/haven/colors.toml` (never a stock theme),
    runs `omarchy theme set haven` without touching wallpapers, and reports

@@ -4,6 +4,31 @@ namespace haven.ui.state
 // Owned by workstream 02_ui_shell. Core calls are synchronous; runtime.blood
 // schedules them behind painted busy states and owns all IO.
 
+// The UI host allows at most 256 uploaded images per window (MAX_IMAGES in
+// wgpu_linux.c); keep a safe working-set budget and release thumbnails that
+// scroll well outside the viewport so Load more never exhausts texture slots.
+pub const IMAGE_WINDOW_MAX: u64 = 180u64
+const IMAGE_WINDOW_MARGIN: f32 = 900.0
+const IMAGE_CARD_CHROME_H: f32 = 80.0
+const IMAGE_CARD_GAP: f32 = 14.0
+const IMAGE_RAIL_W: f32 = 73.0
+const IMAGE_INSPECTOR_W: f32 = 337.0
+const IMAGE_TOP_BAR_H: f32 = 60.0
+const IMAGE_DISPLAY_STRIP_H: f32 = 48.0
+const IMAGE_FILTER_BAR_H: f32 = 52.0
+const IMAGE_CENTER_PAD_W: f32 = 32.0
+const IMAGE_GRID_PAD_TOP: f32 = 16.0
+
+/// Per-target search memory: switching back to a display (or All displays)
+/// restores the pages loaded via "Load more" for the same query, so a pending
+/// choice chosen from a later page is still visible and selected.
+pub struct TargetSearch {
+    pub signature: str = ""
+    pub results: Vec<haven.model.Wallpaper> = []
+    pub meta: haven.model.SearchMeta = haven.model.SearchMeta {}
+    pub seed: str = ""
+}
+
 pub struct App {
     // Startup + environment
     pub started: bool = false
@@ -16,6 +41,8 @@ pub struct App {
     // Choosing a card for a display does not download or apply it; Mixed/Display
     // theme extraction uses these picks before the applied assignments.
     pub choices: Map<str, haven.model.Wallpaper> = Map.new<str, haven.model.Wallpaper>()
+    // Last loaded search results per target key ("0" = All displays, "i" = monitor i+1).
+    pub target_searches: Map<str, TargetSearch> = Map.new<str, TargetSearch>()
 
     // Navigation + query controls
     pub tab: haven.ui.msg.SourceTab = haven.ui.msg.SourceTab.Wallhaven
@@ -67,6 +94,12 @@ pub struct App {
     pub thumb_failed: Map<str, bool> = Map.new<str, bool>()
     pub palette_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
     pub tick_armed: bool = false
+    // Live window viewport + results scroll offset, read between turns by
+    // runtime.blood so only thumbnails near the visible masonry window hold
+    // GPU image slots (the UI host caps uploaded images at 256).
+    pub scroll_y: f32 = 0.0
+    pub viewport_w: f32 = 1440.0
+    pub viewport_h: f32 = 900.0
 
     // Theme palette (Aether extraction from display wallpapers)
     pub theme_source: haven.model.PaletteSource = haven.model.PaletteSource.Mixed
@@ -582,6 +615,8 @@ pub fn App.schedule_detail(mut s: App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) {
 
 pub fn App.begin_query(mut s: App) {
     s.loading = true
+    s.loading_more = false
+    s.pending_append = false
     s.error_text = ""
 }
 
@@ -593,12 +628,102 @@ pub fn App.active_filter(s: App) -> bool {
 // Search results + details + favorites
 // ---------------------------------------------------------------------------
 
+priv fn res_mode_code(m: haven.model.ResMode) -> str {
+    match m {
+        .AtLeast => "atleast"
+        .Exact => "exact"
+        .Any => "any"
+    }
+}
+
+/// Stable identity of the current query and target independent of page/seed;
+/// cached results are restored only when the signature matches.
+pub fn App.query_signature(s: App) -> str {
+    let q = s.query_of(1u64)
+    "t${q.target}|${q.text}|${q.color}|${q.cats}|${haven.model.purity_code(q.purity)}|${haven.model.sort_code(q.sorting)}|${res_mode_code(q.res_mode)}"
+}
+
+fn App.target_search_key(s: App) -> str {
+    "${s.target}"
+}
+
+pub fn App.clear_search_memory(mut s: App) {
+    s.target_searches = Map.new<str, TargetSearch>()
+}
+
+/// Save the current results/meta for this target so switching displays away
+/// and back remembers the loaded pages (Load more) and pending choices.
+pub fn App.store_search_snapshot(mut s: App) {
+    let entry = TargetSearch {
+        signature: s.query_signature()
+        results: s.results.clone()
+        meta: s.meta.clone()
+        seed: s.seed.clone()
+    }
+    s.target_searches.insert(s.target_search_key(), entry)
+}
+
+/// Refresh an existing snapshot for the current target after detail fields
+/// (tags/colors) were merged into `results`; never creates an empty snapshot.
+pub fn App.sync_search_snapshot(mut s: App) {
+    let key = s.target_search_key()
+    let matches = match s.target_searches.get_cloned_str(key.clone()) {
+        .Some(e) => e.signature == s.query_signature()
+        .None => false
+    }
+    if matches {
+        let entry = TargetSearch {
+            signature: s.query_signature()
+            results: s.results.clone()
+            meta: s.meta.clone()
+            seed: s.seed.clone()
+        }
+        s.target_searches.insert(key, entry)
+    }
+}
+
+/// Restore this target's previously loaded search pages when the current
+/// query signature matches. Returns true when the cached view was applied
+/// (no network search needed); reselects the target's pending choice if any.
+pub fn App.restore_target_search(mut s: App) -> bool {
+    let entry = match s.target_searches.get_cloned_str(s.target_search_key()) {
+        .Some(e) => e
+        .None => return false,
+    }
+    if entry.signature != s.query_signature() {
+        return false
+    }
+    s.results = entry.results.clone()
+    s.meta = entry.meta
+    s.seed = entry.seed.clone()
+    s.loading = false
+    s.loading_more = false
+    s.pending_append = false
+    s.error_text = ""
+    s.loaded_once = true
+    s.rebuild_preserve()
+    let _ = s.prefer_choice_selection()
+    true
+}
+
+fn App.results_has_id(s: App, id: str) -> bool {
+    for w in s.results {
+        if w.id == id {
+            return true
+        }
+    }
+    false
+}
+
 pub fn App.apply_search_result(mut s: App, move res: haven.model.SearchResult, append: bool) {
     if !append {
         s.results = []
     }
     let meta = res.meta
     for w in move res.items {
+        if append && s.results_has_id(w.id) {
+            continue
+        }
         s.results.push(move w)
     }
     s.meta = meta
@@ -607,20 +732,25 @@ pub fn App.apply_search_result(mut s: App, move res: haven.model.SearchResult, a
     }
     s.loading = false
     s.loading_more = false
+    s.pending_append = false
     s.error_text = ""
     s.loaded_once = true
     s.rebuild_preserve()
     let _ = s.prefer_choice_selection()
+    s.store_search_snapshot()
 }
 
 pub fn App.apply_search_error(mut s: App, text: str, append: bool) {
     s.loading = false
     s.loading_more = false
+    s.pending_append = false
     if append && s.results.len() > 0 {
         s.status_kind = haven.model.StatusKind.Bad
         s.status_text = text.clone()
         return
     }
+    let key = s.target_search_key()
+    let _ = s.target_searches.remove(key)
     s.error_text = text.clone()
     s.results = []
     s.meta = haven.model.SearchMeta {}
@@ -665,6 +795,7 @@ pub fn App.merge_detail(mut s: App, d: haven.model.Wallpaper) {
     if s.tab is .Wallhaven {
         s.all_items = s.results.clone()
     }
+    s.sync_search_snapshot()
 }
 
 pub fn App.toggle_favorite_at(mut s: App, ix: u64) -> bool {
@@ -763,6 +894,156 @@ pub fn App.image_of(s: App, id: str) -> ui.ImageId {
     }
 }
 
+/// Image-box height for a wallpaper at the shared long side `img_long`; mirrors
+/// cards.card_image_size so the image window follows the real masonry.
+pub fn card_image_h(w: i64, h: i64, img_long: f32) -> f32 {
+    let l = std.num.max<f32>(1.0, img_long)
+    if w <= 0i64 || h <= 0i64 {
+        return l * 0.5625
+    }
+    let fw = w.to_f32()
+    let fh = h.to_f32()
+    if fh > fw {
+        l
+    } else {
+        let f = std.num.max<f32>(0.54, std.num.min<f32>(1.0, fh / fw))
+        l * f
+    }
+}
+
+/// Same layout geometry as grid_layout(cards) but derived straight from
+/// `all_items`/`visible` without building card view models.
+pub fn App.visible_geometry(s: App, avail: f32) -> GridGeometry {
+    let any = false
+    let all_portrait = true
+    let k: u64 = 0u64
+    while k < s.visible.len() {
+        let ix = s.visible[k]
+        if ix < s.all_items.len() {
+            let w = s.all_items[ix].width
+            let h = s.all_items[ix].height
+            if w > 0i64 && h > 0i64 {
+                any = true
+                if h <= w {
+                    all_portrait = false
+                }
+            }
+        }
+        k += 1u64
+    }
+    let portrait = any && all_portrait
+    let base = grid_layout_hint(avail, s.card_size, portrait)
+    if !portrait {
+        return base
+    }
+    let factor: f32 = 0.5625
+    k = 0u64
+    while k < s.visible.len() {
+        let ix = s.visible[k]
+        if ix < s.all_items.len() {
+            let w = s.all_items[ix].width
+            let h = s.all_items[ix].height
+            if w > 0i64 && h > 0i64 && h > w {
+                factor = std.num.max<f32>(factor, portrait_factor(w, h))
+            }
+        }
+        k += 1u64
+    }
+    let img_long = std.num.max<f32>(1.0, (base.col_w - 16.0) / factor)
+    GridGeometry { cols: base.cols, col_w: base.col_w, img_long: img_long, portrait: true }
+}
+
+/// Ids whose thumbnails should live on the GPU right now: cards in (and a
+/// margin around) the results scroll viewport, plus the selected wallpaper and
+/// every display's assigned wallpaper (needed by the inspector).
+pub fn App.image_window_ids(s: App) -> Map<str, bool> {
+    let out: Map<str, bool> = Map.new<str, bool>()
+    match s.selected_wallpaper() {
+        .Some(w) => if w.id.len() > 0 {
+            out.insert(w.id.clone(), true)
+        },
+        .None => {}
+    }
+    for m in s.monitors {
+        let aid = s.assigned_id(m)
+        if aid.len() > 0 {
+            out.insert(aid, true)
+        }
+    }
+    let avail = std.num.max<f32>(1.0, s.viewport_w - IMAGE_RAIL_W - IMAGE_INSPECTOR_W - IMAGE_CENTER_PAD_W)
+    let geom = s.visible_geometry(avail)
+    let n_cols = if geom.cols == 0u64 { 1u64 } else { geom.cols }
+    let strip = if s.monitors.len() > 0 { IMAGE_DISPLAY_STRIP_H } else { 0.0 }
+    let view_h = std.num.max<f32>(120.0, s.viewport_h - IMAGE_TOP_BAR_H - strip - IMAGE_FILTER_BAR_H)
+    let lo = s.scroll_y - IMAGE_WINDOW_MARGIN
+    let hi = s.scroll_y + view_h + IMAGE_WINDOW_MARGIN
+    let col_hs: Vec<f32> = []
+    for c in 0..n_cols {
+        col_hs.push(0.0)
+    }
+    let p: u64 = 0u64
+    while p < s.visible.len() {
+        let ix = s.visible[p]
+        if ix < s.all_items.len() {
+            let w = s.all_items[ix].clone()
+            let img_h = card_image_h(w.width, w.height, geom.img_long)
+            let card_h = img_h + IMAGE_CARD_CHROME_H
+            let c = p % n_cols
+            let top = IMAGE_GRID_PAD_TOP + col_hs[c]
+            col_hs[c] = col_hs[c] + card_h + IMAGE_CARD_GAP
+            if w.id.len() > 0 && top + card_h >= lo && top <= hi {
+                if out.len() < IMAGE_WINDOW_MAX && !out.contains(w.id) {
+                    out.insert(w.id.clone(), true)
+                }
+            }
+        }
+        p += 1u64
+    }
+    out
+}
+
+/// Drop GPU images (and pending decodes/failures) for wallpapers outside the
+/// current window; returns the image ids runtime must release on the window.
+pub fn App.reconcile_images(mut s: App) -> Vec<ui.ImageId> {
+    let wanted = s.image_window_ids()
+    let released: Vec<ui.ImageId> = []
+    let keys: Vec<str> = []
+    let kv = s.images.keys_view()
+    for i in 0..kv.len() {
+        keys.push(kv[i].clone())
+    }
+    for id in keys {
+        if !wanted.contains(id.clone()) {
+            match s.images.remove(id.clone()) {
+                .Some(img) => released.push(img),
+                .None => {}
+            }
+            let _ = s.decode_mark.remove(id.clone())
+        }
+    }
+    let dkeys: Vec<str> = []
+    let dv = s.decode_mark.keys_view()
+    for i in 0..dv.len() {
+        dkeys.push(dv[i].clone())
+    }
+    for id in dkeys {
+        if !wanted.contains(id.clone()) {
+            let _ = s.decode_mark.remove(id.clone())
+        }
+    }
+    let fkeys: Vec<str> = []
+    let fv = s.thumb_failed.keys_view()
+    for i in 0..fv.len() {
+        fkeys.push(fv[i].clone())
+    }
+    for id in fkeys {
+        if !wanted.contains(id.clone()) {
+            let _ = s.thumb_failed.remove(id.clone())
+        }
+    }
+    released
+}
+
 pub fn thumb_url(id: str) -> str {
     if id.len() < 2u64 {
         return ""
@@ -800,8 +1081,8 @@ pub fn App.is_assigned_to_target(s: App, id: str) -> bool {
     }
 }
 
-fn push_thumb_candidate(s: App, mut out: Vec<haven.model.Wallpaper>, mut seen: Map<str, bool>, w: haven.model.Wallpaper) {
-    if w.id.is_empty() || seen.contains(w.id) {
+fn push_thumb_candidate(s: App, wanted: Map<str, bool>, mut out: Vec<haven.model.Wallpaper>, mut seen: Map<str, bool>, w: haven.model.Wallpaper) {
+    if w.id.is_empty() || seen.contains(w.id) || !wanted.contains(w.id) {
         return
     }
     if s.images.contains(w.id) || s.decode_mark.contains(w.id) || s.thumb_failed.contains(w.id) {
@@ -815,19 +1096,24 @@ fn push_thumb_candidate(s: App, mut out: Vec<haven.model.Wallpaper>, mut seen: M
     out.push(cand)
 }
 
-/// Wallpapers whose thumbnails should be fetched/decoded next (visible grid,
-/// selected item, assigned display wallpapers), highest priority first.
+/// Wallpapers whose thumbnails should be fetched/decoded next (cards in the
+/// visible scroll window, selected item, assigned display wallpapers),
+/// highest priority first. Keeps the GPU image working set bounded.
 pub fn App.thumb_candidates(s: App) -> Vec<haven.model.Wallpaper> {
     let out: Vec<haven.model.Wallpaper> = []
     let seen: Map<str, bool> = Map.new<str, bool>()
+    let wanted = s.image_window_ids()
     for k in 0..s.visible.len() {
         let ix = s.visible[k]
         if ix < s.all_items.len() {
-            push_thumb_candidate(s, mut out, mut seen, s.all_items[ix].clone())
+            let w = s.all_items[ix].clone()
+            if wanted.contains(w.id) {
+                push_thumb_candidate(s, wanted, mut out, mut seen, w)
+            }
         }
     }
     match s.selected_wallpaper() {
-        .Some(w) => push_thumb_candidate(s, mut out, mut seen, w)
+        .Some(w) => push_thumb_candidate(s, wanted, mut out, mut seen, w)
         .None => {}
     }
     for m in s.monitors {
@@ -836,10 +1122,10 @@ pub fn App.thumb_candidates(s: App) -> Vec<haven.model.Wallpaper> {
             continue
         }
         match s.find_wallpaper(id) {
-            .Some(w) => push_thumb_candidate(s, mut out, mut seen, w)
+            .Some(w) => push_thumb_candidate(s, wanted, mut out, mut seen, w)
             .None => {
                 let synth = haven.model.Wallpaper { id: id.clone(), thumb_large: thumb_url(id) }
-                push_thumb_candidate(s, mut out, mut seen, synth)
+                push_thumb_candidate(s, wanted, mut out, mut seen, synth)
             }
         }
     }

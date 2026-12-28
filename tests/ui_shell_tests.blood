@@ -853,6 +853,204 @@ test "theme palette extraction scheduling, cache hit/miss and transitions" {
     }
 }
 
+test "pagination accumulates pages and target switching remembers choices" {
+    let s = sample_app()
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.target = 1u64
+    let p1: Vec<haven.model.Wallpaper> = []
+    p1.push(wall("h10001", 3840i64, 2160i64, [], []))
+    p1.push(wall("h10002", 3840i64, 2160i64, [], []))
+    s.apply_search_result(haven.model.SearchResult {
+        items: p1
+        meta: haven.model.SearchMeta { page: 1u64, last_page: 5u64, per_page: 24u64, total: 120u64, seed: "" }
+    }, false)
+    assert s.results.len() == 2u64 && s.meta.page == 1u64
+
+    let p2: Vec<haven.model.Wallpaper> = []
+    p2.push(wall("h20001", 3840i64, 2160i64, [], []))
+    p2.push(wall("h20002", 3840i64, 2160i64, [], []))
+    s.apply_search_result(haven.model.SearchResult {
+        items: p2
+        meta: haven.model.SearchMeta { page: 2u64, last_page: 5u64, per_page: 24u64, total: 120u64, seed: "" }
+    }, true)
+    assert s.results.len() == 4u64 && s.meta.page == 2u64
+
+    // A duplicate returned on a later page is not appended twice.
+    let p3: Vec<haven.model.Wallpaper> = []
+    p3.push(wall("h20001", 3840i64, 2160i64, [], []))
+    p3.push(wall("h30001", 3840i64, 2160i64, [], []))
+    s.apply_search_result(haven.model.SearchResult {
+        items: p3
+        meta: haven.model.SearchMeta { page: 3u64, last_page: 5u64, per_page: 24u64, total: 120u64, seed: "" }
+    }, true)
+    assert s.results.len() == 5u64 && s.meta.page == 3u64
+
+    // Choose a wallpaper from the loaded page 2 for HDMI-A-2.
+    let hdmi_ix = match s.find_visible_by_id("h20002") {
+        .Some(v) => v
+        .None => return
+    }
+    assert s.select_index(hdmi_ix)
+    assert s.choose_for_target(hdmi_ix)
+    assert s.selected_id() == "h20002"
+    assert s.choice_id(s.monitors[0u64].clone()) == "h20002"
+
+    // Switch to DP-4: a new target searches fresh (page 1 only) and remembers
+    // its own choice.
+    assert s.set_target(2u64)
+    assert !s.restore_target_search()
+    let dp1: Vec<haven.model.Wallpaper> = []
+    dp1.push(wall("d10001", 1440i64, 2560i64, [], []))
+    dp1.push(wall("d10002", 1440i64, 2560i64, [], []))
+    s.apply_search_result(haven.model.SearchResult {
+        items: dp1
+        meta: haven.model.SearchMeta { page: 1u64, last_page: 3u64, per_page: 24u64, total: 72u64, seed: "" }
+    }, false)
+    assert s.results[0u64].id == "d10001"
+    let dp_ix = match s.find_visible_by_id("d10002") {
+        .Some(v) => v
+        .None => return
+    }
+    assert s.select_index(dp_ix)
+    assert s.choose_for_target(dp_ix)
+    assert s.choice_id(s.monitors[1u64].clone()) == "d10002"
+
+    // Back to HDMI-A-2: its loaded pages and page-2 choice are restored.
+    assert s.set_target(1u64)
+    assert s.restore_target_search()
+    assert s.results.len() == 5u64 && s.meta.page == 3u64
+    assert s.selected_id() == "h20002"
+    assert s.find_visible_by_id("h20002") is .Some(_)
+    assert s.meta.last_page == 5u64
+
+    // Back to DP-4: its own page-1 results and choice are still remembered.
+    assert s.set_target(2u64)
+    assert s.restore_target_search()
+    assert s.results.len() == 2u64 && s.meta.page == 1u64
+    assert s.selected_id() == "d10002"
+
+    // Query signature mismatch (different resolution mode) must not restore
+    // another query's results for the same target.
+    assert s.set_target(1u64)
+    assert s.restore_target_search()
+    assert s.set_res_mode(haven.model.ResMode.Exact)
+    assert s.set_target(2u64)
+    assert !s.restore_target_search()
+
+    // A fresh query cancels any scheduled Load more append.
+    s.pending_append = true
+    s.loading_more = true
+    s.begin_query()
+    assert s.loading && !s.pending_append && !s.loading_more
+
+    // Refresh clears the per-target search memory.
+    s.clear_search_memory()
+    assert s.target_searches.len() == 0u64
+}
+
+test "image working set follows the masonry and stays bounded" {
+    let s = haven.ui.state.App {}
+    two_monitors(mut s)
+    for i in 0..300u64 {
+        s.results.push(wall("img${i}", 3840i64, 2160i64, [], []))
+    }
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.selected = .None
+    let top_ids = s.image_window_ids()
+    assert top_ids.len() > 0u64 && top_ids.len() <= haven.ui.state.IMAGE_WINDOW_MAX
+    assert top_ids.len() < 100u64
+    assert top_ids.contains("img0")
+    assert !top_ids.contains("img299")
+
+    // visible_geometry matches the render-side grid_layout exactly.
+    let cards = s.card_vms()
+    let gl = haven.ui.state.grid_layout(998.0, s.card_size, cards.view_of())
+    let vg = s.visible_geometry(998.0)
+    assert vg.cols == gl.cols && vg.portrait == gl.portrait
+    assert (vg.col_w - gl.col_w).abs() < 0.01
+    assert (vg.img_long - gl.img_long).abs() < 0.01
+    let lh = haven.ui.state.card_image_h(3840i64, 2160i64, 307.0)
+    let (_, ch) = haven.ui.cards.card_image_size(cards[0u64], 307.0)
+    assert (lh - ch).abs() < 0.001
+
+    let sp = haven.ui.state.App {}
+    sp.results.push(wall("port01", 1440i64, 2560i64, [], []))
+    sp.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    sp.selected = .None
+    let pc = sp.card_vms()
+    let pg = sp.visible_geometry(998.0)
+    let pgl = haven.ui.state.grid_layout(998.0, sp.card_size, pc.view_of())
+    assert pg.portrait && pgl.portrait
+    assert pg.cols == pgl.cols && (pg.img_long - pgl.img_long).abs() < 0.01
+    let ph = haven.ui.state.card_image_h(1440i64, 2560i64, 307.0)
+    let (_, pch) = haven.ui.cards.card_image_size(pc[0u64], 307.0)
+    assert (ph - pch).abs() < 0.001
+
+    // Scrolling to the last rows slides the window down: bottom cards become
+    // candidates, top cards leave it.
+    s.scroll_y = 26000.0
+    let bottom_ids = s.image_window_ids()
+    assert bottom_ids.contains("img299")
+    assert !bottom_ids.contains("img0")
+    assert bottom_ids.len() <= haven.ui.state.IMAGE_WINDOW_MAX
+    let cands = s.thumb_candidates()
+    assert cands.len() > 0u64 && cands.len() <= haven.ui.state.IMAGE_WINDOW_MAX
+    let has_top = false
+    for w in cands {
+        if w.id == "img0" {
+            has_top = true
+        }
+    }
+    assert !has_top
+
+    // Releasing stale images drops out-of-window entries (and clears their
+    // decode/failure marks so scrolling back retries them).
+    s.images.insert("img0", ui.ImageId.none())
+    s.images.insert("img299", ui.ImageId.none())
+    s.decode_mark.insert("img0", true)
+    s.thumb_failed.insert("img0", true)
+    s.decode_mark.insert("img299", true)
+    let released = s.reconcile_images()
+    assert released.len() == 1u64
+    assert !s.images.contains("img0")
+    assert s.images.contains("img299")
+    assert !s.decode_mark.contains("img0")
+    assert !s.thumb_failed.contains("img0")
+    assert s.decode_mark.contains("img299")
+
+    // Selected and assigned wallpapers stay pinned to the working set even
+    // when they are far outside the scroll viewport.
+    let assign = haven.model.AssignmentFile {}
+    assign.displays.insert("DP-4", haven.model.Assignment { id: "img0", path: "/tmp/img0.png" })
+    s.assignments = assign
+    let pinned = s.image_window_ids()
+    assert pinned.contains("img0") && pinned.contains("img299")
+    s.selected = .Some(0u64)
+    s.assignments = haven.model.AssignmentFile {}
+    let selected_pin = s.image_window_ids()
+    assert selected_pin.contains("img0") && selected_pin.contains("img299")
+}
+
+priv fn full_shell_draw(s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.Msg>) {
+    haven.ui.shell.draw(ui.app.MAIN, s, mut v)
+}
+
+test "results scroll id reports live wheel offset (headless Scene)" {
+    let s = haven.ui.state.App {}
+    two_monitors(mut s)
+    for i in 0..24u64 {
+        s.results.push(wall("scr${i}", 3840i64, 2160i64, [], []))
+    }
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let sid = haven.ui.widgets.results_scroll_id()
+    assert w.scroll_of(sid) == 0.0
+    w.input_with(mut s, .Wheel { x: 500.0, y: 400.0, dy: 600.0 }, full_shell_draw, nav_rec_on)
+    assert w.scroll_of(sid) > 0.0
+}
+
 test "theme apply blocking, status transitions and inspector vm fields" {
     let s = sample_app()
     let ivm = match s.inspector_vm() {

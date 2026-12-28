@@ -16,10 +16,9 @@ Owner: worker `core`. Status: see `check.md` here.
 - Contract (every run): `../../_shared/contracts/MODEL.md` (§ "01_core API" and
   "Quickshell plugin")
 - Frozen types: `../../src/model.blood`
-- Live reference (read-only): `/tmp/opencode/aether-fork/docs/displays.md`,
-  `/tmp/opencode/aether-fork/contrib/quickshell/background/Background.qml`,
-  `/tmp/opencode/aether-fork/internal/omarchy/displays.go`,
-  `/usr/share/omarchy/shell/plugins/background/Background.qml` (stock, current)
+- Live reference (read-only): `/usr/share/omarchy/shell/plugins/background/Background.qml`
+  (stock, current) and `../../_shared/research/OMARCHY.md`; the temporary
+  Aether fork notes are summarized in `../../_shared/research/`.
 
 Do NOT load: other workstreams' files, Aether's Go business logic beyond the
 display/plugin notes, the whole Blood repo. Do not edit `src/ui/**` or

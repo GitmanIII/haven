@@ -102,6 +102,24 @@ Re-verified in `workstreams/04_integration/check.md`.
 
 ---
 
+## Load more memory + GPU thumbnail working set (2026-12-28, lead round 7)
+
+- `src/ui/state.blood`: per-target `TargetSearch` memory (`query_signature`,
+  `store_search_snapshot`/`sync_search_snapshot`, `restore_target_search`,
+  `clear_search_memory`); deduped appends; `begin_query` cancels pending
+  append; `image_window_ids`/`reconcile_images`/`visible_geometry`/
+  `card_image_h` bounded GPU thumbnail working set (~viewport ±900 px, pinned
+  selected/assigned, cap 180).
+- `src/ui/runtime.blood`: `.Target` restores cached pages/choices, `.Refresh`
+  clears memory; between turns reads `Scene.vp()` / `Scene.scroll_of` via
+  `Runner.take_slot`/`restore_slot`, releases stale images, resumes tick on
+  scroll, skips stale decodes, records failures.
+- `src/ui/widgets.blood`: `results_scroll_id()`.
+- `tests/ui_shell_tests.blood`: +3 shell tests (pagination/target memory,
+  image working set, headless scroll offset), 20/20 shell tests; whole suite
+  67/67 green; screenshots retaken and inspected; details in
+  `workstreams/04_integration/check.md`.
+
 ## Theme mixer follow-up (2026-12-28)
 
 - Pending per-display picks implemented in `state.blood`/`runtime.blood`:

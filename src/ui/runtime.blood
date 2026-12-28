@@ -15,6 +15,58 @@ fn shell(s: haven.ui.state.App, mut sh: ui.app.Shell<ui.app.Main, haven.ui.msg.M
     }
 }
 
+fn handle_tick(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !s.started {
+        s.started = true
+        s.config = haven.core.store.load_config()
+        s.api_key = haven.core.store.api_key(s.config.clone())
+        s.favorites = haven.core.store.load_favorites()
+        s.library = haven.core.store.load_library()
+        s.assignments = haven.core.store.load_assignments()
+        s.monitors = haven.core.monitors.load()
+        if s.target > s.monitors.len() {
+            s.target = 0u64
+        }
+        s.service_ok = haven.core.apply.service_available()
+        s.rebuild_preserve()
+        s.loading = true
+        s.error_text = ""
+        s.schedule_detail(mut cmds)
+        s.fix_theme_source()
+        s.ensure_theme_palette(mut cmds)
+        cmds.after(std.time.millis(16), .RunSearch)
+    } else {
+        s.tick_armed = false
+        let cands = s.thumb_candidates()
+        let limit = std.num.min<u64>(4u64, cands.len())
+        for i in 0..limit {
+            let w = cands[i].clone()
+            let id = w.id.clone()
+            if haven.core.apply.fetch_thumb(w) {
+                s.enqueue_decode(id)
+            } else {
+                s.thumb_failed.insert(id, true)
+            }
+        }
+        if s.has_detail_work() {
+            s.schedule_detail(mut cmds)
+        }
+        if s.tick_has_work() {
+            s.tick_armed = true
+            cmds.after(std.time.millis(40), .Tick)
+        }
+    }
+}
+
+/// Callback used by the between-turn loop to resume the thumbnail tick chain
+/// when scrolling reveals cards whose thumbnails are not uploaded yet.
+fn on_tick(mut s: haven.ui.state.App, move msg: haven.ui.msg.Msg, mut cmds: ui.Cmds<haven.ui.msg.Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match move msg {
+        .Tick => handle_tick(mut s, mut cmds),
+        _ => {}
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { ui.WindowHost } {
@@ -82,46 +134,7 @@ pub fn main() -> u8 {
                     match move msg {
                         .Quit => cmds.quit(),
                         .Tick => {
-                            if !s.started {
-                                s.started = true
-                                s.config = haven.core.store.load_config()
-                                s.api_key = haven.core.store.api_key(s.config.clone())
-                                s.favorites = haven.core.store.load_favorites()
-                                s.library = haven.core.store.load_library()
-                                s.assignments = haven.core.store.load_assignments()
-                                s.monitors = haven.core.monitors.load()
-                                if s.target > s.monitors.len() {
-                                    s.target = 0u64
-                                }
-                                s.service_ok = haven.core.apply.service_available()
-                                s.rebuild_preserve()
-                                s.loading = true
-                                s.error_text = ""
-                                s.schedule_detail(mut cmds)
-                                s.fix_theme_source()
-                                s.ensure_theme_palette(mut cmds)
-                                cmds.after(std.time.millis(16), .RunSearch)
-                            } else {
-                                s.tick_armed = false
-                                let cands = s.thumb_candidates()
-                                let limit = std.num.min<u64>(4u64, cands.len())
-                                for i in 0..limit {
-                                    let w = cands[i].clone()
-                                    let id = w.id.clone()
-                                    if haven.core.apply.fetch_thumb(w) {
-                                        s.enqueue_decode(id)
-                                    } else {
-                                        s.thumb_failed.insert(id, true)
-                                    }
-                                }
-                                if s.has_detail_work() {
-                                    s.schedule_detail(mut cmds)
-                                }
-                                if s.tick_has_work() {
-                                    s.tick_armed = true
-                                    cmds.after(std.time.millis(40), .Tick)
-                                }
-                            }
+                            handle_tick(mut s, mut cmds)
                         }
                         .Nav(nav) => {
                             s.nav(nav)
@@ -138,11 +151,19 @@ pub fn main() -> u8 {
                         }
                         .Target(t) => {
                             if s.set_target(t) {
-                                let picked = s.prefer_choice_selection()
                                 if s.active_filter() {
-                                    s.begin_query()
-                                    cmds.after(std.time.millis(16), .RunSearch)
-                                } else if picked {
+                                    // Switching back to a target restores its
+                                    // previously loaded pages (Load more) and
+                                    // reselects its pending choice; a new target
+                                    // runs a fresh search.
+                                    if s.restore_target_search() {
+                                        s.schedule_detail(mut cmds)
+                                        s.schedule_tick(mut cmds)
+                                    } else {
+                                        s.begin_query()
+                                        cmds.after(std.time.millis(16), .RunSearch)
+                                    }
+                                } else if s.prefer_choice_selection() {
                                     s.schedule_detail(mut cmds)
                                     s.schedule_tick(mut cmds)
                                 }
@@ -217,6 +238,7 @@ pub fn main() -> u8 {
                         }
                         .Refresh => {
                             s.reset_thumb_failures()
+                            s.clear_search_memory()
                             s.monitors = haven.core.monitors.load()
                             if s.target > s.monitors.len() {
                                 s.target = 0u64
@@ -498,35 +520,86 @@ pub fn main() -> u8 {
                     }
                 } },
             ) {
-                // Between turns: decode + upload at most 3 queued thumbnails.
+                // Between turns: keep the GPU thumbnail working set synced to
+                // the live results viewport (the UI host image table caps at 256
+                // slots), then decode/upload at most 3 queued thumbnails.
+                let window_changed = false
+                match r.find_slot(ui.app.MAIN) {
+                    .Some(ix) => {
+                        let leased = r.take_slot(ix)
+                        match move leased {
+                            .Some(lw) => {
+                                let vp = lw.session.scene.vp()
+                                let sy = lw.session.scene.scroll_of(haven.ui.widgets.results_scroll_id())
+                                r.restore_slot(ix, move lw)
+                                if (vp.w - st.viewport_w).abs() > 0.5 || (vp.h - st.viewport_h).abs() > 0.5 {
+                                    st.viewport_w = vp.w
+                                    st.viewport_h = vp.h
+                                    window_changed = true
+                                }
+                                if (sy - st.scroll_y).abs() > 0.5 {
+                                    st.scroll_y = sy
+                                    window_changed = true
+                                }
+                            },
+                            .None => {}
+                        }
+                    },
+                    .None => {}
+                }
+                let released = st.reconcile_images()
+                if released.len() > 0u64 {
+                    let _ = r.with_window(ui.app.MAIN, { mut sh => {
+                        for img in released {
+                            sh.release_image(img)
+                        }
+                    } })
+                    window_changed = true
+                }
+                if window_changed && !st.tick_armed && st.tick_has_work() {
+                    let _ = r.send(mut st, ui.app.MAIN, haven.ui.msg.Msg.Tick, on_tick)
+                }
                 let pumped: u64 = 0u64
                 let changed = false
                 while pumped < 3u64 && !st.decode_queue.is_empty() {
                     let popped = try st.decode_queue.pop()
                     match popped {
                         .Ok(id) => {
-                            let path = haven.core.apply.thumb_path(id.clone())
-                            let read_res = try std.sys.Fs.read(path)
-                            match read_res {
-                                .Ok(bytes) => {
-                                    let decoded = try image.decode(bytes.view_of(), image.Caps.default())
-                                    match decoded {
-                                        .Ok(img) => {
-                                            let ok = r.with_window(ui.app.MAIN, { mut sh => {
-                                                let iw = img.w.to_u64()
-                                                let ih = img.h.to_u64()
-                                                let image_id = sh.upload_image(img.pixels.view_of(), iw, ih)
-                                                st.images.insert(id.clone(), image_id)
-                                                changed = true
-                                            } })
-                                            let _ = ok
-                                        },
-                                        .Err(_e) => {}
-                                    }
-                                },
-                                .Err(_e) => {}
+                            if st.decode_mark.contains(id.clone()) && !st.images.contains(id.clone()) {
+                                let path = haven.core.apply.thumb_path(id.clone())
+                                let read_res = try std.sys.Fs.read(path)
+                                match read_res {
+                                    .Ok(bytes) => {
+                                        let decoded = try image.decode(bytes.view_of(), image.Caps.default())
+                                        match decoded {
+                                            .Ok(img) => {
+                                                let ok = r.with_window(ui.app.MAIN, { mut sh => {
+                                                    let iw = img.w.to_u64()
+                                                    let ih = img.h.to_u64()
+                                                    let image_id = sh.upload_image(img.pixels.view_of(), iw, ih)
+                                                    if !image_id.is_none() {
+                                                        st.images.insert(id.clone(), image_id)
+                                                        changed = true
+                                                    } else {
+                                                        st.thumb_failed.insert(id.clone(), true)
+                                                    }
+                                                } })
+                                                let _ = ok
+                                                let _ = st.decode_mark.remove(id.clone())
+                                            },
+                                            .Err(_e) => {
+                                                let _ = st.decode_mark.remove(id.clone())
+                                                st.thumb_failed.insert(id.clone(), true)
+                                            },
+                                        }
+                                    },
+                                    .Err(_e) => {
+                                        let _ = st.decode_mark.remove(id.clone())
+                                        st.thumb_failed.insert(id.clone(), true)
+                                    },
+                                }
+                                pumped += 1u64
                             }
-                            pumped += 1u64
                         },
                         .Err(_e) => { pumped = 3u64 }
                     }

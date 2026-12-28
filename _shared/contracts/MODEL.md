@@ -565,6 +565,45 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
   after core lands `_tools/build.sh` succeeds and `_tools/look.sh shots/browse.png 5`
   shows the theme palette swatches/chips in the inspector (lead re-runs).
 
+### Follow-up: pagination memory + GPU thumbnail working set (2026-12-28, lead round 7)
+
+Integrated in `src/ui/state.blood`, `src/ui/runtime.blood`, `src/ui/widgets.blood`
+and `tests/ui_shell_tests.blood` (lead as integrator after worker handoff):
+
+- `state.blood` adds `TargetSearch { signature, results, meta, seed }` and
+  `App.target_searches: Map<str, TargetSearch>` keyed by target (`"0"`, `"1"`, …).
+  `App.query_signature()` = target + trimmed query text + color + cats + purity
+  code + sort code + res mode; `App.store_search_snapshot()` saves
+  `results`/`meta`/`seed` after every successful search/page append;
+  `App.sync_search_snapshot()` refreshes an existing snapshot after
+  `.RunDetail` merges tags/colors; `App.restore_target_search()` restores the
+  cached pages when the signature matches, rebuilds lists and calls
+  `prefer_choice_selection()`; `App.clear_search_memory()` resets it on
+  `.Refresh`. `apply_search_result(..., append=true)` dedupes appended ids by
+  wallpaper id; `begin_query()` clears `pending_append`/`loading_more`.
+  Runtime `.Target`: active-filter targets call `restore_target_search()` and
+  skip the network on a hit (schedule detail/tick), otherwise `begin_query()` +
+  `.RunSearch`.
+- Thumbnail GPU working set: `state.blood` adds `App.scroll_y`,
+  `App.viewport_w`, `App.viewport_h` (defaults 0 / 1440 / 900),
+  `card_image_h(w, h, img_long)`, `App.visible_geometry(avail)` (mirrors
+  `grid_layout`), `App.image_window_ids()` (cards intersecting the scroll
+  viewport ± 900 px margin, plus selected wallpaper and assigned display
+  wallpapers, capped at `IMAGE_WINDOW_MAX = 180`), and
+  `App.reconcile_images()` (removes/releases out-of-window `images`, clears
+  their `decode_mark`/`thumb_failed`, returns the `ImageId`s to release).
+  `thumb_candidates()` only returns candidates in that working set.
+  `widgets.blood` exports `results_scroll_id()` (the `results_scroll` node id).
+  Runtime between turns reads `Scene.vp()` and `Scene.scroll_of(results_scroll_id())`
+  via `Runner.take_slot`/`restore_slot`, releases stale images with
+  `Window.release_image`, resumes the tick chain (`Runner.send(..., Tick,
+  on_tick)`) when scrolling reveals work, and in the decode pump skips ids no
+  longer marked, records decode/upload failures in `thumb_failed`, and clears
+  `decode_mark` so retries/scrolling work.
+- Tests: shell tests +3 (pagination/target memory + dedupe + append cancel;
+  image windowing/geometry/candidate/pinning/reconcile; headless Scene wheel
+  scroll reports `results_scroll_id()` offset).
+
 ## Entry wiring (lead, at integration)
 
 `main.blood` (`namespace haven`, `pub fn main() -> u8`) will dispatch:

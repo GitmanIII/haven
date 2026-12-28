@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Release 0.0.2 — 63/63 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
+> 67/67 tests pass, `_tools/check.sh` clean, `python3 -I _tools/links.py` 0
 > broken, plugin `haven.wallpaper` installed and enabled live. Current
 > screenshots: `shots/browse.png` (Mixed theme palette), `shots/theme-dp4.png`
 > (DP-4 source), `shots/target-dp4.png`, `shots/target-dp4-exact.png`,
@@ -9,7 +9,9 @@ pass
 > since-removed Displays view and 47 tests; the follow-up rounds supersede them
 > (round 1: rail nav + no Displays view + format-true masonry; round 2:
 > format-true thumbnails; round 3: one tile scale for 16:9/9:16, flipped;
-> round 4: Aether theme palette extraction + Omarchy theme apply).
+> round 4: Aether theme palette extraction + Omarchy theme apply; round 6:
+> theme mixer pending picks; round 7: per-target Load more memory +
+> bounded GPU thumbnail working set).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -407,3 +409,73 @@ Evidence:
   - `_tools/look.sh /tmp/opencode/haven-check.png 4` inspected: app renders
     with `THEME PALETTE` swatches, `COLORS FROM` chips (`Mixed`, `HDMI-A-2`,
     `DP-4`) and `Apply theme` button.
+
+---
+
+## Round 7 (2026-12-28): Load more memory + GPU thumbnail working set
+
+Lead handoff from `t2b` to `t2c` (recorded in `_swarm/lead.md`; lead address
+now `t2c`). User bug report: choosing a wallpaper loaded via **Load more**,
+switching to the other monitor (and vice versa) forgot it when returning to
+that target; pressing Load more too many times eventually greyed cards out.
+
+Root causes found and fixed:
+1. **Target switch discarded loaded pages / late-page choices.** `.Target`
+   always ran a fresh page-1 search, so results from page >1 (and the pending
+   choice stored for that display) vanished; `prefer_choice_selection` could
+   not find the id in `visible`. `state.blood` now keeps
+   `TargetSearch { signature, results, meta, seed }` per target in
+   `App.target_searches` (keyed `"0"`, `"1"`, …), signature = query controls
+   without page/seed. `apply_search_result` stores the snapshot (deduping
+   appended ids by wallpaper id); `.RunDetail` refreshes an existing snapshot;
+   `.Target` restores the cached pages when the signature matches (and
+   reselects the target's pending choice) instead of searching again; a query/
+   filter change or `Refresh` clears/misses the memory and searches fresh.
+   `begin_query` now cancels `pending_append`/`loading_more`, so a queued
+   Load more can't append into a fresh target search.
+2. **UI host caps uploaded images at 256 (`MAX_IMAGES` in
+   `wgpu_linux.c`); Haven never released them.** Every card ever seen kept a
+   GPU texture forever, so after ~11 pages (24/page) `upload_image` returned
+   none and new cards stayed grey (`images` even stored the none id and never
+   retried). `state.blood` now computes the visible masonry working set
+   (`image_window_ids`: cards intersecting the results scroll viewport ±900 px,
+   plus selected and assigned wallpapers, capped at 180), with
+   `card_image_h`/`visible_geometry` matching the render layout.
+   `thumb_candidates` only asks for that set; `reconcile_images` removes/
+   releases out-of-window `images` and clears their `decode_mark`/`thumb_failed`
+   so scrolling back retries cleanly. `widgets.blood` exports
+   `results_scroll_id()`; `runtime.blood` reads `Scene.vp()` and
+   `Scene.scroll_of(results_scroll_id())` between turns via
+   `Runner.take_slot`/`restore_slot`, releases stale textures with
+   `Window.release_image`, resumes the tick chain on scroll (`Runner.send(...,
+   .Tick, on_tick)`), skips stale queued decodes, clears `decode_mark` after
+   decode/upload, and records decode/upload failures in `thumb_failed`.
+3. Also updated stale `/tmp/opencode` input paths in
+   `workstreams/{01_core,02_ui_shell}/CONTEXT.md` to existing repo/stock
+   references so `_tools/links.py` resolves cleanly.
+
+Files changed: `src/ui/state.blood`, `src/ui/runtime.blood`,
+`src/ui/widgets.blood`, `tests/ui_shell_tests.blood` (+3 tests: pagination/
+target memory + dedupe + append cancel; image windowing/geometry/candidates/
+pinning/reconcile; headless Scene wheel scroll reports `results_scroll_id()`
+offset), `_shared/design/DESIGN.md`, `_shared/contracts/MODEL.md`,
+`README.md`, `CHANGELOG.md`, `workstreams/*/check.md`,
+`_swarm/lead.md`. No OS/theme changes; stock `omarchy.background` untouched;
+Haven plugin not re-enabled.
+
+Evidence:
+- `_tools/check.sh` → `ok: check`
+- `_tools/test.sh` → 67 picked, 67 passed, 0 failed, 0 skipped, 0 refused
+  (model 3, core 33, shell 20, cards 11)
+- `_tools/build.sh` → `ok: built haven.main -> bin/haven`
+- `python3 -I _tools/links.py` → 22 files, 36 links and inputs, 0 broken
+- `node shell-plugin/assignment_logic_test.mjs` → `ok assignment logic: 14 assertions`
+- `_tools/install.sh` → installed `~/.local/bin/haven`, icon and desktop entry
+- Screenshots inspected (retaken with the new binary): `shots/browse.png`
+  (All displays, 3-column landscape masonry with real thumbnails, Mixed theme
+  palette), `shots/target-dp4.png` (DP-4, 5-column portrait masonry, chosen
+  portrait card, `Set for DP-4`), `shots/target-dp4-exact.png` (DP-4 Exact
+  full-artwork portrait cards), `shots/theme-dp4.png` (DP-4 theme source
+  palette). `shots/target-hdmi.png` retaken as well.
+- `_tools/run.sh monitors` → `HDMI-A-2 3840×2160 landscape 21wypm`,
+  `DP-4 1440×2560 portrait  yqwexx` (live user state preserved).

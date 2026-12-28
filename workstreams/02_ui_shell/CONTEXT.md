@@ -22,9 +22,9 @@ Owner: worker `ui-shell`. Status: see `check.md` here.
   § "01_core API" for the calls you make, § "03_ui_cards API" for what you call)
 - Frozen: `../../src/model.blood`, `../../src/ui/theme.blood`,
   `../../src/ui/msg.blood`, `../../src/ui/vm.blood`
-- Example UI code: `/tmp/opencode/blood-probe/runner.blood` (working Runner +
-  `with_window` image upload), `/tmp/opencode/blood-ref/pkg/ui/examples/*.blood`,
-  `~/.cache/blood/v1/pkgs/76cd50b4…/README.md` (ui package README)
+- Example UI code: `../../src/ui/runtime.blood` (Runner loop + `with_window`
+  image upload) and `../../_shared/research/BLOOD.md` (verified UI/runner
+  patterns; the temporary `/tmp/opencode` probes were cleaned up)
 
 Do NOT load: other workstreams' source files beyond reading their signatures
 (core API in `src/core/` as it appears; cards API from MODEL.md). Do not edit
