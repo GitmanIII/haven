@@ -18,8 +18,8 @@ palette output (`aether --extract-palette <image> --json`).
   `Theme N`, identical palettes/dedupe) and apply it as a palette overlay
   without adding a theme to Omarchy's theme picker, changing `theme.name` or
   the background link, or touching stock themes in `/usr/share/omarchy/themes`;
-  per-display assignments stay intact. Saved themes are listed under
-  Favorites → SAVED THEMES and re-applicable by clicking their card. Selecting
+  per-display assignments stay intact. Saved themes are listed in the separate Themes rail tab, where they can be
+  re-applied (`Apply`/`Active`) or deleted (`Delete`). Selecting
   any Omarchy theme or running `omarchy theme refresh` rebuilds the runtime
   theme and clears the overlay.
 

@@ -21,25 +21,25 @@ In scope for v1:
   ones short), with favorite hearts, palette strips and metadata; right
   inspector with large preview, metadata, palette, per-display assignment rows
   (Set + Clear), command hint, tags and actions.
-- Single Wallpapers view: the rail has only Wallpapers (always lands on the All
-  tab) and Favorites (Favorites tab); there is no separate Displays view — the
-  display strip and the inspector's rows carry all monitor targeting. Local
-  downloads stay in the library/`~/Pictures/Haven` and are never mixed into
-  Wallpapers or labeled `Local`. All merges Wallhaven results + favorites;
-  Favorites shows saved themes + favorite wallpapers.
+- Wallpapers view: the rail has Wallpapers (always lands on the All tab),
+  Favorites (Favorites tab) and Themes (a separate saved-themes view); there is
+  no Displays view — the display strip and inspector rows carry all monitor
+  targeting. Local downloads stay in the library/`~/Pictures/Haven` and are
+  never mixed into Wallpapers or labeled `Local`. All merges Wallhaven results
+  + favorites; Favorites shows only favorite wallpapers.
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
 - Theme palette (from Aether): choose a pending wallpaper per display,
   extract a 16-color ANSI palette from one display's chosen/current wallpaper or
   a blended palette from all displays (equal-weight OKLab median-cut
-  extractor), preview it in the inspector, and apply it as a Haven-owned
-  palette overlay on the active Omarchy theme. Each applied palette is saved as
-  a Haven theme folder `~/.config/haven/themes/<id>/` (`theme.json` +
-  `colors.toml`, auto-named `Theme N`) and selectable under Favorites. `Apply
-  theme` also applies each display's pending chosen wallpaper first. Haven
-  never registers a user theme in Omarchy's theme picker or touches stock
-  themes.
+  extractor), preview it in the inspector, optionally name it, and apply it as
+  a Haven-owned palette overlay on the active Omarchy theme. Each applied
+  palette is saved as a Haven theme folder `~/.config/haven/themes/<id>/`
+  (`theme.json` + `colors.toml`; custom name or auto `Theme N`), selectable,
+  re-applicable and deletable in the separate Themes view. `Apply theme` also
+  applies each display's pending chosen wallpaper first. Haven never registers
+  a user theme in Omarchy's theme picker or touches stock themes.
 - A small CLI sharing the same core (`haven set <id> --display DP-4`,
   `haven theme --display DP-4 --preview`).
 
@@ -134,23 +134,28 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 ```
 
 - **Left rail (72px, `rail`, right hairline):** brand mark 36×36 (radius 10,
-  brand gradient, white drop/wave glyph or "H") at top (14px margin). Two nav
-  buttons 56×56 stacked: **Wallpapers** (grid glyph ▦) and **Favorites**
-  (heart ♥). Pressing **Wallpapers** always selects the **All** tab — so from
-  Favorites (or Wallhaven) it returns straight to the overview, and pressing it
-  again stays on All. Pressing **Favorites** selects the Favorites tab. There is
-  no Displays rail item or view. Active: `selected` fill, accent text, 2px
-  accent bar at the left edge; Wallpapers is active on All/Wallhaven tabs,
-  Favorites on the Favorites tab. Inactive: text-muted, hover `raised`. The
-  brand tile also emits `Nav.Wallpapers`.
-- **Top bar (60px, `panel`, bottom hairline):** left: title "Wallpapers" +
-  subtitle on one baseline row. Right side: tabs + search. Tabs: `All`,
+  brand gradient, white drop/wave glyph or "H") at top (14px margin). Three nav
+  buttons 56×56 stacked: **Wallpapers** (grid glyph ▦), **Favorites**
+  (heart ♥) and **Themes** (glyph ◈). Pressing **Wallpapers** always selects
+  the **All** tab — so from Favorites, Themes or Wallhaven it returns straight
+  to the overview, and pressing it again stays on All. Pressing **Favorites**
+  selects the Favorites tab. Pressing **Themes** opens the separate Themes
+  view. There is no Displays rail item or view. Active: `selected` fill, accent
+  text, 2px accent bar at the left edge; Wallpapers is active on All/Wallhaven
+  tabs, Favorites on the Favorites tab, Themes on the Themes view. Inactive:
+  text-muted, hover `raised`. The brand tile also emits `Nav.Wallpapers`.
+- **Top bar (60px, `panel`, bottom hairline):** on Wallpaper/Favorites views:
+  left title "Wallpapers" + subtitle; right tabs + search. Tabs: `All`,
   `Wallhaven`, `Favorites` with counts; active = `selected` bg + text; track
   `input` bg, radius 8, 3px padding. Search field 250×34, `input` bg, hairline,
   radius 8, leading canvas-drawn magnifier, placeholder `Search Wallhaven`.
-- **Main + inspector split:** below the top bar, `row` with main column
-  `flex 1` and inspector `336px`. Inspector: `panel` bg, left hairline, 18px
-  padding, vertically scrollable.
+  On the Themes view: title `Themes` + subtitle `<n> saved theme(s)`; tabs and
+  search are hidden.
+- **Main + inspector split:** on Wallpaper/Favorites views, below the top bar
+  `row` with main column `flex 1` and inspector `336px`. Inspector: `panel` bg,
+  left hairline, 18px padding, vertically scrollable. The Themes view uses the
+  full main width below the top bar (no display strip, filter bar or
+  inspector).
 - **Display strip (48px, `strip`):** tiny caps label
   `DISPLAYS`; chips: `[All displays]` then one per monitor (orientation glyph,
   name, `W×H`, and `· <id>`: the display's pending choice in accent while it
@@ -243,49 +248,53 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   Default source is `Mixed`. Clicking a card while a display is the target
   records that wallpaper as the display's pending choice without downloading or
   applying it; switching target reselects that display's pending choice, and a
-  fresh search re-selects it when present. Switching back to a display target
-  (or `All displays`) restores the pages previously loaded there with
-  `Load more` for the same query, so a pending choice picked from a later page
-  is still visible and selected. The palette source for a display is
+  fresh search re-selects it when present. Target switches never reload the
+  page or scroll: loaded pages and the current scroll offset stay intact, so a
+  pending choice picked from a later page remains visible and selected. The
+  palette source for a display is
   its pending choice (downloaded full file when Local, else its format-true
-  thumbnail, fetched before extraction), then its assigned wallpaper path, or
+  thumbnails, fetched before extraction), then its assigned wallpaper path, or
   the global Omarchy background when unassigned. `Mixed` blends each display's
   choice/assignment equally, so choosing one wallpaper per display updates the
-  mixed palette before either is applied. Below the chips a full-width accent
-  button (`apply`, h 34, radius 8, accent-ink text 12.5 semibold): `Apply
-  theme`; while busy `Applying theme…` (dim, no click); disabled/no-op while
-  loading, busy, or palette missing. Clicking emits `Msg.ApplyTheme`, which
-  first applies every display's pending chosen wallpaper to that display
-  (download if needed, write both assignment keys, refresh the per-display
-  service), leaving displays without a pending choice untouched, and then
-  writes the palette to a new Haven theme folder
-  `~/.config/haven/themes/theme-NNN/` (`theme.json` metadata + `colors.toml`)
-  — deduping identical palettes/modes into the existing theme — and applies it
-  as an overlay on the active Omarchy runtime theme via Haven's palette helper.
-  The active Omarchy theme name, background link, and theme picker entries are
-  left untouched; selecting any Omarchy theme (or `omarchy theme refresh`)
-  rebuilds the runtime theme from its source and clears the overlay. The busy
-  state stays until both the chosen wallpapers and the theme finish (or report
-  readable errors), and the palette/source refreshes if a chosen pick moved to
-  a downloaded Local file. Status line: `✓ Theme applied — Theme N` when there
-  were no pending choices;
-  `✓ Theme applied — Theme N · wallpapers set on <display, …>` when choices
-  were also applied; partial/complete failures report the theme result and
-  each failed display readably (`✕ … wallpaper set failed: DP-4: …`), while
-  keeping the updates that did succeed.
-- **Saved themes in Favorites:** when the Favorites tab is active, the results
-  area starts with a `SAVED THEMES` section (caps label + `N saved`):
-  - Empty: muted hint `Apply a theme in the inspector to save it here.`
-  - Each saved theme is a full-width clickable card (surface, border radius 10,
-    padding 10; active = selected bg + accent border): 8×2 grid of 16 swatches
-    (16px tall, 3px gaps, 176px wide), name (`Theme N`, 13 semibold), meta
-    `16 colors · Dark` (or `Light`), and a right badge `Apply` (active badge
-    `Active` in accent). Clicking emits `Msg.ApplySavedTheme(index)`; while
-    busy the cards are non-clickable/dimmed. Readable apply errors show below
-    the section. Below that, `FAVORITE WALLPAPERS` + the favorites masonry
-    (or `No favorite wallpapers yet.` when only saved themes exist).
-  - The subtitle includes saved theme counts (`Favorites · N saved · M
-    themes`), and the Favorites tab count includes saved themes.
+  mixed palette before either is applied. Below the `COLORS FROM` chips is a
+  caps `THEME NAME` label and single-line input (`name_row`/`name`, input bg,
+  hairline, radius 7, h 30, placeholder `Theme name (optional)`, value =
+  `theme_name`; editing updates the state hot box and emits
+  `Msg.ThemeNameEdited`). Below it a full-width accent button (`apply`, h 34,
+  radius 8, accent-ink text 12.5 semibold): `Apply theme`; while busy
+  `Applying theme…` (dim, no click); disabled/no-op while loading, busy, or
+  palette missing. Clicking emits `Msg.ApplyTheme`, which first applies every
+  display's pending chosen wallpaper to that display (download if needed,
+  write both assignment keys, refresh the per-display service), leaving
+  displays without a pending choice untouched, and then writes the palette to
+  a new Haven theme folder `~/.config/haven/themes/theme-NNN/` (`theme.json`
+  metadata + `colors.toml`) — deduping identical palettes/modes into the
+  existing theme (a newly typed name renames it) — and applies it as an overlay
+  on the active Omarchy runtime theme via Haven's palette helper. The typed
+  name is used when non-empty (trimmed), else the auto name `Theme N`; the
+  name field clears after a successful apply. The active Omarchy theme name,
+  background link, and theme picker entries are left untouched; selecting any
+  Omarchy theme (or `omarchy theme refresh`) rebuilds the runtime theme from
+  its source and clears the overlay. The busy state stays until both the chosen
+  wallpapers and the theme finish (or report readable errors), and the
+  palette/source refreshes if a chosen pick moved to a downloaded Local file.
+  Status line: `✓ Theme applied — <theme name>` when there were no pending
+  choices; `✓ Theme applied — <theme name> · wallpapers set on <display, …>`
+  when choices were also applied; partial/complete failures report the theme
+  result and each failed display readably (`✕ … wallpaper set failed: DP-4:
+  …`), while keeping the updates that did succeed.
+- **Themes view (separate rail tab):** scrollable full-width list of saved
+  themes under the top bar. Empty: glyph `◈`, title `No saved themes yet.`,
+  hint `Apply a theme from the inspector to save it here.` Each saved theme is
+  a full-width card row (surface bg, border radius 10, padding 10; active =
+  selected bg + accent border): 8×2 grid of 16 swatches (176px wide, 16px tall,
+  3px gaps), name + meta `16 colors · Dark`/`Light`, an `Apply` button (accent
+  `Active` badge when it matches the active runtime palette), and a `Delete`
+  button (danger hover) that emits `Msg.DeleteSavedTheme(index)` and removes
+  its folder from `~/.config/haven/themes/`. Clicking Apply emits
+  `Msg.ApplySavedTheme(index)`; both buttons dim/disable while theme busy.
+  Readable theme errors and success status lines (`Deleted theme — <name>`,
+  `Theme applied — <name>`) show at the top of the view.
 - Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
   `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
   success `✓ per-display service active` or warning `! per-display service
@@ -347,18 +356,23 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 - Core calls are synchronous (curl via `std.sys.Process`). UI must show busy
   state before running anything slow: set state, schedule the work with
   `cmds.after(16, .RunPending)` (B), so one frame paints first.
-- Search runs on: startup `.Tick`, `.QuerySubmit`, `.Target` / `.ResMode`
-  changes (while tab is Wallhaven or All), `.Refresh`. Not on every keystroke
-  in Wallhaven tab (Enter only). Favorites/All client-side filtering is
-  live on `QueryEdited`.
-- Each target (`All displays`, monitor 1, monitor 2, …) remembers its loaded
-  search results and `meta` for the current query signature (query text, color,
-  categories, purity, sort, resolution mode, target). Switching target
-  restores that memory when the signature matches (including pages appended
-  with `Load more`, and reselecting the target's pending choice); otherwise it
-  runs a fresh page-1 search. `Load more` appends the next page deduped by id
-  and updates the memory; a fresh query cancels a pending append; `Refresh`
-  clears the memory.
+- Search runs on: startup `.Tick`, `.QuerySubmit`, `.ResMode` / color / sort /
+  purity / categories changes (while tab is Wallhaven or All), `.Refresh`.
+  Not on every keystroke in Wallhaven tab (Enter only).
+  **Target switching never reloads the page**: clicking a display target just
+  changes which monitor assignments/pending choices apply to, keeping the
+  loaded results and the exact scroll position intact; the new target's
+  constraint is used by the next search/Refresh/filter change. Favorites/All
+  client-side filtering is live on `QueryEdited`.
+- Each target (`All displays`, monitor 1, monitor 2, …) can still remember its
+  loaded search results/meta for the current query signature (`Load more`
+  pages), but the UI does not auto-restore/re-query on target change (keeps
+  page + scroll); `Load more` appends the next page deduped by id and updates
+  the memory; a fresh query cancels a pending append; `Refresh` clears the
+  memory.
+- `Select`ing a card, toggling a heart, applying/setting a wallpaper or
+  switching the target display never clears the results grid or resets the
+  scroll offset; the exact scroll spot is preserved.
 - `Load more` results extend the masonry without exhausting GPU images:
   thumbnails are fetched, decoded and kept on the GPU only for cards in and
   around the current results scroll viewport (plus the selected wallpaper and
@@ -401,15 +415,15 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 |---|---|
 | Window | `Haven` |
 | Subtitle (Wallhaven tab) | `<n> shown · <total> on Wallhaven` |
-| Subtitle (other tabs) | `Favorites · <n> saved` (plus `· <m> theme(s)` when themes exist), `All · <n> shown` |
+| Subtitle (other tabs) | `Favorites · <n> saved`, `All · <n> shown`, Themes view: `<n> saved theme(s)` |
 | Search placeholder | `Search Wallhaven` |
 | Display strip | `DISPLAYS`, `All displays` (no Resolution segmented control) |
 | Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
 | Size control | `Palette preview`, `S`, `M`, `L` |
-| Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `Apply theme`, `Applying theme…` |
-| Theme apply success | `✓ Theme applied — Theme <n>` / `✓ Theme applied — Theme <n> · wallpapers set on <display, …>` |
-| Theme apply partial failure | `✕ Theme applied — Theme <n>; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
-| Saved themes | `SAVED THEMES`, `<n> saved`, `Apply a theme in the inspector to save it here.`, `16 colors · Dark`, `Apply`, `Active`, `FAVORITE WALLPAPERS` |
+| Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `THEME NAME`, `Theme name (optional)`, `Apply theme`, `Applying theme…` |
+| Theme apply success | `✓ Theme applied — <theme name>` / `✓ Theme applied — <theme name> · wallpapers set on <display, …>` |
+| Theme apply partial failure | `✕ Theme applied — <theme name>; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
+| Themes view | `Themes`, `<n> saved theme(s)`, `No saved themes yet.`, `Apply a theme from the inspector to save it here.`, `16 colors · Dark`, `Apply`, `Active`, `Delete`, `Deleted theme — <name>` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -430,24 +444,26 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 ## 9. Acceptance walkthrough
 
 1. `_tools/build.sh` succeeds; `_tools/test.sh` passes; `_tools/check.sh` clean.
-2. `_tools/look.sh shots/browse.png` shows: rail with only Wallpapers +
-   Favorites, top bar with tabs + search, both attached displays in the display
+2. `_tools/look.sh shots/browse.png` shows: rail with Wallpapers, Favorites
+   and Themes, top bar with tabs + search, both attached displays in the display
    strip (HDMI-A-2 3840×2160 landscape, DP-4 1440×2560 portrait), filter bar, a
    populated masonry of format-true cards with images, hearts and
    palette strips, and the inspector for the selected card.
-3. Clicking DP-4 re-runs the query with `atleast=1440x2560&ratios=9x16`; Exact
-   sends `resolutions=1440x2560`; All + Exact sends
-   `resolutions=3840x2160,1440x2560`; portrait results render as narrow
-   portrait tiles of the same size as the landscape tiles (flipped), in 5
-   columns at M instead of 3.
+3. Pressing Search/Refresh with DP-4 target sends
+   `atleast=1440x2560&ratios=9x16`; Exact sends `resolutions=1440x2560`; All +
+   Exact sends `resolutions=3840x2160,1440x2560`; portrait results render as
+   narrow portrait tiles of the same size as the landscape tiles (flipped), in
+   5 columns at M instead of 3. Clicking a display target chip keeps the
+   current results and scroll offset (no reload/re-query).
 4. Search "mountains" + Enter updates counts; Load more appends page 2
    (deduped) and further Load more presses keep loading pages without card
    thumbnails turning grey; scrolling back/forth keeps thumbnails populated.
 5. Heart toggles Favorites tab; local downloads stay out of Wallpapers (no
    Local tab, no `Local` card labels, not merged into All); All merges
-   Wallhaven results + favorites with dedupe. Favorites shows saved themes +
-   favorite wallpapers. From the Favorites tab, pressing rail Wallpapers lands
-   on All; pressing Favorites lands on Favorites; there is no Displays item.
+   Wallhaven results + favorites with dedupe. Favorites shows favorite
+   wallpapers only; Themes is a separate rail tab showing saved themes. From
+   the Favorites tab, pressing rail Wallpapers lands on All; pressing
+   Favorites lands on Favorites; there is no Displays item.
 6. Selecting a card fetches tags; inspector shows preview, palette, command,
    display rows; `Set for DP-4` requires the per-display service, applies only
    to DP-4 without changing the other display, and persists across restarts
@@ -459,23 +475,27 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 7. Network failure, zero results, no monitors and missing plugin all render
    sensible states without crashing.
 8. Inspector shows `THEME PALETTE` with a 16-color swatch grid, `COLORS FROM`
-   chips (`Mixed`, `HDMI-A-2`, `DP-4`) and `Apply theme`. Choosing a card for
+   chips (`Mixed`, `HDMI-A-2`, `DP-4`), a `THEME NAME` input and `Apply theme`.
+   Choosing a card for
    HDMI-A-2 and then a card for DP-4 remembers both pending choices (display
    chips show the pending id in accent, cards show a dot), reselects each
    display's choice when switching targets, and makes `Mixed` blend the two
    chosen wallpapers without applying either. Choices picked from pages
-   loaded with `Load more` survive switching monitors and back (the loaded
-   pages return and the chosen card is selected again). Selecting a display extracts that
-   display's chosen/current wallpaper palette. `Apply theme` applies both
+   loaded with `Load more` survive switching targets (the loaded page and
+   exact scroll position stay in place; the chosen card is selected again).
+   Selecting a display extracts that display's chosen/current wallpaper
+   palette. `Apply theme` applies both
    chosen wallpapers to their displays (so HDMI-A-2 and DP-4 end up with their
    chosen wallpapers) and saves/applies Haven's palette overlay as a new saved
    theme folder `~/.config/haven/themes/theme-NNN/` (`theme.json` +
-   `colors.toml`) without changing the Omarchy theme selection, background, or
-   theme list, reporting `✓ Theme applied — Theme 1 · wallpapers set on
-   HDMI-A-2, DP-4` (or `✓ Theme applied — Theme 1` when there were no pending
-   choices); displays without a pending choice are unchanged. The new theme is
-   immediately listed under Favorites → SAVED THEMES and can be re-applied by
-   clicking its card. The CLI `haven theme --display DP-4 --preview` prints the
-   same 16 colors and `haven theme --display DP-4` saves/applies the palette
-   (CLI has no pending picks). Selecting an Omarchy theme or running `omarchy
-   theme refresh` clears the overlay back to that theme.
+   `colors.toml`; custom `THEME NAME` or auto `Theme N`) without changing the
+   Omarchy theme selection, background, or theme list, reporting
+   `✓ Theme applied — <theme name> · wallpapers set on HDMI-A-2, DP-4` (or
+   `✓ Theme applied — <theme name>` when there were no pending choices);
+   displays without a pending choice are unchanged. The new theme is
+   immediately listed under the separate Themes rail tab and can be re-applied
+   or deleted there (`Delete` removes its folder). The CLI `haven theme
+   --display DP-4 --preview` prints the same 16 colors and `haven theme
+   --display DP-4 [--name NAME]` saves/applies the palette (CLI has no pending
+   picks). Selecting an Omarchy theme or running `omarchy theme refresh` clears
+   the overlay back to that theme.

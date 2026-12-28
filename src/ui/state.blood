@@ -46,6 +46,7 @@ pub struct App {
 
     // Navigation + query controls
     pub tab: haven.ui.msg.SourceTab = haven.ui.msg.SourceTab.Wallhaven
+    pub themes_open: bool = false
     pub target: u64 = 0u64
     pub res_mode: haven.model.ResMode = haven.model.ResMode.AtLeast
     pub color_ix: u32 = 12u32
@@ -109,8 +110,10 @@ pub struct App {
     pub theme_loading: bool = false
     pub theme_busy: bool = false
     pub theme_error: str = ""
+    pub theme_name: str = ""
+    pub theme_name_box: u64 = 0u64
     pub theme_cache: Map<str, Vec<str>> = Map.new<str, Vec<str>>()
-    // Saved Haven themes (~/.config/haven/themes/<id>/), selectable in Favorites
+    // Saved Haven themes (~/.config/haven/themes/<id>/), shown in the Themes view
     pub saved_themes: Vec<haven.model.SavedTheme> = []
     pub active_theme_id: str = ""
     pub pending_saved_theme: u64 = 0u64
@@ -295,18 +298,21 @@ pub fn count_label(n: u64) -> str {
     out
 }
 
+pub fn App.themes_subtitle(s: App) -> str {
+    if s.saved_themes.len() == 1u64 {
+        "1 saved theme"
+    } else {
+        "${s.saved_themes.len()} saved themes"
+    }
+}
+
 pub fn App.subtitle(s: App) -> str {
+    if s.themes_open {
+        return s.themes_subtitle()
+    }
     match s.tab {
         .Wallhaven => "${count_label(s.visible.len())} shown · ${count_label(s.meta.total)} on Wallhaven"
-        .Favorites => {
-            if s.saved_themes.len() == 0u64 {
-                "Favorites · ${count_label(s.favorites.len())} saved"
-            } else if s.saved_themes.len() == 1u64 {
-                "Favorites · ${count_label(s.favorites.len())} saved · 1 theme"
-            } else {
-                "Favorites · ${count_label(s.favorites.len())} saved · ${count_label(s.saved_themes.len())} themes"
-            }
-        }
+        .Favorites => "Favorites · ${count_label(s.favorites.len())} saved"
         .All => "All · ${count_label(s.all_items.len())} shown"
     }
 }
@@ -511,18 +517,28 @@ pub fn App.rebuild_preserve(mut s: App) {
 }
 
 pub fn App.set_tab(mut s: App, tab: haven.ui.msg.SourceTab) {
+    s.themes_open = false
     s.tab = tab
     s.rebuild_preserve()
 }
 
 /// Rail navigation. Wallpapers always lands on the All tab (so Favorites ->
 /// Wallpapers goes straight back to the overview); Favorites selects the
-/// Favorites tab (saved themes + favorite wallpapers). Both live in the single
-/// Wallpapers view.
+/// Favorites tab; Themes opens the separate saved-themes view while keeping
+/// the wallpaper tab/results/selection intact.
 pub fn App.nav(mut s: App, nav: haven.ui.msg.Nav) {
     match nav {
-        .Wallpapers => s.set_tab(haven.ui.msg.SourceTab.All),
-        .Favorites => s.set_tab(haven.ui.msg.SourceTab.Favorites),
+        .Wallpapers => {
+            s.themes_open = false
+            s.set_tab(haven.ui.msg.SourceTab.All)
+        },
+        .Favorites => {
+            s.themes_open = false
+            s.set_tab(haven.ui.msg.SourceTab.Favorites)
+        },
+        .Themes => {
+            s.themes_open = true
+        },
     }
 }
 
@@ -1247,6 +1263,8 @@ pub fn App.inspector_vm(s: App) -> Option<haven.ui.vm.InspectorVm> {
         theme_loading: s.theme_loading
         theme_busy: s.theme_busy
         theme_error: s.theme_error.clone()
+        theme_name: s.theme_name.clone()
+        theme_name_box: s.theme_name_box
     })
 }
 
@@ -1258,7 +1276,7 @@ pub fn App.tab_count(s: App, tab: haven.ui.msg.SourceTab) -> u64 {
     match tab {
         .All => s.merged_items().len()
         .Wallhaven => s.results.len()
-        .Favorites => s.favorites.len() + s.saved_themes.len()
+        .Favorites => s.favorites.len()
     }
 }
 
@@ -1617,6 +1635,24 @@ pub fn App.upsert_saved_theme(mut s: App, theme: haven.model.SavedTheme) {
         i += 1u64
     }
     s.saved_themes.push(theme.clone())
+}
+
+/// Remove saved theme `ix`; clears `active_theme_id` when it was the active
+/// theme. Returns true when a theme was removed.
+pub fn App.remove_saved_theme_at(mut s: App, ix: u64) -> bool {
+    if ix >= s.saved_themes.len() {
+        return false
+    }
+    let th = s.saved_themes[ix].clone()
+    try {
+        let _ = s.saved_themes.remove(ix)?
+    } catch {
+        std.NotFound { .. } => return false,
+    }
+    if s.active_theme_id == th.id {
+        s.active_theme_id = ""
+    }
+    true
 }
 
 pub fn App.begin_apply_saved_theme(mut s: App, ix: u64) -> bool {

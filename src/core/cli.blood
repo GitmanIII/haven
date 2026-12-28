@@ -24,6 +24,7 @@ pub struct ThemeArgs {
     pub display: str = ""
     pub light: bool = false
     pub preview: bool = false
+    pub name: str = ""
 }
 
 priv fn parse_u64_arg(text: str) -> Option<u64> {
@@ -120,7 +121,7 @@ pub fn parse_set_args(args: [str]) -> Option<SetArgs> {
 }
 
 pub fn parse_theme_args(args: [str]) -> Option<ThemeArgs> {
-    let out = ThemeArgs { display: "", light: false, preview: false }
+    let out = ThemeArgs { display: "", light: false, preview: false, name: "" }
     let i = 0u64
     while i < args.len() {
         let arg = args[i]
@@ -130,6 +131,14 @@ pub fn parse_theme_args(args: [str]) -> Option<ThemeArgs> {
                 return .None
             }
             out.display = args[i].clone()
+        } else if arg == "--name" {
+            i += 1
+            if i >= args.len() {
+                return .None
+            }
+            out.name = args[i].clone()
+        } else if arg.starts_with("--name=") {
+            out.name = arg[7..].clone()
         } else if arg == "--light" {
             out.light = true
         } else if arg == "--preview" {
@@ -200,7 +209,7 @@ Usage:
   haven search [query] [--display NAME|all] [--exact|--any] [--page N] [--limit N]
   haven set <id> [--display NAME|all]
   haven tags <id>
-  haven theme [--display NAME|all] [--light] [--preview]
+  haven theme [--display NAME|all] [--light] [--preview] [--name NAME]
 
 Set reads WALLHAVEN_API_KEY or ~/.config/haven/config.json.
 """
@@ -314,7 +323,7 @@ priv fn run_theme(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.
     let parsed = match parse_theme_args(args) {
         .Some(a) => a,
         .None => {
-            fail_line("usage: haven theme [--display NAME|all] [--light] [--preview]")
+            fail_line("usage: haven theme [--display NAME|all] [--light] [--preview] [--name NAME]")
             return 1
         },
     }
@@ -344,7 +353,7 @@ priv fn run_theme(args: [str]) -> u8 needs { std.sys.Host } fails { haven.model.
         }
         return 0
     }
-    let theme = haven.core.theme.apply_theme(palette, parsed.light)?
+    let theme = haven.core.theme.apply_theme(palette, parsed.light, parsed.name.clone())?
     outln("Theme applied — ${theme.name}")
     0u8
 }

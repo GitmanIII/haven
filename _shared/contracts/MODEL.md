@@ -253,18 +253,26 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
 - `pub fn load_saved_themes_in(home: str) -> Vec<haven.model.SavedTheme> needs { std.sys.Fs }`
   / `pub fn load_saved_themes() -> Vec<haven.model.SavedTheme>` — scan
   `~/.config/haven/themes/*/theme.json`, skip unreadable/invalid entries.
-- `pub fn save_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
-  — validate and normalize 16 hex colors; reuse existing saved theme when
-  palette + mode match; otherwise allocate `theme-NNN` / `Theme N`, make its
-  folder, write `theme.json` (`SavedTheme { id, name, light, colors }`) and
-  `colors.toml` atomically. Never creates `~/.config/omarchy/themes/*` or
-  touches stock themes; does not call omarchy.
+- `pub fn save_theme(palette: [str], light: bool, name: str) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
+  — validate and normalize 16 hex colors; trim `name`; reuse existing saved
+  theme when palette + mode match (a non-empty new name renames that theme and
+  rewrites `theme.json`); otherwise allocate `theme-NNN`, name from the trimmed
+  input or `Theme N`, make its folder, write `theme.json`
+  (`SavedTheme { id, name, light, colors }`) and `colors.toml` atomically.
+  Never creates `~/.config/omarchy/themes/*` or touches stock themes; does not
+  call omarchy.
+- `pub fn delete_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError }`
+  — validate id (non-empty, no `/`, no leading `.`); missing folder fails
+  `"Saved theme not found."`; read metadata best-effort for the name; remove
+  the folder (`remove_tree`), failing `"Couldn't delete the saved theme."` on
+  IoError; returns the deleted theme's name (or id if metadata unreadable).
 - `pub fn active_saved_theme_id(themes: [SavedTheme]) -> str needs { std.sys.Fs, std.sys.Env }`
   — id of the saved theme whose generated `colors.toml` matches the runtime
   `~/.local/state/omarchy/current/theme/colors.toml`, else `""`.
-- `pub fn apply_theme(palette: [str], light: bool) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
-  — `save_theme`, then run `helper_path_in(home, HAVEN_THEME_HELPER)` with the
-  saved theme's `colors.toml` (timeout ~60 s); returns the saved theme.
+- `pub fn apply_theme(palette: [str], light: bool, name: str) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
+  — `save_theme(palette, light, name)`, then run
+  `helper_path_in(home, HAVEN_THEME_HELPER)` with the saved theme's
+  `colors.toml` (timeout ~60 s); returns the saved theme.
 - `pub fn apply_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError }`
   — validate/read `<id>/theme.json`, ensure `<id>/colors.toml` exists
   (regenerate from stored colors if missing), run the helper, return theme
@@ -291,12 +299,12 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
     apply_all; prints `Set on <label> — <path>` (and a note line when
     used_fallback); exit 1 with message on error.
   - `tags <id>`: print tag names.
-  - `theme [--display NAME|all] [--light] [--preview]`: resolve source
+  - `theme [--display NAME|all] [--light] [--preview] [--name NAME]`: resolve source
     (`all`/default = `PaletteSource.Mixed`, else monitor index/name/serial),
     `source_paths` → `extract_palette(paths, light)`; `--preview` prints 16
     lines `<index>: <#rrggbb>` and exits 0 without touching theme files;
-    otherwise calls `apply_theme` (saving a Haven theme folder) and prints
-    `Theme applied — <name>`.
+    otherwise calls `apply_theme(palette, light, name)` (saving a Haven theme
+    folder) and prints `Theme applied — <theme.name>`.
     Update `usage_text()` with the command.
 - Final `haven.main` will call `cli.main()` when `std.os.args().len() > 0`
   (lead wires it).
@@ -412,6 +420,10 @@ pub fn empty(mut v: ui.View<msg.Msg>, key: str)
     `d.index` (1-based) = `d.name` → `Msg.ThemeSource(PaletteSource.Display(d.index))`.
     Active when `m.theme_source` equals that source (`selected` + accent
     border); idle `raised` + border; 7px radius, 9×5 padding.
+  - caps label `THEME NAME` + single-line field (`name_row` / `name`, h 30,
+    input bg/border/radius 7, placeholder `Theme name (optional)`, value
+    `m.theme_name`); edits update hot box `m.theme_name_box` and emit
+    `Msg.ThemeNameEdited`.
   - button `theme.child("apply")` full width h 34 radius 8 accent bg /
     accent-ink 12.5 semibold: `Apply theme` → `Msg.ApplyTheme`. Disabled when
     `theme_palette.len() < 16 || theme_loading || theme_busy` (no click route,
@@ -455,12 +467,22 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     update assignments/library/local ids, status text/kind, refresh assigned
     thumbs.
   - `.Favorite`: toggle in `fav_ids`/favorites, save via `core.store`.
-  - `.Nav` (via `App.nav`): `Nav.Wallpapers` → `set_tab(All)` always (so
-    Favorites → rail Wallpapers returns straight to the All overview);
-    `Nav.Favorites` → `set_tab(Favorites)`. No Displays view or `BrowseDisplay`.
+  - `.Nav` (via `App.nav`): `Nav.Wallpapers` → close Themes view +
+    `set_tab(All)` always (so Favorites/Themes → rail Wallpapers returns
+    straight to the All overview); `Nav.Favorites` → close Themes view +
+    `set_tab(Favorites)`; `Nav.Themes` → open the separate Themes view
+    (`themes_open = true`, preserving wallpaper tab/results/selection). No
+    Displays view or `BrowseDisplay`.
   - `.Tab`, `.CardSize`, `.Target`, `.ResMode`, `.Color`, `.Cycle*`,
     `.QueryEdited`, `.QuerySubmit`, `.SearchMore`, `.Refresh`, `.Select`,
-    `.Apply`, `.ApplyTo`, `.Download`, `.OpenPage`, `.ClearDisplay`.
+    `.Apply`, `.ApplyTo`, `.Download`, `.OpenPage`, `.ClearDisplay`,
+    `.ThemeNameEdited`, `.DeleteSavedTheme`.
+  - **Scroll/target rule:** `.Target(t)` changes only the target display
+    (and reselects that display's pending choice if visible via
+    `prefer_choice_selection`); it never calls `restore_target_search`,
+    `begin_query`, or `RunSearch`, so the loaded results grid and exact scroll
+    offset stay unchanged. Target constraint applies on the next
+    search/Refresh/filter change.
   - Grid geometry lives in `state.blood`: `cards_all_portrait(cards)`,
     `grid_layout_hint(avail, size, portrait)` (landscape: S/M/L min card
     210/286/390 → 4/3/2 columns; portrait: `min_col = min_long*0.5625+16` →
@@ -529,19 +551,35 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
   `pending_saved_theme: u64 = 0`, `theme_lib_error: str = ""`.
 - `SourceTab` is `{ All, Wallhaven, Favorites }` (no `Local`); local library
   entries never appear in Wallpapers/All unless favorited. `All` merges
-  results + favorites only. Favorites tab shows saved themes above favorite
-  wallpapers; `tab_count(Favorites)` and subtitle include saved themes.
-- Saved-theme helpers: `App.upsert_saved_theme(theme)`;
+  results + favorites only. `Nav` is `{ Wallpapers, Favorites, Themes }`;
+  `App.themes_open: bool = false` distinguishes the separate Themes view
+  (full-width `widgets.themes_view`; top bar title `Themes`, subtitle
+  `<n> saved theme(s)`; rail has `nav_themes`, glyph ◈). Favorites tab shows
+  favorite wallpapers only (`tab_count(Favorites)`/subtitle = favorites only).
+- Saved-theme state helpers: `App.upsert_saved_theme(theme)`;
+  `App.remove_saved_theme_at(ix) -> bool`;
   `App.begin_apply_saved_theme(ix) -> bool` (blocked while `theme_busy` or out
   of range; sets busy/pending/clears error+status);
   `App.finish_apply_saved_theme(ok, text, active_id)` (clears busy, sets/keeps
   active id, status Good/Bad and `theme_lib_error` on failure).
   `Msg.ApplySavedTheme(u64)` schedules `Msg.RunApplySavedTheme`, which calls
-  `haven.core.theme.apply_saved_theme(id)`. Startup loads `saved_themes` and
-  derives `active_theme_id`. `.RunThemeApply` upserts the saved theme returned
-  by `apply_theme` and sets its active id; success copy is
-  `Theme applied — <name>`. The display strip no longer has a Resolution
-  segmented control (only the filter-bar Resolution chip cycles mode).
+  `haven.core.theme.apply_saved_theme(id)`. `Msg.DeleteSavedTheme(u64)` calls
+  `haven.core.theme.delete_saved_theme(id)`, removes it from state, clears
+  `active_theme_id` if it was active, and reports `Deleted theme — <name>` /
+  readable error. Startup loads `saved_themes` and derives `active_theme_id`.
+  Theme-name state: `App.theme_name: str = ""`, `App.theme_name_box: u64 = 0`;
+  runtime creates/drops the hot box, `.ThemeNameEdited` reads it into
+  `theme_name`; `.RunThemeApply` passes `s.theme_name` to
+  `apply_theme(palette, false, name)`, upserts the returned saved theme, sets
+  its active id, clears the name field/box after success; success copy is
+  `Theme applied — <theme.name>`. `InspectorVm` carries `theme_name` and
+  `theme_name_box`. The display strip no longer has a Resolution segmented
+  control (only the filter-bar Resolution chip cycles mode).
+- Themes view row controls: name/meta/swatches + `Apply` (or accent `Active`)
+  button emitting `Msg.ApplySavedTheme(i)` and `Delete` button emitting
+  `Msg.DeleteSavedTheme(i)`; empty state `No saved themes yet.` / `Apply a
+  theme from the inspector to save it here.`; status/error lines shown in the
+  view.
 - State helpers (names exact):
   - `App.fix_theme_source(mut s)` — if `Display(i)` is out of range
     (`i < 1 || i > monitors.len()`) reset to `Mixed`.
@@ -593,8 +631,8 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
   - `.RunThemeApply` → apply every pending display pick first via
     `haven.core.apply.apply_display` (failures collected; unchosen displays
     untouched), then `haven.core.theme.apply_theme(s.theme_palette.clone(),
-    false)`; finish through `finish_apply_theme_picks` and refresh
-    palette/source (see round 8 below for exact status rules).
+    false, s.theme_name.clone())`; finish through `finish_apply_theme_picks`
+    and refresh palette/source (see round 8 below for exact status rules).
   - Pending choices: `.Select(ix)` with a display target records `ix`'s
     wallpaper as that display's choice (without applying/downloading) and
     refreshes the palette; `.Target` reselects the target display's choice;
@@ -609,8 +647,8 @@ Files: `src/ui/state.blood` (`haven.ui.state`), `src/ui/widgets.blood`
     choice in monitor order (unchosen displays omitted). `.RunThemeApply`
     loops the picks: `apply_display` each (failures collected readably as
     `"<display>: <error>"`; successes update `assignments`, choice, library and
-    thumb state), then `theme.apply_theme(palette, false)` (Haven palette
-    overlay; no Omarchy theme entry), then `fix_theme_source()` +
+    thumb state), then `theme.apply_theme(palette, false, s.theme_name)` (Haven
+    palette overlay; no Omarchy theme entry), then `fix_theme_source()` +
     `ensure_theme_palette(cmds)` after busy clears (picks that became Local
     re-key the palette). `App.finish_apply_theme_picks(theme_ok, theme_text,
     applied, failures)` clears `theme_busy` and composes the status: no picks
@@ -647,9 +685,9 @@ and `tests/ui_shell_tests.blood` (lead as integrator after worker handoff):
   `prefer_choice_selection()`; `App.clear_search_memory()` resets it on
   `.Refresh`. `apply_search_result(..., append=true)` dedupes appended ids by
   wallpaper id; `begin_query()` clears `pending_append`/`loading_more`.
-  Runtime `.Target`: active-filter targets call `restore_target_search()` and
-  skip the network on a hit (schedule detail/tick), otherwise `begin_query()` +
-  `.RunSearch`.
+  Runtime `.Target`: does NOT restore/requery; target switch keeps the loaded
+  page and exact scroll position (current round 11 rule; `restore_target_search`
+  remains a state helper for explicit reuse/tests only).
 - Thumbnail GPU working set: `state.blood` adds `App.scroll_y`,
   `App.viewport_w`, `App.viewport_h` (defaults 0 / 1440 / 900),
   `card_image_h(w, h, img_long)`, `App.visible_geometry(avail)` (mirrors
@@ -717,7 +755,7 @@ Do not edit `main.blood` yourself.
    `haven theme --display DP-4` saves `~/.config/haven/themes/theme-NNN/` and
    applies the palette overlay live while leaving `theme.name`, the
    background, and the Omarchy theme list untouched (restore the previous
-   colors with `omarchy theme refresh`); saved themes are applicable from
-   Favorites → SAVED THEMES; `_tools/look.sh shots/browse.png 5`
-   shows the inspector's
-   `THEME PALETTE` swatches/source chips/`Apply theme`; tests green.
+   colors with `omarchy theme refresh`); saved themes are selectable/deletable
+   from the separate Themes rail tab; `_tools/look.sh shots/browse.png 5`
+   shows the inspector's `THEME PALETTE` swatches/source chips/`THEME NAME`
+   input/`Apply theme`; tests green.

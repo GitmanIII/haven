@@ -4,9 +4,9 @@ namespace haven.ui.msg
 // store and clone them cheaply. Lead-owned contract.
 
 /// Rail destinations. Wallpapers always lands on the All tab; Favorites lands on
-/// the Favorites tab (both live in the single Wallpapers view).
+/// the Favorites tab; Themes opens the saved-themes view.
 @derive(Copy, Eq)
-pub enum Nav { Wallpapers, Favorites }
+pub enum Nav { Wallpapers, Favorites, Themes }
 
 @derive(Copy, Eq)
 pub enum SourceTab { All, Wallhaven, Favorites }
@@ -47,8 +47,10 @@ pub enum Msg {
 
     // Theme palette (extracted from the display wallpapers) + saved themes
     ThemeSource(haven.model.PaletteSource),
+    ThemeNameEdited,
     ApplyTheme,
     ApplySavedTheme(u64),
+    DeleteSavedTheme(u64),
 
     // Actions (u64 = index into App.all_items; display index is 1-based, 0 = all)
     Apply(u64),

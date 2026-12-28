@@ -2,15 +2,31 @@
 
 ## Unreleased
 
-- **Saved Haven themes under Favorites** — applying a palette now saves it as
-  a Haven-owned theme folder `~/.config/haven/themes/theme-NNN/` (`theme.json`
-  with id/name/light/16 colors + generated `colors.toml`); identical
-  palettes/modes reuse the existing folder, otherwise themes are auto-named
-  `Theme 1`, `Theme 2`, …. The Favorites tab shows a `SAVED THEMES` section
-  (16-swatch preview + `Apply`/`Active` badge; clicking re-applies with the
-  Haven overlay helper and updates the active id). Converted the existing
-  current palette into `theme-001` and removed the old single
-  `~/.config/haven/theme/` file. Status/CLI copy is `Theme applied — Theme N`.
+- **Separate Themes rail tab + naming + delete** — saved Haven themes moved out
+  of Favorites into their own **Themes** rail destination (glyph ◈, top bar
+  title `Themes` + `<n> saved theme(s)`, full-width scrollable list; no display
+  strip/filter/inspector). Each theme row shows its 16 swatches, custom name,
+  meta (`16 colors · Dark/Light`), an `Apply` button (or accent `Active`
+  badge), and a `Delete` button that removes the theme folder from
+  `~/.config/haven/themes/` and clears the active id. The inspector's
+  `THEME PALETTE` block now has a `THEME NAME` input (optional, placeholder
+  `Theme name (optional)`); applying saves that trimmed name (or auto `Theme
+  N`), renames an existing identical palette/mode when a new name is typed,
+  and clears the field after success. CLI adds `--name NAME` to `haven theme`.
+  Favorites returns to favorite wallpapers only (`Favorites · N saved`).
+- **Saved Haven themes** — applying a palette saves it as a Haven-owned theme
+  folder `~/.config/haven/themes/theme-NNN/` (`theme.json` with
+  id/name/light/16 colors + generated `colors.toml`); identical palettes/modes
+  reuse the folder, otherwise themes are auto-named `Theme 1`, `Theme 2`, ….
+  Themes live in their own rail tab where they can be re-applied with the
+  Haven overlay helper or deleted directly (`Delete`); status/CLI copy is
+  `Theme applied — <theme name>`.
+- **Target switch keeps the loaded page + exact scroll spot** — clicking or
+  changing a display target no longer calls `begin_query` / `RunSearch` /
+  `restore_target_search`; it only changes the target display (and reselects
+  its visible pending choice if any). Loaded results, pages from `Load more`,
+  and the exact results scroll offset stay intact; the target constraint
+  applies on the next Search/Refresh/ResMode/filter change.
 - **`~/Pictures/Haven` for downloads** — default wallpaper directory changed
   from `~/Pictures/Wallhaven` to `~/Pictures/Haven`; moved the existing folder
   and updated live assignment paths.
@@ -21,24 +37,27 @@
 - **Resolution control de-duplicated** — removed the redundant
   `Resolution At least Exact Any` segmented control from the display strip;
   the filter-bar `Resolution` chip remains the single mode selector.
-- **Tests/docs** — 72 Blood tests (core saved-theme folders/load/dedupe/active detection + apply_theme/apply_saved_theme helper invocation + new default output dir; shell saved-theme lifecycle/scene, local tab/count removals), DESIGN/MODEL/README/CONTEXT/COLOR/OMARCHY updated; live
-  screenshots checked (Wallpapers without Local, Favorites with Theme 1
-  Active, no display-strip Resolution control).
-
-- **Haven no longer registers a theme in Omarchy** — `Apply theme` /
-  `haven theme` now writes Haven-owned `~/.config/haven/theme/colors.toml` and
-  applies it as a palette overlay on the active Omarchy runtime theme through
-  the installed helper `~/.local/lib/haven/haven-theme-apply`. No
-  `~/.config/omarchy/themes/haven` user theme is created, nothing is added to
-  Omarchy's theme picker, and the Omarchy `theme.name`, selected background,
-  and stock theme files stay untouched. Selecting any Omarchy theme or
-  `omarchy theme refresh` clears the overlay. Status is now
-  `Haven palette applied`; the helper releases the Omarchy theme lock before
-  app retints. Restored the previous Tokyo Night / Liftoff theme and removed
-  the generated `haven` user theme and stale picker preview.
-- **Check** — `_tools/check.sh`, `_tools/test.sh` 69/69, `_tools/build.sh`,
-  `links.py` clean; live CLI apply verified without creating an Omarchy theme
-  and restored Tokyo Night colors + Liftoff background afterwards.
+- **Haven overlay instead of an Omarchy theme** — `Apply theme` / `haven theme`
+  writes/updates a Haven theme folder and applies it as a palette overlay on
+  the active Omarchy runtime theme through the installed helper
+  `~/.local/lib/haven/haven-theme-apply`; no `~/.config/omarchy/themes/haven`
+  entry, no Omarchy picker clutter, and `theme.name`/background/stock files are
+  untouched. Selecting any Omarchy theme or `omarchy theme refresh` clears the
+  overlay. Tokyo Night + Liftoff restored on this machine.
+- **Tests/docs** — 77 Blood tests (core naming/rename/delete/CLI `--name` +
+  saved-theme folders/load/dedupe/active detection + apply helper; shell
+  Themes tab/rail clicks/apply/delete/empty/error scenes, naming hot-box and
+  target-switch exact scroll preservation, local tab/count removals; cards
+  inspector `THEME NAME` field/edit emits `ThemeNameEdited`), DESIGN/MODEL/
+  README/CONTEXT/COLOR/OMARCHY updated; live screenshots refreshed including
+  `shots/themes.png` (wallpapers, favorites-only, themes, target and theme
+  shots).
+- **Check** — `_tools/check.sh`, `_tools/test.sh` 77/77, `_tools/build.sh`,
+  `_tools/install.sh`, `links.py` clean, plugin assignment test 14 assertions;
+  live CLI `haven theme --display DP-4 --name "Dawn Test"` saved/applied
+  `theme-003` with that name, restored the user's active `theme-002` overlay,
+  and removed the test theme; live saved themes `theme-001`/`theme-002` and
+  assignments preserved.
 
 ## 0.0.3 — 2026-12-28
 

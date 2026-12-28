@@ -77,12 +77,16 @@ pub fn main() -> u8 {
             let st = haven.ui.state.App {}
             st.query_box = std.hot.box_new<str>("")
             defer std.hot.box_drop<str>(st.query_box)
+            st.theme_name_box = std.hot.box_new<str>("")
+            defer std.hot.box_drop<str>(st.theme_name_box)
 
             // Dev hooks for screenshots, read once at startup.
             match std.sys.Env.var("HAVEN_TAB") {
                 .Some(v) => {
                     if v == "favorites" {
                         st.tab = haven.ui.msg.SourceTab.Favorites
+                    } else if v == "themes" {
+                        st.nav(haven.ui.msg.Nav.Themes)
                     } else if v == "walls" || v == "all" {
                         st.tab = haven.ui.msg.SourceTab.All
                     } else if v == "wallhaven" {
@@ -150,20 +154,12 @@ pub fn main() -> u8 {
                             s.set_card_size(size)
                         }
                         .Target(t) => {
+                            // Selecting a monitor changes only the target display:
+                            // keep the loaded page, selection and exact scroll
+                            // position; search constraints apply on the next
+                            // search/refresh/filter change.
                             if s.set_target(t) {
-                                if s.active_filter() {
-                                    // Switching back to a target restores its
-                                    // previously loaded pages (Load more) and
-                                    // reselects its pending choice; a new target
-                                    // runs a fresh search.
-                                    if s.restore_target_search() {
-                                        s.schedule_detail(mut cmds)
-                                        s.schedule_tick(mut cmds)
-                                    } else {
-                                        s.begin_query()
-                                        cmds.after(std.time.millis(16), .RunSearch)
-                                    }
-                                } else if s.prefer_choice_selection() {
+                                if s.prefer_choice_selection() {
                                     s.schedule_detail(mut cmds)
                                     s.schedule_tick(mut cmds)
                                 }
@@ -274,6 +270,33 @@ pub fn main() -> u8 {
                         .ApplyTheme => {
                             if s.begin_apply_theme() {
                                 cmds.after(std.time.millis(16), .RunThemeApply)
+                            }
+                        }
+                        .ThemeNameEdited => {
+                            if s.theme_name_box != 0u64 {
+                                let text = std.hot.with_box_mut<str, str>(s.theme_name_box, |mut cell| cell.clone())
+                                s.theme_name = text
+                            }
+                        }
+                        .DeleteSavedTheme(ix) => {
+                            if !s.theme_busy && ix < s.saved_themes.len() {
+                                let th = s.saved_themes[ix].clone()
+                                let outcome = try haven.core.theme.delete_saved_theme(th.id.clone())
+                                match outcome {
+                                    .Ok(name) => {
+                                        let _ = s.remove_saved_theme_at(ix)
+                                        s.theme_lib_error = ""
+                                        let shown = if name.len() > 0u64 { name } else { th.name.clone() }
+                                        s.set_status(haven.model.StatusKind.Good, "Deleted theme — ${shown}")
+                                    },
+                                    .Err(err) => {
+                                        let text = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                        s.theme_lib_error = text.clone()
+                                        s.set_status(haven.model.StatusKind.Bad, text)
+                                    },
+                                }
                             }
                         }
                         .ApplySavedTheme(ix) => {
@@ -550,15 +573,22 @@ pub fn main() -> u8 {
                             // Applying also saves the palette as a Haven theme.
                             let theme_ok = false
                             let theme_text = ""
-                            let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false)
+                            let outcome = try haven.core.theme.apply_theme(s.theme_palette.clone(), false, s.theme_name.clone())
                             match outcome {
                                 .Ok(theme) => {
                                     theme_ok = true
                                     theme_text = "Theme applied — ${theme.name}"
                                     s.active_theme_id = theme.id.clone()
                                     s.upsert_saved_theme(theme)
+                                    s.theme_name = ""
+                                    if s.theme_name_box != 0u64 {
+                                        std.hot.with_box_mut<str, ()>(s.theme_name_box, |mut cell| {
+                                            let _ = std.mem.replace(mut cell, "")
+                                        })
+                                    }
                                 },
                                 .Err(err) => {
+                                    // Keep the typed name so the user can retry.
                                     theme_text = match err {
                                         haven.model.CoreError.Message { text } => text
                                     }

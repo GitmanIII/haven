@@ -8,6 +8,7 @@ priv struct Rec {
     kind: u8 = 0u8
     a: u64 = 0u64
     b: u64 = 0u64
+    box: u64 = 0u64
 }
 
 priv fn rec_on(
@@ -36,6 +37,7 @@ priv fn rec_on(
             }
         }
         .ApplyTheme => { r.kind = 12u8; r.a = 0u64; r.b = 0u64 }
+        .ThemeNameEdited => { r.kind = 13u8; r.a = 0u64; r.b = 0u64 }
         _ => { r.kind = 99u8; r.a = 0u64; r.b = 0u64 }
     }
     move cmds
@@ -358,6 +360,10 @@ priv fn make_disp_insp(index: u64, name: str, res: str, orient: str, is_target: 
 /// 1024 theme palette ready, 2048 theme loading, 4096 theme busy, 8192 theme error,
 /// 16384 theme source DP-4 (display 2).
 priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
+    insp_vm_with(mode, "", 0u64)
+}
+
+priv fn insp_vm_with(mode: u64, name: str, box: u64) -> haven.ui.vm.InspectorVm {
     let busy_apply = (mode & 1u64) != 0u64
     let busy_download = (mode & 2u64) != 0u64
     let is_local = (mode & 4u64) != 0u64
@@ -443,6 +449,8 @@ priv fn insp_vm(mode: u64) -> haven.ui.vm.InspectorVm {
         theme_loading: theme_loading
         theme_busy: theme_busy
         theme_error: move theme_text
+        theme_name: name.clone()
+        theme_name_box: box
     }
 }
 
@@ -464,6 +472,16 @@ priv fn insp_empty_palette_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { ins
 priv fn insp_status_good_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(256u64, mut v) }
 priv fn insp_status_bad_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(512u64, mut v) }
 priv fn insp_theme_ready_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1024u64, mut v) }
+
+priv fn insp_theme_named_draw(r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
+    let name = if r.box != 0u64 {
+        std.hot.with_box_mut<str, str>(r.box, |mut cell| cell.clone())
+    } else {
+        "Aurora".clone()
+    }
+    let m = insp_vm_with(1024u64, name, r.box)
+    haven.ui.inspector.draw(mut v, "inspector", m)
+}
 priv fn insp_theme_loading_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(2048u64, mut v) }
 priv fn insp_theme_busy_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(1024u64 | 4096u64, mut v) }
 priv fn insp_theme_error_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) { insp_draw(8192u64, mut v) }
@@ -696,10 +714,27 @@ test "inspector theme palette: 8x2 swatches, source chips and Apply theme" {
     w.input_with(mut rec, .Activate { id: sources.index(2u64) }, insp_theme_ready_draw, rec_on)
     assert rec.count == 1u64 && rec.kind == 11u8 && rec.a == 2u64 && rec.b == 1u64
 
+    // THEME NAME label + field sit between the sources chips and Apply.
+    let sources_r = card_rect(w, sources)
+    let name_label = theme.child("name_label")
+    let name_row = theme.child("name_row")
+    let name_field = name_row.child("name")
+    assert w.rect_of(name_label) is .Some(_)
+    assert w.rect_of(name_row) is .Some(_)
+    assert w.rect_of(name_field) is .Some(_)
+    let nl_r = card_rect(w, name_label)
+    let nr_r = card_rect(w, name_row)
+    let nf_r = card_rect(w, name_field)
+    assert (nr_r.w - 300.0).abs() < 0.8
+    assert (nr_r.h - 30.0).abs() < 0.6 && (nf_r.h - 30.0).abs() < 0.6
+    assert nl_r.y >= sources_r.y + sources_r.h - 0.5
+    assert nr_r.y >= nl_r.y + nl_r.h - 0.5
+
     // Apply button emits ApplyTheme; occupies full content width × h 34.
     let apply_r = card_rect(w, theme.child("apply"))
     assert (apply_r.w - 300.0).abs() < 0.8
     assert (apply_r.h - 34.0).abs() < 0.6
+    assert apply_r.y >= nr_r.y + nr_r.h - 0.5
     reset(mut rec)
     w.input_with(mut rec, .Activate { id: theme.child("apply") }, insp_theme_ready_draw, rec_on)
     assert rec.count == 1u64 && rec.kind == 12u8
@@ -760,4 +795,52 @@ test "inspector theme palette: loading, error and busy states block apply" {
     // Source chips remain usable while apply is busy.
     wb.input_with(mut rec_b, .Activate { id: theme.child("sources").index(1u64) }, insp_theme_busy_draw, rec_on)
     assert rec_b.count == 1u64 && rec_b.kind == 11u8 && rec_b.a == 1u64 && rec_b.b == 1u64
+}
+
+test "inspector theme name field: edits hot box and emits ThemeNameEdited" {
+    let box = std.hot.box_new<str>("Aurora")
+    defer std.hot.box_drop<str>(box)
+    let rec = Rec { box: box }
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 336.0, 1600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, insp_theme_named_draw)
+    let root = ui.key("inspector")
+    let theme = root.child("theme")
+    let name_label = theme.child("name_label")
+    let name_row = theme.child("name_row")
+    let field_id = name_row.child("name")
+    assert w.rect_of(name_label) is .Some(_)
+    assert w.rect_of(name_row) is .Some(_)
+    assert w.rect_of(field_id) is .Some(_)
+
+    // Fits inside the 336px inspector, full content width 300, between sources and apply.
+    let root_r = card_rect(w, root)
+    let theme_r = card_rect(w, theme)
+    let sources_r = card_rect(w, theme.child("sources"))
+    let label_r = card_rect(w, name_label)
+    let row_r = card_rect(w, name_row)
+    let field_r = card_rect(w, field_id)
+    let apply_r = card_rect(w, theme.child("apply"))
+    assert (row_r.w - 300.0).abs() < 0.8
+    assert (field_r.h - 30.0).abs() < 0.6
+    assert field_r.x >= row_r.x - 0.5 && field_r.x + field_r.w <= row_r.x + row_r.w + 0.5
+    assert row_r.x >= theme_r.x - 0.5 && row_r.x + row_r.w <= theme_r.x + theme_r.w + 0.5
+    assert row_r.x >= root_r.x - 0.5 && row_r.x + row_r.w <= root_r.x + root_r.w + 0.5
+    assert label_r.y >= sources_r.y + sources_r.h - 0.5
+    assert row_r.y >= label_r.y + label_r.h - 0.5
+    assert apply_r.y >= row_r.y + row_r.h - 0.5
+    assert (apply_r.w - 300.0).abs() < 0.8 && (apply_r.h - 34.0).abs() < 0.6
+
+    // Field starts with fixture value "Aurora"; typing "!" at the end updates the
+    // hot box and emits ThemeNameEdited.
+    w.input_with(mut rec, .Focus { id: field_id }, insp_theme_named_draw, rec_on)
+    let change = ui.FieldChange {
+        operation: .Type
+        selection: ui.FieldSelection { anchor: 6u64, caret: 6u64 }
+        text: "!"
+    }
+    assert w.edit_field_with(mut rec, field_id, change, insp_theme_named_draw, rec_on)
+    assert rec.count == 1u64 && rec.kind == 13u8
+    let boxed = std.hot.with_box_mut<str, str>(box, |mut cell| cell.clone())
+    assert boxed == "Aurora!"
 }

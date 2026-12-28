@@ -1,15 +1,16 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 10 — 72/72 tests pass, `_tools/check.sh` clean,
+> Round 11 — 77/77 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Saved Haven themes live under
-> `~/.config/haven/themes/<id>/` and are selectable/re-applicable under
-> Favorites → SAVED THEMES; downloads default to `~/Pictures/Haven`; local
-> images are no longer merged into Wallpapers/All or labeled Local; the
-> duplicate display-strip Resolution segmented control is gone. Active Omarchy
-> theme remains Tokyo Night + Liftoff; plugin `haven.wallpaper` installed and
-> enabled live. Current screenshots: `shots/browse.png` (Wallpapers),
-> `shots/favorites.png` (Saved themes), `shots/theme-dp4.png` (DP-4 source),
+> `~/.config/haven/themes/<id>/` in a separate **Themes** rail tab
+> (Apply/Active + Delete), with an optional `THEME NAME` field in the inspector
+> (CLI `--name`); target switches keep the loaded page and exact scroll offset.
+> Favorites is favorite wallpapers only; downloads default to `~/Pictures/Haven`;
+> local images stay out of Wallpapers; the duplicate display-strip Resolution
+> control is gone. Active Omarchy theme Tokyo Night + Liftoff; plugin
+> `haven.wallpaper` installed/enabled. Screenshots: `shots/browse.png`,
+> `shots/favorites.png`, `shots/themes.png`, `shots/theme-dp4.png`,
 > `shots/target-dp4.png`, `shots/target-dp4-exact.png`, `shots/target-hdmi.png`.
 > The original round-1 sections below mention the since-removed Displays view
 > and 47 tests; the follow-up rounds supersede them (round 1: rail nav + no
@@ -19,8 +20,10 @@ pass
 > round 7: per-target Load more memory + bounded GPU thumbnail working set;
 > round 8: Apply theme applies pending wallpapers + per-display Set never
 > global-fallbacks + plugin live; round 9: Haven palette overlay without an
-> Omarchy theme entry; round 10: saved themes in Favorites + Haven downloads
-> folder + local images out of Wallpapers + deduped Resolution control).
+> Omarchy theme entry; round 10: saved Haven theme folders + Haven downloads
+> folder + local images out of Wallpapers + deduped Resolution control;
+> round 11: separate Themes rail tab, theme naming + delete, target switch
+> keeps page/scroll).
 
 # 04_integration check — assemble, verify, package, document
 
@@ -716,3 +719,57 @@ Gate: `_tools/check.sh`, `_tools/test.sh` 72/72, `_tools/build.sh`,
 `_tools/install.sh`, `_tools/links.py` 0 broken, plugin assignment test 14
 assertions; screenshots refreshed (`shots/browse.png`, `shots/favorites.png`,
 target/theme shots).
+
+
+---
+
+## Round 11 (2026-12-28): Themes rail tab, naming, delete, target-switch scroll preservation
+
+Delegated to 01_core, 02_ui_shell and 03_ui_cards workers; lead owned frozen
+contracts (`src/model.blood`, `src/ui/{msg,vm}.blood`), docs, integration,
+screenshots and live checks.
+
+- **Frozen contracts (lead)**: `Nav` gained `Themes`; `Msg` gained
+  `ThemeNameEdited` and `DeleteSavedTheme(u64)`; `InspectorVm` gained
+  `theme_name` and `theme_name_box`.
+- **Core (01_core)**: `save_theme(palette, light, name)` trims the optional
+  name, auto-names `Theme N` when blank, dedupes palette+mode, renames/rewrites
+  `theme.json` when an existing theme gets a new name; `apply_theme(palette,
+  light, name)` passes the name; new `delete_saved_theme(id)` removes the
+  folder and returns its name with readable missing/invalid errors; CLI
+  `haven theme --name NAME` (`--name=NAME` too) and usage updated.
+- **UI shell (02_ui_shell)**: rail adds `nav_themes` (◈ Themes) and
+  `themes_open` state; `Nav.Themes` opens the separate full-width Themes view
+  (top bar `Themes` + `<n> saved theme(s)`, no display strip/filter/inspector,
+  rail active), preserving wallpaper tab/results/selection; `themes_view`
+  renders saved theme rows (8×2 swatches, name, `16 colors · Dark/Light`,
+  `Apply`/`Active`, `Delete`, status/error lines, empty state), with Favorites
+  reverted to favorite wallpapers only (`Favorites · N saved`). Theme name
+  hot box initialized/dropped; `ThemeNameEdited` reads state; `RunThemeApply`
+  passes `theme_name`, clears state+box on success; `DeleteSavedTheme` calls
+  core delete, removes state, clears active id, reports `Deleted theme —
+  <name>`. `.Target` no longer calls `restore_target_search`/`begin_query`/
+  `RunSearch`; it only changes target and reselects visible pending choice, so
+  results, `Load more` pages and exact scroll offset stay intact.
+- **UI cards (03_ui_cards)**: inspector theme block adds caps `THEME NAME`
+  label + styled input (`name_row`/`name`, placeholder `Theme name (optional)`,
+  h 30) between `COLORS FROM` and `Apply theme`, updating the state hot box
+  and emitting `ThemeNameEdited`; inspector tests cover layout/non-overflow and
+  field edit.
+- **Tests**: 77 Blood tests (core +5 covering naming/rename/delete/CLI;
+  shell +5 covering Themes nav/rails/scenes, apply/delete clicks/state, naming
+  hot-box/VM, target-switch exact scroll; cards +1 for name field/edit);
+  full `_tools/test.sh` 77/77, `_tools/check.sh`, `_tools/build.sh`,
+  `_tools/install.sh`, `links.py` 0 broken, plugin assignment test 14.
+- **Screenshots refreshed & inspected**: `shots/browse.png` (rail
+  Wallpapers/Favorites/Themes), `shots/favorites.png` (favorites only),
+  `shots/themes.png` (user's Theme 1 + Theme 2 with Active badge,
+  Apply/Delete), `shots/theme-dp4.png` (`THEME NAME` input + `Apply theme`),
+  `shots/target-*.png`.
+- **Live checks**: `~/.local/bin/haven theme --display DP-4 --name "Dawn Test"`
+  printed `Theme applied — Dawn Test`, created `theme-003/theme.json` with
+  name `Dawn Test` and applied matching runtime colors; restored the user's
+  active `theme-002` overlay via helper and removed `theme-003`.
+  User's live `theme-001`/`theme-002`, active theme `Theme 2`, assignments
+  (`yqk29x` DP-4, `zp38gj` HDMI-A-2) and Omarchy Tokyo Night + Liftoff left
+  intact.

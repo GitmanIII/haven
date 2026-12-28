@@ -58,4 +58,6 @@ pub struct InspectorVm {
     pub theme_loading: bool = false
     pub theme_busy: bool = false
     pub theme_error: str = ""
+    pub theme_name: str = ""
+    pub theme_name_box: u64 = 0u64
 }

@@ -1138,8 +1138,8 @@ priv fn sample_theme_palette() -> Vec<str> {
     ]
 }
 
-priv fn save_theme_err(palette: [str], light: bool) -> str needs { std.sys.Fs, std.sys.Env } {
-    let _ = haven.core.theme.save_theme(palette, light) catch {
+priv fn save_theme_err(palette: [str], light: bool, name: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let _ = haven.core.theme.save_theme(palette, light, name) catch {
         haven.model.CoreError.Message { text } => return text,
     }
     ""
@@ -1252,7 +1252,7 @@ test "theme save/load folders stay in Haven config without an Omarchy theme" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/u")
         let p = sample_theme_palette()
-        let first = haven.core.theme.save_theme(p.view_of(), false)?
+        let first = haven.core.theme.save_theme(p.view_of(), false, "")?
         assert first.id == "theme-001"
         assert first.name == "Theme 1"
         assert !first.light
@@ -1264,17 +1264,17 @@ test "theme save/load folders stay in Haven config without an Omarchy theme" {
         assert std.sys.Fs.exists("/home/u/.config/haven/themes/theme-001/theme.json")?
 
         // Saving the same palette/mode reuses the existing theme folder.
-        let same = haven.core.theme.save_theme(p.view_of(), false)?
+        let same = haven.core.theme.save_theme(p.view_of(), false, "")?
         assert same.id == "theme-001"
         // A different palette gets the next folder/name.
         let p2 = sample_theme_palette()
         p2[1u64] = "#bb0000".clone()
-        let second = haven.core.theme.save_theme(p2.view_of(), false)?
+        let second = haven.core.theme.save_theme(p2.view_of(), false, "")?
         assert second.id == "theme-002"
         assert second.name == "Theme 2"
         assert std.sys.Fs.exists("/home/u/.config/haven/themes/theme-002/colors.toml")?
         // Same palette in light mode is a separate theme.
-        let light = haven.core.theme.save_theme(p2.view_of(), true)?
+        let light = haven.core.theme.save_theme(p2.view_of(), true, "")?
         assert light.id == "theme-003"
         assert light.light
         assert std.sys.Fs.read_text("/home/u/.config/haven/themes/theme-003/colors.toml")? == haven.core.theme.colors_toml(p2.view_of(), true)
@@ -1295,23 +1295,23 @@ test "theme save/load folders stay in Haven config without an Omarchy theme" {
         assert !(std.sys.Fs.exists("/usr/share/omarchy/themes/tokyo-night/colors.toml")?)
 
         let empty: Vec<str> = []
-        let e1 = save_theme_err(empty.view_of(), false)
+        let e1 = save_theme_err(empty.view_of(), false, "")
         assert e1.len() > 0u64
         let bad = sample_theme_palette()
         bad[3u64] = "not-hex".clone()
-        let e2 = save_theme_err(bad.view_of(), false)
+        let e2 = save_theme_err(bad.view_of(), false, "")
         assert e2.len() > 0u64 && e2.contains("invalid")
         let short: Vec<str> = []
         for i in 0..15u64 {
             short.push(p[i].clone())
         }
-        let e3 = save_theme_err(short.view_of(), false)
+        let e3 = save_theme_err(short.view_of(), false, "")
         assert e3.len() > 0u64
     }
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/v")
         let p = sample_theme_palette()
-        let theme = haven.core.theme.save_theme(p.view_of(), true)?
+        let theme = haven.core.theme.save_theme(p.view_of(), true, "")?
         assert theme.id == "theme-001"
         assert std.sys.Fs.exists("/home/v/.config/haven/themes/theme-001/colors.toml")?
         assert std.sys.Fs.read_text("/home/v/.config/haven/themes/theme-001/colors.toml")? == haven.core.theme.colors_toml(p.view_of(), true)
@@ -1322,21 +1322,33 @@ test "cli parse theme args and usage" {
     let a = haven.core.cli.parse_theme_args([])
     assert a is .Some(_)
     let ta = a ?? haven.core.cli.ThemeArgs {}
-    assert ta.display == "" && !ta.light && !ta.preview
+    assert ta.display == "" && !ta.light && !ta.preview && ta.name == ""
 
     let b = haven.core.cli.parse_theme_args(["--display", "DP-4", "--light", "--preview"])
     assert b is .Some(_)
     let tb = b ?? haven.core.cli.ThemeArgs {}
-    assert tb.display == "DP-4" && tb.light && tb.preview
+    assert tb.display == "DP-4" && tb.light && tb.preview && tb.name == ""
 
     let c = haven.core.cli.parse_theme_args(["--target", "all"])
     let tc = c ?? haven.core.cli.ThemeArgs {}
     assert tc.display == "all" && !tc.light && !tc.preview
 
+    let d = haven.core.cli.parse_theme_args(["--name", "Sunset", "--preview"])
+    assert d is .Some(_)
+    let td = d ?? haven.core.cli.ThemeArgs {}
+    assert td.name == "Sunset" && td.preview
+
+    let e = haven.core.cli.parse_theme_args(["--name=Ocean"])
+    assert e is .Some(_)
+    let te = e ?? haven.core.cli.ThemeArgs {}
+    assert te.name == "Ocean"
+
     assert haven.core.cli.parse_theme_args(["--display"]) is .None
+    assert haven.core.cli.parse_theme_args(["--name"]) is .None
     assert haven.core.cli.parse_theme_args(["--bogus"]) is .None
     assert haven.core.cli.parse_theme_args(["DP-4"]) is .None
     assert haven.core.cli.usage_text().contains("haven theme")
+    assert haven.core.cli.usage_text().contains("--name")
 }
 
 priv fn apply_saved_err(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -1344,6 +1356,68 @@ priv fn apply_saved_err(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys
         haven.model.CoreError.Message { text } => return text,
     }
     ""
+}
+
+priv fn delete_saved_err(id: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let _ = haven.core.theme.delete_saved_theme(id) catch {
+        haven.model.CoreError.Message { text } => return text,
+    }
+    ""
+}
+
+test "theme custom names rename and delete saved theme" {
+    provide { std.sys.MemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let p = sample_theme_palette()
+        let sunset = haven.core.theme.save_theme(p.view_of(), false, "Sunset")?
+        assert sunset.id == "theme-001" && sunset.name == "Sunset"
+        let folder = "/home/u/.config/haven/themes/theme-001"
+        let meta_path = "${folder}/theme.json"
+        let colors_path = "${folder}/colors.toml"
+        assert std.sys.Fs.exists(meta_path)?
+        assert std.sys.Fs.exists(colors_path)?
+        assert std.sys.Fs.read_text(meta_path)?.contains("Sunset")
+
+        // Same palette/mode with a new name renames the existing theme.
+        let dusk = haven.core.theme.save_theme(p.view_of(), false, "Dusk")?
+        assert dusk.id == "theme-001" && dusk.name == "Dusk"
+        let meta = std.sys.Fs.read_text(meta_path)?
+        assert meta.contains("Dusk") && !meta.contains("Sunset")
+        assert std.sys.Fs.read_text(colors_path)? == haven.core.theme.colors_toml(p.view_of(), false)
+        assert haven.core.theme.load_saved_themes_in("/home/u").len() == 1u64
+
+        // Saving with an empty name keeps the existing display name.
+        let unnamed = haven.core.theme.save_theme(p.view_of(), false, "")?
+        assert unnamed.id == "theme-001" && unnamed.name == "Dusk"
+
+        // Different palette with a custom name gets the next id.
+        let p2 = sample_theme_palette()
+        p2[1u64] = "#bb0000".clone()
+        let ocean = haven.core.theme.save_theme(p2.view_of(), false, "Ocean")?
+        assert ocean.id == "theme-002" && ocean.name == "Ocean"
+
+        let deleted = haven.core.theme.delete_saved_theme("theme-001")?
+        assert deleted == "Dusk"
+        assert !(std.sys.Fs.exists(folder)?)
+        assert !(std.sys.Fs.exists(meta_path)?)
+        assert !(std.sys.Fs.exists(colors_path)?)
+        assert haven.core.theme.load_saved_themes_in("/home/u").len() == 1u64
+
+        let missing = delete_saved_err("theme-001")
+        assert missing.contains("not found")
+        assert delete_saved_err("") == "Saved theme not found."
+        assert delete_saved_err("../theme-002") == "Saved theme not found."
+        assert delete_saved_err(".hidden") == "Saved theme not found."
+        assert delete_saved_err("a/b") == "Saved theme not found."
+        assert std.sys.Fs.exists("/home/u/.config/haven/themes/theme-002")?
+
+        // Unreadable metadata falls back to the id as the deleted name.
+        std.sys.Fs.make_dir_all("/home/u/.config/haven/themes/theme-003")?
+        std.sys.write_text("/home/u/.config/haven/themes/theme-003/theme.json", "not json")?
+        let raw_name = haven.core.theme.delete_saved_theme("theme-003")?
+        assert raw_name == "theme-003"
+        assert !(std.sys.Fs.exists("/home/u/.config/haven/themes/theme-003")?)
+    }
 }
 
 test "theme apply_theme and apply_saved_theme invoke the helper and save folders" {
@@ -1355,7 +1429,7 @@ test "theme apply_theme and apply_saved_theme invoke the helper and save folders
             std.sys.Env.Test.set("HOME", home.clone())
             std.sys.Env.Test.set("HAVEN_THEME_HELPER", "/bin/true")
             let p = sample_theme_palette()
-            let theme = haven.core.theme.apply_theme(p.view_of(), false)?
+            let theme = haven.core.theme.apply_theme(p.view_of(), false, "")?
             assert theme.id == "theme-001" && theme.name == "Theme 1"
             assert std.sys.Fs.exists("${home}/.config/haven/themes/theme-001/theme.json")?
             assert std.sys.Fs.exists("${home}/.config/haven/themes/theme-001/colors.toml")?

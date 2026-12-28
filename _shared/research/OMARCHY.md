@@ -127,7 +127,7 @@ Plugin rules:
 - `~/Pictures/Haven/<id>.<ext>` — downloaded full images (`HAVEN_DIR` env overrides).
 - `~/.config/haven/themes/<id>/` — saved Haven themes (`theme.json` with id,
   name, light, 16 colors; generated `colors.toml`), one folder per theme,
-  listed under Favorites → SAVED THEMES. Written by
+  listed in the separate Themes rail tab (apply/delete). Written by
   `haven.core.theme.save_theme`; applied by
   `~/.local/lib/haven/haven-theme-apply` as an overlay on the active Omarchy
   runtime theme without creating an Omarchy theme entry or changing

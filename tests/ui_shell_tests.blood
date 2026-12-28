@@ -326,6 +326,34 @@ test "rail navigation: Favorites -> Wallpapers lands on All" {
     // A repeated Wallpapers press keeps All.
     s.nav(haven.ui.msg.Nav.Wallpapers)
     assert s.tab is .All
+
+    // Themes opens the separate view without disturbing the wallpaper state.
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    assert s.select_index(1u64)
+    let res_n = s.results.len()
+    let vis_n = s.visible.len()
+    assert s.subtitle() == "3 shown · 0 on Wallhaven"
+    s.nav(haven.ui.msg.Nav.Themes)
+    assert s.themes_open
+    assert s.tab is .Wallhaven
+    assert s.results.len() == res_n && s.visible.len() == vis_n
+    assert s.selected_id() == "bbb222"
+    assert s.subtitle() == "0 saved themes"
+    // Themes subtitle singular/plural.
+    s.upsert_saved_theme(haven.model.SavedTheme { id: "theme-001".clone(), name: "Theme 1".clone(), light: false, colors: [] })
+    assert s.subtitle() == "1 saved theme"
+    s.upsert_saved_theme(haven.model.SavedTheme { id: "theme-002".clone(), name: "Theme 2".clone(), light: true, colors: [] })
+    assert s.subtitle() == "2 saved themes"
+    // set_tab closes the Themes view.
+    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert !s.themes_open && s.tab is .Favorites
+    // Rail Wallpapers from Themes closes it and restores All.
+    s.nav(haven.ui.msg.Nav.Themes)
+    assert s.themes_open
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert !s.themes_open
+    assert s.tab is .All
+    assert s.visible.len() == 4u64
 }
 
 test "assignments drive counts and card flags" {
@@ -496,9 +524,29 @@ test "rail clicks: Favorites -> Wallpapers lands on All; no Displays button" {
     let nav_wallpapers = rail.child("nav_wallpapers")
     let nav_favorites = rail.child("nav_favorites")
     let tabs = ui.key("chrome").child("top_bar").child("tabs")
+    let nav_themes = rail.child("nav_themes")
     assert w.rect_of(rail.child("nav_displays")) is .None
     assert w.rect_of(nav_wallpapers) is .Some(_) && w.rect_of(nav_favorites) is .Some(_)
+    assert w.rect_of(nav_themes) is .Some(_)
     assert w.rect_of(tabs.child("tab_favorites")) is .Some(_)
+
+    // Rail Themes opens the separate view (hiding top-bar tabs/search);
+    // rail Wallpapers closes it and lands on All.
+    let tab_before = s.tab
+    let sel_before = s.selected_id()
+    w.input_with(mut s, .Activate { id: nav_themes }, chrome_draw, nav_rec_on)
+    assert s.themes_open
+    assert s.tab == tab_before && s.tab is .Wallhaven
+    assert s.selected_id() == sel_before
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .None
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("search")) is .None
+    w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
+    assert !s.themes_open && s.tab is .All
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .Some(_)
 
     // Rail Favorites -> Favorites tab; rail Wallpapers -> All overview directly.
     w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
@@ -1116,6 +1164,7 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert ivm.theme_palette.len() == 0u64
     assert ivm.theme_source is .Mixed
     assert !ivm.theme_loading && !ivm.theme_busy && ivm.theme_error == ""
+    assert ivm.theme_name == "" && ivm.theme_name_box == 0u64
 
     // Palette missing blocks apply and leaves busy false.
     assert !s.begin_apply_theme()
@@ -1157,12 +1206,21 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert s.status_kind is .Bad
     assert s.status_text == "Couldn't apply the Haven palette."
 
-    // Inspector VM copies the five theme fields from App state.
+    // Inspector VM copies the theme fields from App state, including the
+    // typed theme name and hot-box id.
     s.theme_palette = palette16()
     s.theme_source = haven.model.PaletteSource.Display(2)
     s.theme_loading = true
     s.theme_busy = true
     s.theme_error = "extract failed"
+    let box = std.hot.box_new<str>("")
+    defer std.hot.box_drop<str>(box)
+    s.theme_name_box = box
+    std.hot.with_box_mut<str, ()>(box, |mut cell| {
+        let _ = std.mem.replace(mut cell, "Sunset")
+    })
+    let typed = std.hot.with_box_mut<str, str>(box, |mut cell| cell.clone())
+    s.theme_name = typed
     let ivm2 = match s.inspector_vm() {
         .Some(v) => v
         .None => return
@@ -1173,9 +1231,18 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert ivm2.theme_loading
     assert ivm2.theme_busy
     assert ivm2.theme_error == "extract failed"
+    assert ivm2.theme_name == "Sunset"
+    assert ivm2.theme_name_box == box
+    // Clearing after a successful apply empties both state and the hot box.
+    s.theme_name = ""
+    std.hot.with_box_mut<str, ()>(box, |mut cell| {
+        let _ = std.mem.replace(mut cell, "")
+    })
+    let cleared = std.hot.with_box_mut<str, str>(box, |mut cell| cell.clone())
+    assert cleared == ""
 }
 
-test "saved themes: favorites count, upsert, active id and apply lifecycle" {
+test "saved themes: favorites-only count, upsert, active id, apply and delete state" {
     let s = sample_app()
     s.set_tab(haven.ui.msg.SourceTab.Favorites)
     assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
@@ -1190,8 +1257,9 @@ test "saved themes: favorites count, upsert, active id and apply lifecycle" {
     }
     s.upsert_saved_theme(th.clone())
     assert s.saved_themes.len() == 1u64
-    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 3u64
-    assert s.subtitle() == "Favorites · 2 saved · 1 theme"
+    // Saved themes never inflate the Favorites tab count/subtitle.
+    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+    assert s.subtitle() == "Favorites · 2 saved"
     s.upsert_saved_theme(th.clone())
     assert s.saved_themes.len() == 1u64 // upsert by id, no duplicate
 
@@ -1212,9 +1280,64 @@ test "saved themes: favorites count, upsert, active id and apply lifecycle" {
     assert s.status_kind is .Bad
     assert s.active_theme_id == "theme-001" // failed apply keeps previous active
     assert !s.begin_apply_saved_theme(9u64)
+
+    // Remove a non-active theme: active id stays; removing the active one clears it.
+    let th2 = haven.model.SavedTheme {
+        id: "theme-002".clone()
+        name: "Ocean".clone()
+        light: true
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th2)
+    assert s.saved_themes.len() == 2u64
+    s.active_theme_id = "theme-002".clone()
+    assert !s.remove_saved_theme_at(9u64)
+    assert s.remove_saved_theme_at(0u64) // removes theme-001, active is theme-002
+    assert s.saved_themes.len() == 1u64 && s.saved_themes[0u64].id == "theme-002"
+    assert s.active_theme_id == "theme-002"
+    assert s.remove_saved_theme_at(0u64) // removes the active theme
+    assert s.saved_themes.len() == 0u64
+    assert s.active_theme_id == ""
+    assert !s.remove_saved_theme_at(0u64)
 }
 
-test "favorites scene renders saved themes and no Local/Resolution controls" {
+priv fn themes_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .ApplySavedTheme(ix) => {
+            let _ = s.begin_apply_saved_theme(ix)
+        },
+        .DeleteSavedTheme(ix) => {
+            let _ = s.remove_saved_theme_at(ix)
+        },
+        _ => {}
+    }
+    move cmds
+}
+
+priv fn target_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .Target(t) => {
+            if s.set_target(t) {
+                if s.prefer_choice_selection() {
+                    s.schedule_detail(mut cmds)
+                    s.schedule_tick(mut cmds)
+                }
+            }
+        },
+        _ => {}
+    }
+    move cmds
+}
+
+test "favorites scene has favorite wallpapers only and no saved themes section" {
     let s = sample_app()
     let th = haven.model.SavedTheme {
         id: "theme-001".clone()
@@ -1228,13 +1351,180 @@ test "favorites scene renders saved themes and no Local/Resolution controls" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
     // Removed Local tab and top-right Resolution segmented control are gone;
-    // the saved theme section renders inside Favorites.
+    // saved themes live in their own Themes view, not inside Favorites.
     let root = ui.key("root").child("main")
     assert w.rect_of(root.child("top_bar").child("tabs").child("tab_favorites")) is .Some(_)
     assert w.rect_of(root.child("top_bar").child("tabs").child("tab_local")) is .None
     assert w.rect_of(root.child("split").child("center").child("display_strip").child("res_seg")) is .None
-    let saved = root.child("split").child("center").child("results_scroll").child("results_inner").child("saved_themes")
-    assert w.rect_of(saved) is .Some(_)
-    assert w.rect_of(saved.index(0u64)) is .Some(_)
-    assert w.rect_of(saved.child("empty_themes")) is .None
+    let inner = root.child("split").child("center").child("results_scroll").child("results_inner")
+    assert w.rect_of(inner.child("saved_themes")) is .None
+    assert w.rect_of(inner.child("fav_label")) is .None
+    assert w.rect_of(inner.child("grid")) is .Some(_)
+    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
+    assert s.subtitle() == "Favorites · 2 saved"
+}
+
+test "themes view: rows, top bar, apply/delete clicks and no inspector (headless Scene)" {
+    let s = sample_app()
+    let th1 = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    let th2 = haven.model.SavedTheme {
+        id: "theme-002".clone()
+        name: "Ocean".clone()
+        light: true
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th1)
+    s.upsert_saved_theme(th2)
+    s.active_theme_id = "theme-002".clone()
+    s.nav(haven.ui.msg.Nav.Themes)
+    assert s.themes_open
+    assert s.subtitle() == "2 saved themes"
+
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let root = ui.key("root")
+    let main = root.child("main")
+    let top = main.child("top_bar")
+    assert w.rect_of(root.child("rail_wrap").child("rail").child("nav_themes")) is .Some(_)
+    assert w.rect_of(top.child("titles").child("title")) is .Some(_)
+    assert w.rect_of(top.child("tabs")) is .None
+    assert w.rect_of(top.child("search")) is .None
+    // Separate full-width view: no split / inspector.
+    assert w.rect_of(main.child("split")) is .None
+    let view = main.child("themes_view")
+    assert w.rect_of(view) is .Some(_)
+    let scroll_id = view.child("themes_scroll")
+    assert w.rect_of(scroll_id) is .Some(_)
+    let inner = scroll_id.child("themes_inner")
+    assert w.rect_of(inner) is .Some(_)
+    let row0 = inner.index(0u64)
+    let row1 = inner.index(1u64)
+    assert w.rect_of(row0) is .Some(_)
+    assert w.rect_of(row1) is .Some(_)
+    assert w.rect_of(row0.child("info").child("name")) is .Some(_)
+    assert w.rect_of(row1.child("info").child("name")) is .Some(_)
+    assert w.rect_of(row0.child("info").child("meta")) is .Some(_)
+    assert w.rect_of(row0.child("apply")) is .Some(_)
+    assert w.rect_of(row1.child("apply")) is .Some(_)
+    assert w.rect_of(row0.child("delete")) is .Some(_)
+    assert w.rect_of(row1.child("delete")) is .Some(_)
+    assert w.rect_of(row0.child("swatches").index(0u64).index(0u64)) is .Some(_)
+    assert w.rect_of(row0.child("swatches").index(1u64).index(7u64)) is .Some(_)
+    assert w.rect_of(inner.child("themes_empty")) is .None
+    assert w.rect_of(inner.child("status")) is .None
+    assert w.rect_of(inner.child("theme_lib_error")) is .None
+
+    // Apply on row 0 (inactive theme) emits ApplySavedTheme(0).
+    w.input_with(mut s, .Activate { id: row0.child("apply") }, full_shell_draw, themes_on)
+    assert s.theme_busy
+    assert s.pending_saved_theme == 0u64
+    assert s.active_theme_id == "theme-002"
+
+    // While busy both buttons are disabled: clicks do nothing.
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    w.input_with(mut s, .Activate { id: row1.child("delete") }, full_shell_draw, themes_on)
+    assert s.saved_themes.len() == 2u64
+    assert s.theme_busy && s.pending_saved_theme == 0u64
+
+    // Finish apply: Active moves to row 0, status shows at top of the view.
+    s.finish_apply_saved_theme(true, "Theme applied — Theme 1", "theme-001")
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert s.active_theme_id == "theme-001"
+    assert w.rect_of(inner.child("status")) is .Some(_)
+    assert w.rect_of(row0.child("apply")) is .Some(_) // accent Active badge slot
+    assert w.rect_of(row1.child("delete")) is .Some(_)
+
+    // Delete on row 1 emits DeleteSavedTheme(1); only that row goes away.
+    w.input_with(mut s, .Activate { id: row1.child("delete") }, full_shell_draw, themes_on)
+    assert s.saved_themes.len() == 1u64
+    assert s.saved_themes[0u64].id == "theme-001"
+    assert !s.theme_busy
+    assert s.active_theme_id == "theme-001"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.rect_of(inner.index(1u64)) is .None
+    assert w.rect_of(inner.index(0u64)) is .Some(_)
+
+    // Error line renders above the list while present.
+    s.theme_lib_error = "Couldn't delete the saved theme.".clone()
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.rect_of(inner.child("theme_lib_error")) is .Some(_)
+}
+
+test "themes view empty state (headless Scene)" {
+    let s = sample_app()
+    s.nav(haven.ui.msg.Nav.Themes)
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let main = ui.key("root").child("main")
+    let inner = main.child("themes_view").child("themes_scroll").child("themes_inner")
+    let empty = inner.child("themes_empty")
+    assert w.rect_of(empty) is .Some(_)
+    assert w.rect_of(empty.child("glyph")) is .Some(_)
+    assert w.rect_of(empty.child("title")) is .Some(_)
+    assert w.rect_of(empty.child("hint")) is .Some(_)
+    assert w.rect_of(inner.index(0u64)) is .None
+    assert w.rect_of(main.child("split")) is .None
+    assert w.rect_of(main.child("top_bar").child("tabs")) is .None
+}
+
+test "target switch keeps loaded page and exact scroll offset (headless Scene)" {
+    let s = haven.ui.state.App {}
+    two_monitors(mut s)
+    for i in 0..24u64 {
+        s.results.push(wall("tgt${i}", 3840i64, 2160i64, [], []))
+    }
+    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    let sid = haven.ui.widgets.results_scroll_id()
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.scroll_of(sid) == 0.0
+    w.input_with(mut s, .Wheel { x: 500.0, y: 400.0, dy: 600.0 }, full_shell_draw, nav_rec_on)
+    let before_scroll = w.scroll_of(sid)
+    assert before_scroll > 0.0
+    let before_results = s.results.len()
+    let before_visible = s.visible.clone()
+    let before_all = s.all_items.len()
+    let before_selected = s.selected_id()
+    let before_loading = s.loading
+    let before_page = s.meta.page
+    let before_first = s.results[0u64].id.clone()
+
+    // Direct target change keeps everything loaded; no search/requery.
+    assert s.set_target(1u64)
+    assert s.target == 1u64
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.scroll_of(sid) == before_scroll
+    assert s.results.len() == before_results
+    assert s.results[0u64].id == before_first
+    assert s.visible.len() == before_visible.len()
+    for i in 0..before_visible.len() {
+        assert s.visible[i] == before_visible[i]
+    }
+    assert s.all_items.len() == before_all
+    assert s.selected_id() == before_selected
+    assert s.loading == before_loading
+    assert s.meta.page == before_page
+
+    // Target chip click through a handler mirroring runtime .Target: same result.
+    let strip = ui.key("root").child("main").child("split").child("center").child("display_strip")
+    assert w.rect_of(strip.child("chip_all")) is .Some(_)
+    w.input_with(mut s, .Activate { id: strip.child("chip_all") }, full_shell_draw, target_on)
+    assert s.target == 0u64
+    assert w.scroll_of(sid) == before_scroll
+    assert s.results.len() == before_results
+    assert s.visible.len() == before_visible.len()
+    assert s.selected_id() == before_selected
+    assert s.loading == before_loading
 }
