@@ -24,3 +24,24 @@ test "swatches and hex" {
     assert c.a > 0.9
     assert haven.ui.theme.hash_hex("cc3333") == "#cc3333"
 }
+
+test "brand gradient follows the palette" {
+    let hexes = ["#101010", "#b88886", "#eab699", "#ffe0c4", "#9f7086", "#d897a5", "#ffce99", "#c6e1df", "#686060", "#d69a97", "#ffc8a3", "#ffdbb9", "#bb819c", "#faa7b9", "#ffe1a0", "#fff1f1"]
+    let p: Vec<str> = []
+    for i in 0..hexes.len() {
+        p.push(hexes[i].clone())
+    }
+    let g = haven.ui.theme.brand_gradient(p)
+    assert g.from == haven.ui.theme.hex("#bb819c")
+    assert g.to == haven.ui.theme.hex("#faa7b9")
+    assert !g.vertical
+    let empty: Vec<str> = []
+    let f = haven.ui.theme.brand_gradient(empty)
+    assert f.from == haven.ui.theme.accent()
+    assert f.to == haven.ui.theme.violet()
+    let short: Vec<str> = []
+    short.push("#112233".clone())
+    short.push("#445566".clone())
+    let g2 = haven.ui.theme.brand_gradient(short)
+    assert g2.from == haven.ui.theme.accent() && g2.to == haven.ui.theme.violet()
+}

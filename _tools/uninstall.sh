@@ -57,6 +57,16 @@ rm -f "$HOME/.local/bin/haven" \
       "$HOME/.local/lib/haven/haven-theme-apply" \
       "$HOME/.local/share/applications/haven.desktop" \
       "$HOME/.local/share/icons/hicolor/scalable/apps/haven.svg"
+# Remove Haven's icon-set overlays and redraw the icons so the drawn Haven
+# icon and its hicolor link go with them.
+for setdir in "$CONFIG_HOME"/omarchy/icons/*; do
+  [ -d "$setdir" ] || continue
+  rm -f "$setdir/haven.svg" "$setdir/haven.svg.tpl"
+  rmdir "$setdir" 2>/dev/null || true
+done
+if command -v omarchy-theme-set-icons >/dev/null 2>&1; then
+  omarchy-theme-set-icons >/dev/null 2>&1 || true
+fi
 rmdir "$HOME/.local/lib/haven" 2>/dev/null || true
 
 if [ "$PURGE" -eq 1 ]; then

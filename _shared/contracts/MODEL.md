@@ -920,3 +920,32 @@ Do not edit `main.blood` yourself.
 - Live verified (details in 04_integration round 16); screenshots
   `shots/themes-default.png`, `shots/themes-omarchy-enable.png`,
   `shots/themes-apply-autoenabled.png`, `shots/walls-apply-theme-autoenabled.png`.
+
+### Round 17: Themed logo — icon follows the active theme, in-app brand tile follows the active palette (2026-12-30, lead)
+
+- Assets: `assets/haven.svg.tpl` (papercraft template on the 128-unit master
+  scaled ×3 in a 512 viewBox: rounded tile `icon_main` → `icon_main_end`, hard
+  `icon_shadow` offset 2.8, Wave-H in `icon_paper`; the main tile is the
+  even-odd rounded-tile-with-H-cutout path over the pale H);
+  `assets/haven-arcade.svg.tpl` (16×16 grid of 28px cells at offset 32,
+  `crispEdges`: shadow tile shifted one row, tile minus H cells, H paper pixels
+  at uprights cols 3–4 / 11–12 rows 3–12 and crossbar cols 5–10 rows 7–8).
+- `_tools/install.sh`: when `omarchy-theme-set-icons` exists, installs the
+  templates into `~/.config/omarchy/icons/{papercraft,arcade}/haven.svg.tpl`
+  and static `haven.svg` into `~/.config/omarchy/icons/original/`, removes a
+  plain `$ICON_DIR/haven.svg`, runs `omarchy-theme-set-icons` (draws
+  `~/.local/state/omarchy/current/icons/haven.svg`, links hicolor to it);
+  otherwise installs the plain hicolor icon. `_tools/uninstall.sh` deletes
+  `haven.svg`/`haven.svg.tpl` from `~/.config/omarchy/icons/*` (rmdir if empty)
+  and reruns `omarchy-theme-set-icons`.
+- `src/ui/theme.blood`: `pub fn brand_gradient(palette: Vec<str>) -> ui.Gradient`
+  — `hex(palette[12])` → `hex(palette[13])` when ≥16 entries, else `accent()`
+  → `violet()`; non-vertical.
+- `src/ui/state.blood`: `pub fn App.brand_palette(s: App) -> Vec<str>` — active
+  saved theme colors when `active_theme_id` matches, else `[]`.
+- `src/ui/widgets.blood` `rail`: brand tile style uses
+  `brand_gradient(s.brand_palette())` (`bg: from`, `gradient: Some(...)`).
+- Tests: model_tests +1 `brand gradient follows the palette`; ui_shell_tests
+  +1 `brand palette follows the active saved theme`; 88 total.
+- Live verified (details in 04_integration round 17); screenshots
+  `shots/dock-themed.png`, `shots/brand-follows-theme.png`.

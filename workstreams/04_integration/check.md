@@ -1,7 +1,15 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 16 — 86/86 tests pass, `_tools/check.sh` clean,
+> Round 17 — 88/88 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Haven's logo follows the active
+> theme: Omarchy icon-set overlays
+> (`~/.config/omarchy/icons/{papercraft,arcade}/haven.svg.tpl`,
+> `original/haven.svg`) draw the H in theme colors (dock/window icon via
+> `omarchy-theme-set-icons` + hicolor link, redrawn on every palette apply);
+> the in-app rail tile gradients from the active saved theme palette (ANSI
+> 12 → 13). Screenshots: `shots/dock-themed.png`,
+> `shots/brand-follows-theme.png`. Round 16 — 86/86 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. With the per-display service off
 > (Omarchy defaults active), `Apply theme` with pending display picks and
 > `Apply` on saved themes with wallpapers re-enable `haven.wallpaper` first
@@ -1082,3 +1090,41 @@ snapshotted in `~/.hermes/cache/scratch/haven-theme-walls-nXbOxZ/state2`):
   state2/shell.json; installed the new build and restarted the user's app
   (`~/.local/bin/haven`, pid 79507) on workspace 1 at the previous geometry
   `[17,598] 2526×1390`.
+
+## Round 17 — Themed logo: icon + in-app brand tile follow the active theme (2026-12-30, lead)
+
+Feature: the app icon is drawn in the active Omarchy theme's colors through
+Omarchy's icon set (papercraft/arcade templates + original fallback as user
+overlays in `~/.config/omarchy/icons/`, linked into hicolor by
+`omarchy-theme-set-icons`, redrawn by `haven-theme-apply` on every palette
+apply), and the in-app rail brand tile gradients from the active saved theme
+palette (`brand_gradient` ANSI 12 → 13, fallback accent → violet).
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 88/88; `_tools/build.sh` ok;
+`_tools/install.sh` installed (md5 `5660c1da4747d21057824cfdcdc13037` matches);
+`python3 -I _tools/links.py` 0 broken.
+
+Live verification:
+- `_tools/install.sh` created `~/.config/omarchy/icons/papercraft/haven.svg.tpl`,
+  `arcade/haven.svg.tpl`, `original/haven.svg`, removed the plain hicolor copy
+  and `omarchy-theme-set-icons` drew
+  `~/.local/state/omarchy/current/icons/haven.svg` (gradient stops `#a26594` →
+  `#bb8fb1` for the active Theme 5/7 palette, H `#f5f1f3`, shadow `#020102`);
+  `~/.local/share/icons/hicolor/scalable/apps/haven.svg` is now a symlink to
+  that drawn icon.
+- Applying Theme 1 via `haven-theme-apply` redrew the icon in its teal palette
+  (`#6ac0bd` → `#97c6b6`); restoring the active colors redrew it back
+  (`#a26594` → `#bb8fb1`, `colors.toml` byte-identical to the saved active
+  copy).
+- `omarchy-icons-set original` showed the static blue-violet fallback
+  (`#7aa2f7` → `#a78bfa`, link resolves); `omarchy-icons-set papercraft`
+  restored the themed icon (`#a26594` → `#bb8fb1`). Icon set back to
+  Papercraft.
+- Dock screenshot on an empty workspace (`hl.dsp.focus` workspace 2 on
+  HDMI-A-2, then back to workspace 1): the Haven H tile is now pink/plum like
+  the other themed dock icons (`shots/dock-themed.png`).
+- In-app: `look.sh` with the active palette shows the rail H tile in the
+  Theme 5/7 pink gradient (`shots/brand-follows-theme.png`).
+- Installed the new build and restarted the user's app (`~/.local/bin/haven`,
+  pid 104891) on workspace 1 at `[12,598] 2536×1390`; service enabled, active
+  palette and saved themes 001–007 untouched.

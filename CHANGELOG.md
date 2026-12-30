@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The Haven logo follows the active theme** — the app icon is now drawn in
+  the active theme's colors through Omarchy's icon sets: `assets/haven.svg.tpl`
+  (papercraft: gradient tile, hard shadow, pale Wave-H cut-out) and
+  `assets/haven-arcade.svg.tpl` (arcade pixel template) are installed as user
+  overlays in `~/.config/omarchy/icons/{papercraft,arcade}/`, the plain
+  `haven.svg` becomes the `original` set fallback, and `_tools/install.sh`
+  replaces the static hicolor copy with Omarchy's link into
+  `~/.local/state/omarchy/current/icons/haven.svg` (redrawn on every palette
+  apply via `omarchy-theme-set-icons`). The in-app rail brand tile now
+  gradients from the active saved theme palette (`App.brand_palette`,
+  `haven.ui.theme.brand_gradient`, ANSI 12 → 13) instead of the fixed
+  accent → violet, which remains the fallback when no theme is active.
+  `_tools/uninstall.sh` removes the overlays and redraws icons. Tests +2
+  (88 total).
 - **Applying themes re-enables Haven's per-display service when it is off** —
   after `Return to default Omarchy`, `Apply theme` with pending display picks
   used to fail every display (`Per-display service isn't installed`) and save a

@@ -30,6 +30,21 @@ In scope for v1:
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
+- **Themed logo.** The app icon follows the active theme through Omarchy's
+  icon set: `assets/haven.svg.tpl` (papercraft template on the 128-unit master
+  scaled ×3: gradient tile `icon_main → icon_main_end`, hard `icon_shadow`,
+  pale `icon_paper` Wave-H cut out) and `assets/haven-arcade.svg.tpl` (arcade
+  pixel template) are installed into the user's icon-set overlays
+  `~/.config/omarchy/icons/{papercraft,arcade}/haven.svg.tpl`, the plain
+  `haven.svg` into `~/.config/omarchy/icons/original/haven.svg`;
+  `_tools/install.sh` drops any plain hicolor copy, runs
+  `omarchy-theme-set-icons` (which draws the template into
+  `~/.local/state/omarchy/current/icons/haven.svg` and links
+  `~/.local/share/icons/hicolor/scalable/apps/haven.svg` to it), and
+  `haven-theme-apply`'s retint redraws it on every palette apply. The in-app
+  rail brand tile gradients from the active saved theme palette (ANSI 12 → 13,
+  bright blue → bright magenta; white H), falling back to the fixed accent →
+  violet when no saved theme is active.
 - **Return to default Omarchy** in the Themes view: disables the
   `haven.wallpaper` clone (Omarchy restores the stock `omarchy.background` it
   replaced), makes sure `omarchy.background` is enabled, and clears Haven's
@@ -150,7 +165,9 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 ```
 
 - **Left rail (72px, `rail`, right hairline):** brand mark 36×36 (radius 10,
-  brand gradient, white drop/wave glyph or "H") at top (14px margin). Three nav
+  gradient = active saved theme palette ANSI 12 → 13 bright blue → bright
+  magenta via `haven.ui.theme.brand_gradient(s.brand_palette())`, fixed accent
+  → violet when no saved theme is active; white "H") at top (14px margin). Three nav
   buttons 56×56 stacked: **Wallpapers** (grid glyph ▦), **Favorites**
   (heart ♥) and **Themes** (glyph ◈). Pressing **Wallpapers** always selects
   the **All** tab — so from Favorites, Themes or Wallhaven it returns straight
@@ -468,6 +485,13 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   `✓ Theme applied — <name> · wallpapers saved (<enable error>)` when the
   service could not be enabled, else `✓ Theme applied — <name>` (empty or
   legacy snapshot).
+- In-app brand tile: `App.brand_palette()` returns the active saved theme's
+  colors when `active_theme_id` matches one (`[]` otherwise) and
+  `haven.ui.theme.brand_gradient(palette)` builds the tile gradient from ANSI
+  slots 12 → 13 (`hex(palette[12])` → `hex(palette[13])`), falling back to
+  `accent()` → `violet()` when the palette has fewer than 16 colors. Because
+  palette applies and saved-theme restores set `active_theme_id`, the rail
+  logo follows the theme Apply just switched to.
 
 ## 8. Copy deck
 
@@ -587,3 +611,13 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    with wallpapers re-enable the service first (status ends `· wallpapers
    restored`); only a failed enable reports `· wallpapers saved (<enable
    error>)` and leaves the assignments written for later.
+11. The Haven logo follows the active theme: after a Haven palette apply,
+   `~/.local/state/omarchy/current/icons/haven.svg` is the papercraft template
+   drawn in that palette (`icon_main → icon_main_end` tile gradient,
+   `icon_shadow` hard shadow, `icon_paper` H) and
+   `~/.local/share/icons/hicolor/scalable/apps/haven.svg` is a symlink to it,
+   so the dock/window icon matches the other themed icons; the `original` icon
+   set shows the static blue-violet `haven.svg` from
+   `~/.config/omarchy/icons/original/`, and `arcade` draws the pixel template.
+   The in-app rail brand tile uses the same palette's ANSI 12 → 13 gradient
+   (white H), falling back to accent → violet when no saved theme is active.

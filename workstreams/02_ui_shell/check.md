@@ -230,3 +230,16 @@ Re-verified in `workstreams/04_integration/check.md`.
   `shots/themes-omarchy-enable.png`, `shots/themes-apply-autoenabled.png`,
   `shots/walls-apply-theme-autoenabled.png`; live click-throughs in
   `workstreams/04_integration/check.md` round 16.
+
+## Round 17 (2026-12-30, lead)
+
+- `src/ui/theme.blood` `brand_gradient(palette)`: ANSI 12 → 13 when the
+  palette has 16+ entries, else fixed `accent()` → `violet()`.
+- `src/ui/state.blood` `App.brand_palette()`: active saved theme colors when
+  `active_theme_id` matches one, else `[]`.
+- `src/ui/widgets.blood` `rail`: brand tile `bg`/`gradient` now
+  `brand_gradient(s.brand_palette())`.
+- Tests: model_tests +1 `brand gradient follows the palette`; ui_shell_tests
+  +1 `brand palette follows the active saved theme`; 86 → 88/88. `look.sh`
+  screenshot `shots/brand-follows-theme.png` shows the H tile in the active
+  Theme 5/7 pink gradient.

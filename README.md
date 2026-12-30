@@ -97,6 +97,18 @@ orientation, and sets a different wallpaper per monitor.
   pending display picks or a saved theme that carries wallpapers also
   re-enables the per-display service automatically when it is off. Re-applying
   a saved Haven theme restores the palette overlay.
+- **Themed logo.** The app icon follows the active theme through Omarchy's
+  icon set: `assets/haven.svg.tpl` (papercraft) and
+  `assets/haven-arcade.svg.tpl` (arcade pixels) are installed into
+  `~/.config/omarchy/icons/<set>/` overlays, `haven.svg` into
+  `~/.config/omarchy/icons/original/`; `omarchy-theme-set-icons` draws them in
+  the palette's `icon_main → icon_main_end` colors and links
+  `~/.local/share/icons/hicolor/scalable/apps/haven.svg` into
+  `~/.local/state/omarchy/current/icons/` (the palette helper redraws on every
+  apply). The in-app rail H tile gradients from the active saved theme palette
+  (ANSI 12 → 13 bright blue → bright magenta), falling back to accent → violet
+  when no saved theme is active. On systems without Omarchy the plain
+  blue-violet hicolor icon is installed.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
@@ -432,7 +444,7 @@ folder structure carries the orchestration.
 | Where | What |
 |---|---|
 | `AGENTS.md`, `CONTEXT.md` | entry routing + workspace contract |
-| `assets/` | Wave-H brand: icon (`haven.svg`, `haven-512.png`), marks, wordmarks (`BRAND.md`), desktop entry |
+| `assets/` | Wave-H brand: icon (`haven.svg`, `haven-512.png`), Omarchy icon-set templates (`haven.svg.tpl`, `haven-arcade.svg.tpl`), marks, wordmarks (`BRAND.md`), desktop entry |
 | `_shared/design/DESIGN.md` | tokens, layout, components, copy, monitor rules, acceptance |
 | `_shared/research/` | verified Wallhaven, Omarchy/Hyprland/plugin, Aether color extraction (`COLOR.md`) and Blood facts |
 | `_shared/contracts/MODEL.md` | ownership + interfaces between workstreams |

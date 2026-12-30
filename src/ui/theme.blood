@@ -57,6 +57,20 @@ pub fn hash_hex(raw: str) -> str {
     if raw.starts_with("#") { raw.clone() } else { "#$raw" }
 }
 
+/// Brand tile gradient: the active theme palette's bright blue → bright
+/// magenta (ANSI slots 12 → 13) when a 16-color palette is available, else
+/// the fixed accent → violet gradient.
+pub fn brand_gradient(palette: Vec<str>) -> ui.Gradient {
+    if palette.len() >= 16u64 {
+        let a = palette[12u64].clone()
+        let b = palette[13u64].clone()
+        if a.len() >= 6u64 && b.len() >= 6u64 {
+            return ui.Gradient { from: hex(a), to: hex(b), vertical: false }
+        }
+    }
+    ui.Gradient { from: accent(), to: violet(), vertical: false }
+}
+
 /// Body font at a scale of the 13pt base (1.0 = 13pt).
 pub fn font(scale: f32) -> ui.Font { ui.Font { scale } }
 

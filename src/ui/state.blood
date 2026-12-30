@@ -1734,6 +1734,22 @@ pub fn theme_meta_line(t: haven.model.SavedTheme) -> str {
     "16 colors · ${mode_txt} · ${n} wallpapers"
 }
 
+/// Palette that drives the in-app brand tile: the active saved theme's colors
+/// (matched by `active_theme_id`) so the logo follows the applied theme, or an
+/// empty list (the tile falls back to the fixed accent → violet gradient) when
+/// no saved theme is active.
+pub fn App.brand_palette(s: App) -> Vec<str> {
+    if s.active_theme_id.len() > 0u64 {
+        for i in 0..s.saved_themes.len() {
+            let t = s.saved_themes[i]
+            if t.id == s.active_theme_id && t.colors.len() >= 16u64 {
+                return t.colors.clone()
+            }
+        }
+    }
+    []
+}
+
 /// Start returning the desktop to stock Omarchy (Themes view). Blocked while a
 /// theme apply/delete is in flight.
 pub fn App.begin_return_default(mut s: App) -> bool {

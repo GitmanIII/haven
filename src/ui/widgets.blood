@@ -73,13 +73,10 @@ pub fn rail(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
     }
     v.row("rail_wrap", ui.Box { w: .Fixed(RAIL_TOTAL), h: .Fill, gap: 0.0 }) { mut v =>
         v.col("rail", ui.Box { w: .Fixed(72.0), h: .Fill, gap: 0.0, align: .Center, pad: ui.Insets.xy(0.0, 14.0), style: rail_st }) { mut v =>
+            let brand_grad = haven.ui.theme.brand_gradient(s.brand_palette())
             let brand_bg = v.style(ui.Style {
-                bg: .Some(haven.ui.theme.accent())
-                gradient: .Some(ui.Gradient {
-                    from: haven.ui.theme.accent()
-                    to: haven.ui.theme.violet()
-                    vertical: false
-                })
+                bg: .Some(brand_grad.from)
+                gradient: .Some(brand_grad)
                 radius: 10.0
             })
             let brand_h = v.style(ui.Style {

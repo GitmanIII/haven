@@ -10,7 +10,9 @@ Tagline: *Wallhaven, on every display.*
 
 | File | Use |
 |---|---|
-| `haven.svg` | App icon. Gradient tile + ink glyph. 128 master; copied by `_tools/install.sh` to `~/.local/share/icons/hicolor/scalable/apps/haven.svg`. |
+| `haven.svg` | App icon. Gradient tile + ink glyph. 128 master; `_tools/install.sh` installs it as the plain `original` icon-set fallback (`~/.config/omarchy/icons/original/haven.svg`) or straight to `~/.local/share/icons/hicolor/scalable/apps/haven.svg` on non-Omarchy systems. |
+| `haven.svg.tpl` | Omarchy **papercraft** icon-set template (512 grid): rounded tile in `{{ icon_main }}` → `{{ icon_main_end }}`, hard `{{ icon_shadow }}`, Wave-H cut out in `{{ icon_paper }}`. Installed to `~/.config/omarchy/icons/papercraft/haven.svg.tpl`. |
+| `haven-arcade.svg.tpl` | Omarchy **arcade** (pixel) icon-set template: 16×16 grid of 28px cells, tile in `{{ icon_main }}`, H in `{{ icon_paper }}`, shadow in `{{ icon_shadow }}`. Installed to `~/.config/omarchy/icons/arcade/haven.svg.tpl`. |
 | `haven-512.png` | Raster icon (512×512) for READMEs, listings, social cards. |
 | `haven-mark.svg` | Monochrome glyph in ink (`#0b1020`), transparent — for light surfaces and tinting. |
 | `haven-mark-on-dark.svg` | Monochrome glyph in text white (`#e6ebf5`), transparent — for dark surfaces. |
@@ -20,6 +22,27 @@ Tagline: *Wallhaven, on every display.*
 The wordmark is set in **Sora SemiBold (600)** at −1.5% tracking, title case,
 and converted to outlines — the SVGs carry no font dependency. Sora is
 licensed under the SIL Open Font License 1.1.
+
+## Following the theme
+
+- **Dock / window icon.** Omarchy draws app icons in the active theme's
+  colors: an icon set (papercraft default, arcade, original) holds
+  `<Icon name>.svg.tpl` templates and `omarchy-theme-set-icons` renders them
+  from roles derived from the palette (`icon_main`, `icon_main_end`,
+  `icon_shadow`, `icon_paper`, …) into
+  `~/.local/state/omarchy/current/icons/haven.svg`, linked at
+  `~/.local/share/icons/hicolor/scalable/apps/haven.svg`. `_tools/install.sh`
+  lays Haven's templates over the user icon-set directories
+  (`~/.config/omarchy/icons/{papercraft,arcade}/haven.svg.tpl`, static
+  `original/haven.svg`), removes any plain hicolor copy and runs
+  `omarchy-theme-set-icons`; `haven-theme-apply` runs it again on every palette
+  apply, so the H tile matches the rest of the themed icons. The tile is the
+  brand gradient remapped to `icon_main → icon_main_end`, the Wave-H is the
+  pale `icon_paper` cut-out and the hard shadow is `icon_shadow`.
+- **In-app rail tile.** The 36×36 H tile gradients from the active saved
+  theme palette (`src/ui/theme.blood` `brand_gradient`): ANSI 12 → 13 (bright
+  blue → bright magenta) via `App.brand_palette()`, or the fixed brand
+  gradient `#7aa2f7` → `#a78bfa` when no saved theme is active.
 
 ## Construction
 

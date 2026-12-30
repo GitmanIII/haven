@@ -1826,3 +1826,25 @@ test "saved theme meta line includes wallpaper count" {
     assert haven.ui.state.theme_wallpaper_count(one_theme.clone()) == 1u64
     assert haven.ui.state.theme_meta_line(one_theme.clone()) == "16 colors · Light · 1 wallpaper"
 }
+
+test "brand palette follows the active saved theme" {
+    let s = sample_app()
+    assert s.brand_palette().len() == 0u64
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th)
+    assert s.brand_palette().len() == 0u64
+    s.active_theme_id = "theme-001".clone()
+    let p = s.brand_palette()
+    assert p.len() == 16u64
+    assert p[12u64] == "#bb819c"
+    assert p[13u64] == "#faa7b9"
+    s.active_theme_id = "theme-999".clone()
+    assert s.brand_palette().len() == 0u64
+    s.active_theme_id = ""
+    assert s.brand_palette().len() == 0u64
+}
