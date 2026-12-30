@@ -15,6 +15,14 @@
 browses Wallhaven, mirrors every attached Hyprland display's resolution and
 orientation, and sets a different wallpaper per monitor.
 
+**Try it, return whenever you like.** Haven is a guest on your Omarchy: it
+never edits `/usr/share/omarchy` or your theme folders. One click on `Return to
+default Omarchy` (Themes → OMARCHY) hands the desktop back to stock Omarchy
+backgrounds, animated themes and theme colors, while Haven stays installed with
+your saved themes and wallpapers; `Enable Haven per-display wallpapers` brings
+your setup straight back. `_tools/uninstall.sh` removes it cleanly (`--purge`
+also drops Haven's data).
+
 ![Haven — Wallpapers view](shots/browse.png)
 
 ## What it does
@@ -91,18 +99,19 @@ orientation, and sets a different wallpaper per monitor.
   wallpapers instead). Switching display targets re-queries for that monitor
   automatically; selecting/applying a wallpaper keeps the loaded page and
   exact scroll position.
-- **Return to default Omarchy.** The Themes tab's `OMARCHY` card has a
-  `Return to default Omarchy` button: it disables `haven.wallpaper` (Omarchy's
-  clone bookkeeping restores stock `omarchy.background`), makes sure
+- **Return to default Omarchy — no lock-in.** The Themes tab's `OMARCHY` card
+  has a `Return to default Omarchy` button: it disables `haven.wallpaper`
+  (Omarchy's clone bookkeeping restores stock `omarchy.background`), makes sure
   `omarchy.background` is enabled, and clears Haven's palette overlay with
   `omarchy theme refresh` — using only Omarchy's own commands (no `shell.json`,
   menu, or stock-file edits; Omarchy's own pickers stay untouched). Haven's
   app, saved themes, downloads and assignments stay put; the card then shows
   `Omarchy defaults are active` with an `Enable Haven per-display wallpapers`
-  button (Omarchy's own rescan/enable/reload commands). Applying a theme with
-  pending display picks or a saved theme that carries wallpapers also
-  re-enables the per-display service automatically when it is off. Re-applying
-  a saved Haven theme restores the palette overlay.
+  button (Omarchy's own rescan/enable/reload commands) so trying Haven never
+  costs you your Omarchy setup, and leaving never costs you your Haven one.
+  Applying a theme with pending display picks or a saved theme that carries
+  wallpapers also re-enables the per-display service automatically when it is
+  off. Re-applying a saved Haven theme restores the palette overlay.
 - **Themed logo.** The app icon follows the active theme through Omarchy's
   icon set: `assets/haven.svg.tpl` (papercraft) and
   `assets/haven-arcade.svg.tpl` (arcade pixels) are installed into

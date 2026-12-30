@@ -1334,3 +1334,8 @@ Live verification (user state kept; before-state snapshot under
 - Release notes also embed `shots/themes.png` (OMARCHY card with `Return to
   default Omarchy`, saved themes list); README themes caption names the OMARCHY
   card/button.
+- README intro + release notes add the "Try it, return whenever you like"
+  paragraph and the `Return to default Omarchy — no lock-in` bullet wording:
+  Haven never edits `/usr/share/omarchy`; one click returns stock backgrounds,
+  animated themes and colors while kept themes/wallpapers remain, one click
+  re-enables Haven; uninstall.sh / --purge for a clean exit.
