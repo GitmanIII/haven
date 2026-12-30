@@ -1468,6 +1468,24 @@ test "mode path helpers, overlay detection and plugin list parsing" {
     assert haven.core.mode.plugin_enabled(list2, "omarchy.background")
 }
 
+test "mode plugin_installed_in requires both plugin files" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("haven-plugin-check")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let home = std.r#test.TempDir.path(td)
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("HOME", home.clone())
+            assert !haven.core.mode.plugin_installed_in(home.clone())
+            let dir = haven.core.mode.plugin_dir_in(home.clone())
+            std.sys.Fs.make_dir_all(dir.clone())?
+            std.sys.write_text(std.path.join(dir.clone(), "Background.qml"), "//")?
+            assert !haven.core.mode.plugin_installed_in(home.clone())
+            std.sys.write_text(std.path.join(dir, "manifest.json"), "{}")?
+            assert haven.core.mode.plugin_installed_in(home.clone())
+        }
+    }
+}
+
 // --- Saved themes include their wallpapers -----------------------------------
 
 test "saved themes snapshot and restore per-display wallpapers" {

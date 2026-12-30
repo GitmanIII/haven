@@ -203,3 +203,30 @@ Re-verified in `workstreams/04_integration/check.md`.
   `shots/themes-wallpapers.png`, `shots/themes-wallpapers-restored.png`,
   `shots/themes-wallpapers-service-off.png`; live click-through in
   `workstreams/04_integration/check.md` round 15.
+
+## Round 16 (2026-12-30, lead)
+
+- `src/ui/msg.blood`: `EnableHavenWallpapers` / `RunEnableHavenWallpapers`.
+- `src/ui/state.blood`: `App.begin_enable_haven()` / `App.finish_enable_haven(ok,
+  text)` (mode_busy blocking; Good `Haven per-display wallpapers enabled.` /
+  Bad + `theme_lib_error`, default `Couldn't enable Haven's wallpaper
+  service.`).
+- `src/ui/widgets.blood`: new `priv fn mode_action_button(...)` (raised 34px
+  button with busy/disabled states) shared by `return_default` and the new
+  `enable_haven` button; OMARCHY card inactive state hint is now `Haven's
+  per-display wallpaper service is off. Enable it to use saved wallpapers and
+  per-display Set.` with `Enable Haven per-display wallpapers` /
+  `Enabling Haven wallpapers…` emitting `Msg.EnableHavenWallpapers`.
+- `src/ui/runtime.blood`: `.EnableHavenWallpapers` → `.RunEnableHavenWallpapers`
+  (enable, refresh `service_ok`, finish status, tick); `.RunThemeApply`
+  refreshes `service_ok` live and auto-enables when picks exist and service is
+  off (per-pick failure `<display>: <enable error>` if enable fails);
+  `.RunApplySavedTheme` auto-enables when the theme has wallpapers → status
+  `· wallpapers restored` or `· wallpapers saved (<enable error>)`.
+- Tests: shell +1 `enable haven wallpapers busy lifecycle and status`;
+  headless Scene omarchy card test asserts `enable_haven` when service off,
+  clicks it (`EnableHavenWallpapers` handler → `mode_busy`); 86/86 total;
+  `_tools/build.sh` ok; screenshots `shots/themes-default.png`,
+  `shots/themes-omarchy-enable.png`, `shots/themes-apply-autoenabled.png`,
+  `shots/walls-apply-theme-autoenabled.png`; live click-throughs in
+  `workstreams/04_integration/check.md` round 16.

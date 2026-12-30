@@ -106,3 +106,62 @@ pub fn return_to_default() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Proc
     let _ = run_out("omarchy-shell", ["shell", "rescanPlugins"], 10u64)
     true
 }
+
+priv fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch {
+        std.sys.IoError { .. } => return false
+    }
+}
+
+/// True when the haven.wallpaper plugin folder holds both plugin files
+/// (Background.qml + manifest.json).
+pub fn plugin_installed_in(home: str) -> bool needs { std.sys.Fs } {
+    let dir = plugin_dir_in(home)
+    file_exists(std.path.join(dir.clone(), "Background.qml")) && file_exists(std.path.join(dir, "manifest.json"))
+}
+
+/// Enable Haven's per-display wallpaper service (the haven.wallpaper clone):
+/// rescan Omarchy's plugins, enable the clone (Omarchy disables the stock
+/// omarchy.background it replaces), make sure the stock service is off, reload
+/// plugins so a fresh service instance owns the background IPC, and wait for
+/// the assignments IPC to answer. Fails readably when the plugin isn't
+/// installed or the service doesn't come up.
+pub fn enable_haven_wallpapers() -> bool needs { std.sys.Host } fails { haven.model.CoreError } {
+    let home = haven.core.paths.home()
+    if !plugin_installed_in(home) {
+        fail haven.model.err("Haven wallpaper plugin isn't installed — run _tools/install-plugin.sh.")
+    }
+    let rescan = run_out("omarchy-shell", ["shell", "rescanPlugins"], 15u64)
+    if !out_ok(rescan) {
+        let detail = rescan.stderr.trim()
+        if detail.len() > 0u64 {
+            fail haven.model.err("Couldn't rescan Omarchy's shell plugins. ${detail}")
+        }
+        fail haven.model.err("Couldn't rescan Omarchy's shell plugins.")
+    }
+    let enable = run_out("omarchy", ["plugin", "enable", "haven.wallpaper"], 20u64)
+    if !out_ok(enable) {
+        let detail = enable.stderr.trim()
+        if detail.len() > 0u64 {
+            fail haven.model.err("Couldn't enable Haven's wallpaper service. ${detail}")
+        }
+        fail haven.model.err("Couldn't enable Haven's wallpaper service.")
+    }
+    // One background owner: switch the stock service off if it stayed on.
+    let listed = run_out("omarchy", ["plugin", "list"], 10u64)
+    if out_ok(listed) {
+        if plugin_enabled(listed.stdout.clone(), "omarchy.background") {
+            let _ = run_out("omarchy", ["plugin", "disable", "omarchy.background"], 20u64)
+        }
+    }
+    let _ = run_out("omarchy-shell", ["shell", "reloadPlugins"], 15u64)
+    let waits = 0u64
+    while waits < 40u64 {
+        if haven.core.apply.service_available() {
+            return true
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 100_000_000 })
+        waits += 1u64
+    }
+    fail haven.model.err("Haven's wallpaper service didn't start.")
+}

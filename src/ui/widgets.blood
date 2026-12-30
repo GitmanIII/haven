@@ -397,6 +397,60 @@ pub fn filter_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avail
 // Results area (scroll + grid states)
 // ---------------------------------------------------------------------------
 
+/// Raised 34px action button for the OMARCHY card: emits `m` when enabled,
+/// shows a dimmed disabled state while busy (with the busy label).
+priv fn mode_action_button(
+    mut v: ui.View<haven.ui.msg.Msg>,
+    key: str,
+    idle_label: str,
+    busy_label: str,
+    busy: bool,
+    disabled: bool,
+    move m: haven.ui.msg.Msg,
+) {
+    let label = if busy { busy_label } else { idle_label }
+    let btn_font = ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+    if disabled {
+        let dis_st = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.raised())
+            border_w: 1.0
+            border: .Some(haven.ui.theme.border_strong())
+            radius: 7.0
+            opacity: 0.5
+        })
+        let dis_lbl = v.style(ui.Style {
+            color: .Some(haven.ui.theme.text())
+            font: btn_font
+        })
+        v.row(key, ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: dis_st }) { mut v =>
+            v.describe(ui.DISABLED, "")
+            v.text("label", label, dis_lbl)
+        }
+    } else {
+        let btn_id = v.scope_id().child(key)
+        let btn_st = v.style(ui.Style {
+            bg: .Some(haven.ui.theme.raised())
+            hover_bg: .Some(haven.ui.theme.accent())
+            pressed_bg: .Some(haven.ui.theme.accent_hover())
+            border_w: 1.0
+            border: .Some(haven.ui.theme.border_strong())
+            hover_border: .Some(haven.ui.theme.accent())
+            radius: 7.0
+            focus_for: btn_id
+        })
+        let btn_lbl = v.style(ui.Style {
+            color: .Some(haven.ui.theme.text())
+            hover_color: .Some(haven.ui.theme.accent_ink())
+            font: btn_font
+        })
+        v.row(key, ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: btn_st }) { mut v =>
+            v.on_click(move m)
+            v.describe_click_label(idle_label.clone())
+            v.text("label", label, btn_lbl)
+        }
+    }
+}
+
 /// Full-width scrollable Themes view: saved themes as card rows with swatches,
 /// Apply/Active and Delete controls; status/error lines at the top.
 pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avail_w: f32) {
@@ -459,7 +513,7 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                     let state_hint = if s.service_ok {
                         "Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes."
                     } else {
-                        "Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable."
+                        "Haven's per-display wallpaper service is off. Enable it to use saved wallpapers and per-display Set."
                     }
                     let om_hint_st = v.style(ui.Style {
                         color: .Some(haven.ui.theme.muted())
@@ -467,48 +521,9 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                     })
                     v.text_box("hint", state_hint, .Fill, .Hug, om_hint_st)
                     if s.service_ok {
-                        let return_label = if s.mode_busy { "Returning to default Omarchy…" } else { "Return to default Omarchy" }
-                        let return_enabled = !s.mode_busy && !s.theme_busy
-                        let btn_font = ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
-                        if !return_enabled {
-                            let dis_st = v.style(ui.Style {
-                                bg: .Some(haven.ui.theme.raised())
-                                border_w: 1.0
-                                border: .Some(haven.ui.theme.border_strong())
-                                radius: 7.0
-                                opacity: 0.5
-                            })
-                            let dis_lbl = v.style(ui.Style {
-                                color: .Some(haven.ui.theme.text())
-                                font: btn_font
-                            })
-                            v.row("return_default", ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: dis_st }) { mut v =>
-                                v.describe(ui.DISABLED, "")
-                                v.text("label", return_label, dis_lbl)
-                            }
-                        } else {
-                            let ret_id = v.scope_id().child("return_default")
-                            let btn_st = v.style(ui.Style {
-                                bg: .Some(haven.ui.theme.raised())
-                                hover_bg: .Some(haven.ui.theme.accent())
-                                pressed_bg: .Some(haven.ui.theme.accent_hover())
-                                border_w: 1.0
-                                border: .Some(haven.ui.theme.border_strong())
-                                hover_border: .Some(haven.ui.theme.accent())
-                                radius: 7.0
-                                focus_for: ret_id
-                            })
-                            let btn_lbl = v.style(ui.Style {
-                                color: .Some(haven.ui.theme.text())
-                                hover_color: .Some(haven.ui.theme.accent_ink())
-                                font: btn_font
-                            })
-                            v.row("return_default", ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: btn_st }) { mut v =>
-                                v.on_click(.ReturnToDefaultOmarchy)
-                                v.describe_click_label("Return to default Omarchy")
-                                v.text("label", return_label, btn_lbl)
-                            }
-                        }
+                        mode_action_button(mut v, "return_default", "Return to default Omarchy", "Returning to default Omarchy…", s.mode_busy, s.mode_busy || s.theme_busy, .ReturnToDefaultOmarchy)
+                    } else {
+                        mode_action_button(mut v, "enable_haven", "Enable Haven per-display wallpapers", "Enabling Haven wallpapers…", s.mode_busy, s.mode_busy || s.theme_busy, .EnableHavenWallpapers)
                     }
                 }
 

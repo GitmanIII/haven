@@ -317,6 +317,11 @@ pub fn main() -> u8 {
                                 cmds.after(std.time.millis(16), .RunReturnToDefaultOmarchy)
                             }
                         }
+                        .EnableHavenWallpapers => {
+                            if s.begin_enable_haven() {
+                                cmds.after(std.time.millis(16), .RunEnableHavenWallpapers)
+                            }
+                        }
                         .Apply(ix) => {
                             if s.begin_apply(ix, 0u64) {
                                 cmds.after(std.time.millis(16), .RunApply)
@@ -555,8 +560,31 @@ pub fn main() -> u8 {
                             let applied_labels: Vec<str> = []
                             let failures: Vec<str> = []
                             let added_any = false
+                            let service_ok_now = haven.core.apply.service_available()
+                            s.service_ok = service_ok_now
+                            // Pending picks need Haven's per-display service:
+                            // bring it back when it is off (for example after
+                            // Return to default Omarchy) instead of failing
+                            // every display with "service isn't installed".
+                            let enable_error = ""
+                            if picks.len() > 0u64 && !service_ok_now {
+                                match try haven.core.mode.enable_haven_wallpapers() {
+                                    .Ok(_) => {
+                                        service_ok_now = true
+                                        s.service_ok = true
+                                    },
+                                    .Err(err) => {
+                                        enable_error = match err {
+                                            haven.model.CoreError.Message { text } => text
+                                        }
+                                    },
+                                }
+                            }
                             for i in 0..picks.len() {
                                 let pick = picks[i].clone()
+                                if enable_error.len() > 0u64 {
+                                    failures.push("${pick.name}: ${enable_error}")
+                                } else {
                                 let outcome = try haven.core.apply.apply_display(pick.monitor.clone(), pick.wallpaper.clone(), s.config.clone())
                                 match outcome {
                                     .Ok(out) => {
@@ -575,6 +603,7 @@ pub fn main() -> u8 {
                                         }
                                         failures.push("${pick.name}: ${text}")
                                     },
+                                }
                                 }
                             }
                             if added_any {
@@ -622,11 +651,31 @@ pub fn main() -> u8 {
                                 let saved_wallpapers = th.wallpapers.clone()
                                 let has_snapshot = haven.core.theme.has_wallpaper_snapshot(th.clone())
                                 let restored_count = haven.ui.state.theme_wallpaper_count(th.clone())
+                                let service_ok_now = haven.core.apply.service_available()
+                                s.service_ok = service_ok_now
+                                // Restoring saved wallpapers needs Haven's
+                                // per-display service; bring it back when off.
+                                let enable_error = ""
+                                if restored_count > 0u64 && !service_ok_now {
+                                    match try haven.core.mode.enable_haven_wallpapers() {
+                                        .Ok(_) => {
+                                            service_ok_now = true
+                                            s.service_ok = true
+                                        },
+                                        .Err(err) => {
+                                            enable_error = match err {
+                                                haven.model.CoreError.Message { text } => text
+                                            }
+                                        },
+                                    }
+                                }
                                 let outcome = try haven.core.theme.apply_saved_theme(th.id.clone())
                                 match outcome {
                                     .Ok(name) => {
                                         let text = if restored_count > 0u64 {
-                                            if s.service_ok {
+                                            if enable_error.len() > 0u64 {
+                                                "Theme applied — ${name} · wallpapers saved (${enable_error})"
+                                            } else if service_ok_now {
                                                 "Theme applied — ${name} · wallpapers restored"
                                             } else {
                                                 "Theme applied — ${name} · wallpapers saved (per-display service is off)"
@@ -674,6 +723,23 @@ pub fn main() -> u8 {
                             }
                             s.fix_theme_source()
                             s.ensure_theme_palette(mut cmds)
+                            s.schedule_tick(mut cmds)
+                        }
+                        .RunEnableHavenWallpapers => {
+                            let outcome = try haven.core.mode.enable_haven_wallpapers()
+                            match outcome {
+                                .Ok(_) => {
+                                    s.service_ok = haven.core.apply.service_available()
+                                    s.finish_enable_haven(true, "Haven per-display wallpapers enabled.")
+                                },
+                                .Err(err) => {
+                                    let text = match err {
+                                        haven.model.CoreError.Message { text } => text
+                                    }
+                                    s.service_ok = haven.core.apply.service_available()
+                                    s.finish_enable_haven(false, text)
+                                },
+                            }
                             s.schedule_tick(mut cmds)
                         }
                     }

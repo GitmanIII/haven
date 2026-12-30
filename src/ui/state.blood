@@ -1759,3 +1759,28 @@ pub fn App.finish_return_default(mut s: App, ok: bool, text: str) {
         s.set_status(haven.model.StatusKind.Bad, msg)
     }
 }
+
+/// Start enabling Haven's per-display wallpaper service (Themes view).
+/// Blocked while a theme apply or return-to-default is in flight.
+pub fn App.begin_enable_haven(mut s: App) -> bool {
+    if s.mode_busy || s.theme_busy {
+        return false
+    }
+    s.mode_busy = true
+    s.theme_lib_error = ""
+    s.clear_status()
+    true
+}
+
+pub fn App.finish_enable_haven(mut s: App, ok: bool, text: str) {
+    s.mode_busy = false
+    if ok {
+        s.theme_lib_error = ""
+        let msg = if text.len() > 0u64 { text } else { "Haven per-display wallpapers enabled." }
+        s.set_status(haven.model.StatusKind.Good, msg)
+    } else {
+        let msg = if text.len() > 0u64 { text } else { "Couldn't enable Haven's wallpaper service." }
+        s.theme_lib_error = msg.clone()
+        s.set_status(haven.model.StatusKind.Bad, msg)
+    }
+}

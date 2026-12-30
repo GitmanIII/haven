@@ -1561,6 +1561,20 @@ priv fn ret_default_on(
     move cmds
 }
 
+priv fn enable_haven_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .EnableHavenWallpapers => {
+            let _ = s.begin_enable_haven()
+        },
+        _ => {}
+    }
+    move cmds
+}
+
 test "return to default omarchy busy lifecycle, blocking and status" {
     let s = sample_app()
     s.theme_palette = palette16()
@@ -1612,6 +1626,39 @@ test "return to default omarchy busy lifecycle, blocking and status" {
     assert s.status_kind is .Bad && s.status_text == "Couldn't return to default Omarchy."
 }
 
+test "enable haven wallpapers busy lifecycle and status" {
+    let s = sample_app()
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th)
+    s.theme_palette = palette16()
+    assert s.begin_enable_haven()
+    assert s.mode_busy
+    assert !s.begin_enable_haven()
+    assert !s.begin_return_default()
+    assert !s.begin_apply_theme()
+    assert !s.begin_apply_saved_theme(0u64)
+    s.finish_enable_haven(true, "Haven per-display wallpapers enabled.")
+    assert !s.mode_busy
+    assert s.status_kind is .Good && s.status_text == "Haven per-display wallpapers enabled."
+    assert s.theme_lib_error == ""
+    assert s.begin_enable_haven()
+    s.finish_enable_haven(false, "Haven wallpaper plugin isn't installed — run _tools/install-plugin.sh.")
+    assert !s.mode_busy
+    assert s.status_kind is .Bad
+    assert s.theme_lib_error == "Haven wallpaper plugin isn't installed — run _tools/install-plugin.sh."
+    assert s.begin_enable_haven()
+    s.finish_enable_haven(true, "")
+    assert s.status_kind is .Good && s.status_text == "Haven per-display wallpapers enabled."
+    assert s.begin_enable_haven()
+    s.finish_enable_haven(false, "")
+    assert s.status_text == "Couldn't enable Haven's wallpaper service."
+}
+
 test "themes view omarchy card: return to default emits, busy blocks, inactive hides button (headless Scene)" {
     let s = sample_app()
     let th = haven.model.SavedTheme {
@@ -1648,7 +1695,7 @@ test "themes view omarchy card: return to default emits, busy blocks, inactive h
     assert s.mode_busy
 
     // Finish successfully: status shows and the service_ok=false card reports
-    // Omarchy defaults are active with no Return button.
+    // Omarchy defaults are active with the Enable button instead of Return.
     s.finish_return_default(true, "Returned to default Omarchy.")
     s.service_ok = false
     w.invalidate()
@@ -1658,6 +1705,12 @@ test "themes view omarchy card: return to default emits, busy blocks, inactive h
     assert w.rect_of(card.child("title")) is .Some(_)
     assert w.rect_of(card.child("hint")) is .Some(_)
     assert w.rect_of(card.child("return_default")) is .None
+    let enable = card.child("enable_haven")
+    assert w.rect_of(enable) is .Some(_)
+    // Clicking Enable Haven per-display wallpapers emits its message.
+    w.input_with(mut s, .Activate { id: enable }, full_shell_draw, enable_haven_on)
+    assert s.mode_busy
+    assert !s.begin_return_default()
 }
 
 test "themes view empty state still shows the omarchy card (headless Scene)" {

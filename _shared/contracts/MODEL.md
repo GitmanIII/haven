@@ -868,3 +868,55 @@ Do not edit `main.blood` yourself.
   `workstreams/04_integration/check.md` round 15); screenshots
   `shots/themes-wallpapers.png`, `shots/themes-wallpapers-restored.png`,
   `shots/themes-wallpapers-service-off.png`.
+
+### Round 16: Apply theme / Apply saved theme re-enable the per-display service (2026-12-30, lead)
+
+- Symptom: with Omarchy defaults active (per-display service off), inspector
+  `Apply theme` with pending display picks applied the palette but reported
+  `wallpaper set failed: <display>: Per-display service isn't installed ...`
+  and saved a theme snapshot of the old wallpapers; Themes `Apply` on a saved
+  theme only wrote wallpapers to disk without showing them.
+- `src/core/mode.blood`:
+  - `priv fn file_exists(path) -> bool needs Fs`.
+  - `pub fn plugin_installed_in(home) -> bool needs Fs` — `Background.qml` and
+    `manifest.json` both exist in `plugin_dir_in(home)`.
+  - `pub fn enable_haven_wallpapers() -> bool needs { std.sys.Host } fails { CoreError }`
+    — plugin check (`Haven wallpaper plugin isn't installed — run
+    _tools/install-plugin.sh.`), `omarchy-shell shell rescanPlugins`,
+    `omarchy plugin enable haven.wallpaper` (`Couldn't enable Haven's wallpaper
+    service. <stderr>`), disables `omarchy.background` if still enabled,
+    `omarchy-shell shell reloadPlugins`, polls
+    `haven.core.apply.service_available()` every 100 ms up to 4 s
+    (`std.sys.Clock.sleep`), error `Haven's wallpaper service didn't start.`.
+- `src/ui/msg.blood`: `EnableHavenWallpapers` / `RunEnableHavenWallpapers`.
+- `src/ui/state.blood`: `App.begin_enable_haven()` (blocked by
+  `mode_busy || theme_busy`, sets `mode_busy`, clears `theme_lib_error`/status),
+  `App.finish_enable_haven(ok, text)` (ok → Good `Haven per-display wallpapers
+  enabled.`; fail → Bad + `theme_lib_error`, default `Couldn't enable Haven's
+  wallpaper service.`).
+- `src/ui/runtime.blood`:
+  - `.EnableHavenWallpapers` → `begin_enable_haven` then
+    `.RunEnableHavenWallpapers` (calls `enable_haven_wallpapers`, refreshes
+    `s.service_ok`, finishes, schedules tick).
+  - `.RunThemeApply`: refreshes `s.service_ok` from live
+    `service_available()`; if pending picks exist and the service is off, calls
+    `enable_haven_wallpapers()` first (success → service on; failure text is
+    pushed per pick as `<display>: <enable error>` instead of calling
+    `apply_display`); then applies picks + theme as before (the saved snapshot
+    now matches the picks).
+  - `.RunApplySavedTheme`: refreshes `s.service_ok` from live state; if the
+    theme has wallpapers and the service is off, enables it first →
+    `Theme applied — <name> · wallpapers restored`; enable failure →
+    `Theme applied — <name> · wallpapers saved (<enable error>)`.
+- `src/ui/widgets.blood`: `themes_view` OMARCHY card inactive state hints
+  `Haven's per-display wallpaper service is off. Enable it to use saved
+  wallpapers and per-display Set.` and shows button `Enable Haven per-display
+  wallpapers` (key `enable_haven`, busy `Enabling Haven wallpapers…`) via new
+  `priv fn mode_action_button(...)` shared with `return_default`.
+- Tests: core +1 `mode plugin_installed_in requires both plugin files`; shell
+  +1 `enable haven wallpapers busy lifecycle and status`; headless Scene
+  omarchy card test asserts `enable_haven` (service off) and clicks it
+  (`EnableHavenWallpapers` → `mode_busy`); 86 total.
+- Live verified (details in 04_integration round 16); screenshots
+  `shots/themes-default.png`, `shots/themes-omarchy-enable.png`,
+  `shots/themes-apply-autoenabled.png`, `shots/walls-apply-theme-autoenabled.png`.

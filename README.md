@@ -92,9 +92,11 @@ orientation, and sets a different wallpaper per monitor.
   `omarchy theme refresh` — using only Omarchy's own commands (no `shell.json`,
   menu, or stock-file edits; Omarchy's own pickers stay untouched). Haven's
   app, saved themes, downloads and assignments stay put; the card then shows
-  `Omarchy defaults are active` with the re-enable command
-  (`_tools/install-plugin.sh --enable`). Re-applying a saved Haven theme
-  restores the palette overlay.
+  `Omarchy defaults are active` with an `Enable Haven per-display wallpapers`
+  button (Omarchy's own rescan/enable/reload commands). Applying a theme with
+  pending display picks or a saved theme that carries wallpapers also
+  re-enables the per-display service automatically when it is off. Re-applying
+  a saved Haven theme restores the palette overlay.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
@@ -304,10 +306,12 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   **Themes → OMARCHY → `Return to default Omarchy`** disables `haven.wallpaper`,
   re-enables `omarchy.background`, and clears the palette overlay, leaving the
   app, saved themes and downloads in place (status `✓ Returned to default
-  Omarchy.`; the card then shows `Omarchy defaults are active`). Re-enable
-  per-display wallpapers with `_tools/install-plugin.sh --enable` (and
+  Omarchy.`; the card then shows `Omarchy defaults are active` with an
+  `Enable Haven per-display wallpapers` button). Re-enable per-display
+  wallpapers from that button or `_tools/install-plugin.sh --enable` (and
   `omarchy restart shell` if the clone does not claim the background target
-  immediately); re-apply a saved theme to restore the overlay.
+  immediately); applying a theme with picks or saved wallpapers re-enables the
+  service by itself. Re-apply a saved theme to restore the overlay.
   `_tools/uninstall.sh --purge` also removes Haven config/state/cache and
   `~/Pictures/Haven` (unless the current background points there). Manual
   rollback remains:
@@ -382,9 +386,11 @@ your wallpapers:
   theme restores its palette and, when `theme.json` carries a `wallpapers`
   snapshot, its per-display assignments (`backgrounds.json` + service
   refresh): status `✓ Theme applied — <name> · wallpapers restored`, or
-  `✓ Theme applied — <name> · wallpapers saved (per-display service is off)`
-  when the service is off; legacy palette-only themes apply the palette only.
-  The palette
+  `✓ Theme applied — <name> · wallpapers saved (<enable error>)` when the
+  service could not be enabled; legacy palette-only themes apply the palette
+  only. When the per-display service is off, both `Apply theme` with pending
+  display picks and `Apply` on a saved theme with wallpapers re-enable it
+  first (status ends `· wallpapers restored`). The palette
   source refreshes after picks become downloaded Local files.
 - **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
   `N: #rrggbb` without touching the theme; `haven theme --display DP-4

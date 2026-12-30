@@ -195,3 +195,15 @@ live apply/restore during integration.
   wallpapers" (theme.json contents incl. display keys/paths, restore on apply,
   snapshot refreshed on same-palette re-save, legacy palette-only JSON applies
   palette and leaves assignments, empty snapshot clears them). 84/84 total.
+
+## Round 16 (2026-12-30, lead)
+
+- `src/core/mode.blood`: `priv fn file_exists`, `pub fn plugin_installed_in(home)`
+  (Background.qml + manifest.json), `pub fn enable_haven_wallpapers() -> bool
+  needs { std.sys.Host } fails { CoreError }` — plugin-installed check,
+  `omarchy-shell shell rescanPlugins`, `omarchy plugin enable
+  haven.wallpaper`, disable `omarchy.background` if still enabled,
+  `omarchy-shell shell reloadPlugins`, poll `apply.service_available()` every
+  100 ms up to 4 s (`std.sys.Clock.sleep`).
+- `tests/core_tests.blood` +1 "mode plugin_installed_in requires both plugin
+  files"; 86/86 total.

@@ -1,7 +1,16 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 15 — 84/84 tests pass, `_tools/check.sh` clean,
+> Round 16 — 86/86 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. With the per-display service off
+> (Omarchy defaults active), `Apply theme` with pending display picks and
+> `Apply` on saved themes with wallpapers re-enable `haven.wallpaper` first
+> (`haven.core.mode.enable_haven_wallpapers`), then apply — no more
+> `Per-display service isn't installed` failures or stale snapshots. The Themes
+> OMARCHY card inactive state has an `Enable Haven per-display wallpapers`
+> button (`enable_haven`). Screenshots: `shots/themes-default.png`,
+> `shots/themes-omarchy-enable.png`, `shots/themes-apply-autoenabled.png`,
+> `shots/walls-apply-theme-autoenabled.png`. Round 15 — 84/84 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Saved Haven themes snapshot the
 > current per-display wallpapers (`wallpapers` in `theme.json`) when saved and
 > `Apply` restores both palette and wallpapers (`✓ Theme applied — <name> ·
@@ -1021,3 +1030,55 @@ Live verification (this machine; user state restored after):
   wallpapers`. Scratch backup of the pre-migration legacy `theme.json` files is
   in the round snapshot; deleting `wallpapers` from a `theme.json` reverts that
   theme to palette-only.
+
+## Round 16 — Apply theme / Apply saved theme re-enable the per-display service (2026-12-30, lead)
+
+Symptom reported: with Omarchy defaults active (after `Return to default
+Omarchy`), the user picked wallpapers for HDMI-A-2 and DP-4 and clicked
+`Apply theme`; the app saved `theme-003` and applied its palette, but the status
+showed `✕ Theme applied — Theme 3: wallpaper set failed: HDMI-A-2: Per-display
+service isn't installed ...` for both displays and no wallpaper changed
+(`theme-003` was saved with the old `wallpapers` snapshot). Root cause:
+`apply_display` needs the per-display service, and the service was off; the
+saved-theme `Apply` path likewise only wrote `backgrounds.json` without
+showing the wallpapers.
+
+Fix: `haven.core.mode.enable_haven_wallpapers()` (details in 01_core/02_ui_shell
+check.md); `.RunThemeApply` auto-enables before pending picks and
+`.RunApplySavedTheme` auto-enables before restoring a theme with wallpapers;
+the Themes OMARCHY card inactive state gets an `Enable Haven per-display
+wallpapers` button.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 86/86; `_tools/build.sh` ok;
+`_tools/install.sh` installed (md5 `f6fddfb72fab0b982a70316adc891c39` matches);
+`python3 -I _tools/links.py` 0 broken.
+
+Live verification (XWayland test instances of the new `bin/haven`; user state
+snapshotted in `~/.hermes/cache/scratch/haven-theme-walls-nXbOxZ/state2`):
+- Service-off card: launched `HAVEN_TAB=themes` bin/haven with the service
+  disabled and stock colors → OMARCHY card `Omarchy defaults are active` + hint
+  + button `Enable Haven per-display wallpapers`
+  (`shots/themes-omarchy-enable.png`, also `shots/themes-default.png`). Clicked
+  it → service enabled (`haven.wallpaper enabled`, `omarchy.background
+  disabled`, assignments IPC answers), status `✓ Haven per-display wallpapers
+  enabled.`, card switched to the active state with the Return button.
+- Saved-theme Apply with service off: clicked `Return to default Omarchy`
+  (stock, service off), then Apply on Theme 3 → auto-enabled the service,
+  restored `backgrounds.json` (7jojxy HDMI-A-2 / lyvq92 DP-4), colors ==
+  theme-003, status `✓ Theme applied — Theme 3 · wallpapers restored`
+  (`shots/themes-apply-autoenabled.png`).
+- Inspector `Apply theme` with a pending pick and service off (the reported
+  flow): clicked `Return to default Omarchy` again; launched `HAVEN_TARGET=1`
+  bin/haven (HDMI-A-2), clicked card `zp3p1v` (pending pick for HDMI-A-2, chip
+  showed `· zp3p1v`), clicked `Apply theme` → auto-enabled the service,
+  downloaded `zp3p1v.png`, HDMI-A-2 → `zp3p1v` (DP-4 stayed `lyvq92`), saved
+  `theme-004` with a `wallpapers` snapshot (`HDMI-A-2: zp3p1v`, `DP-4:
+  lyvq92`), palette overlay == theme-004, inspector line `✓ per-display
+  service active` (`shots/walls-apply-theme-autoenabled.png`).
+- Cleanup: killed test instances; restored the `state2` snapshot (themes
+  001–003, backgrounds 7jojxy/lyvq92, library/favorites), removed the test
+  download `zp3p1v.png`, re-applied the theme-003 palette overlay
+  (`colors.toml == theme-003/colors.toml`), service state equal to
+  state2/shell.json; installed the new build and restarted the user's app
+  (`~/.local/bin/haven`, pid 79507) on workspace 1 at the previous geometry
+  `[17,598] 2526×1390`.

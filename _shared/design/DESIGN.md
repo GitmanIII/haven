@@ -38,8 +38,10 @@ In scope for v1:
   commands — never edits `shell.json`, the menu, or stock files, never hides
   Omarchy's theme/background pickers — and keeps Haven's app, saved themes,
   downloads and assignments. When the per-display service is off the card
-  reports Omarchy defaults are active and names the re-enable command
-  (`_tools/install-plugin.sh --enable`).
+  reports Omarchy defaults are active and offers `Enable Haven per-display
+  wallpapers` (Omarchy's own `rescanPlugins` / `plugin enable haven.wallpaper`
+  / `reloadPlugins`); applying a theme with pending display picks or saved
+  wallpapers also re-enables the service when it is off.
 - Theme palette (from Aether): choose a pending wallpaper per display,
   extract a 16-color ANSI palette from one display's chosen/current wallpaper or
   a blended palette from all displays (equal-weight OKLab median-cut
@@ -327,8 +329,11 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   while `mode_busy`; disabled when `mode_busy || theme_busy`) emitting
   `Msg.ReturnToDefaultOmarchy`. When `service_ok` is false the card shows title
   `Omarchy defaults are active`, hint
-  `Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable.`
-  and no button. It renders even with no saved themes.
+  `Haven's per-display wallpaper service is off. Enable it to use saved wallpapers and per-display Set.`
+  and a raised 34px `enable_haven` button `Enable Haven per-display
+  wallpapers` (`Enabling Haven wallpapers…` while `mode_busy`; disabled when
+  `mode_busy || theme_busy`) emitting `Msg.EnableHavenWallpapers`. It renders
+  even with no saved themes.
 - Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
   `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
   success `✓ per-display service active` or warning `! per-display service
@@ -445,19 +450,24 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   snapshots the current per-display assignments (`version` + `displays`
   ids/paths/keys from `backgrounds.json`) into `theme.json` under
   `wallpapers`; re-saving the same palette/mode (including a typed new name)
-  refreshes that snapshot in the same theme folder.
+  refreshes that snapshot in the same theme folder. Applying a theme with
+  pending display picks needs the per-display service: when it is off, the app
+  re-enables it first (`haven.core.mode.enable_haven_wallpapers`: rescan,
+  enable `haven.wallpaper`, switch stock off, reload plugins, wait for the
+  assignments IPC) and only reports a failure if that enable fails.
 - Applying a saved theme (`Msg.ApplySavedTheme`) restores its palette overlay
   and, when `theme.json` has a `wallpapers` snapshot, its per-display
-  assignments: writes `~/.config/haven/backgrounds.json`, refreshes the
+  assignments: when the per-display service is off it is re-enabled first
+  (same helper), then writes `~/.config/haven/backgrounds.json`, refreshes the
   background service (`omarchy-shell -q background refresh`), replaces the
   app's assignments, clears stale pending choices, clears thumbnail failures
   for restored ids, and re-keys the theme palette extraction so it follows the
   restored wallpapers. Legacy saved themes without `wallpapers` apply the
   palette only and leave assignments/choices untouched. Status is
-  `✓ Theme applied — <name> · wallpapers restored` for a non-empty snapshot
-  with the per-display service active, `✓ Theme applied — <name> · wallpapers
-  saved (per-display service is off)` when the service is off, else
-  `✓ Theme applied — <name>` (empty or legacy snapshot).
+  `✓ Theme applied — <name> · wallpapers restored` for a non-empty snapshot,
+  `✓ Theme applied — <name> · wallpapers saved (<enable error>)` when the
+  service could not be enabled, else `✓ Theme applied — <name>` (empty or
+  legacy snapshot).
 
 ## 8. Copy deck
 
@@ -474,8 +484,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Theme apply success | `✓ Theme applied — <theme name>` / `✓ Theme applied — <theme name> · wallpapers set on <display, …>` |
 | Theme apply partial failure | `✕ Theme applied — <theme name>; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
 | Themes view | `Themes`, `<n> saved theme(s)`, `No saved themes yet.`, `Apply a theme from the inspector to save it here.`, `16 colors · Dark`, `16 colors · Dark · <n> wallpaper(s)`, `Apply`, `Active`, `Delete`, `Deleted theme — <name>` |
-| Saved theme apply success | `✓ Theme applied — <name>` / `✓ Theme applied — <name> · wallpapers restored` / `✓ Theme applied — <name> · wallpapers saved (per-display service is off)` |
-| Themes view — Omarchy card | `OMARCHY`, `Haven per-display wallpapers are active`, `Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes.`, `Return to default Omarchy`, `Returning to default Omarchy…`, `Omarchy defaults are active`, `Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable.`, `Returned to default Omarchy.` |
+| Saved theme apply success | `✓ Theme applied — <name>` / `✓ Theme applied — <name> · wallpapers restored` / `✓ Theme applied — <name> · wallpapers saved (<enable error>)` |
+| Themes view — Omarchy card | `OMARCHY`, `Haven per-display wallpapers are active`, `Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes.`, `Return to default Omarchy`, `Returning to default Omarchy…`, `Omarchy defaults are active`, `Haven's per-display wallpaper service is off. Enable it to use saved wallpapers and per-display Set.`, `Enable Haven per-display wallpapers`, `Enabling Haven wallpapers…`, `Returned to default Omarchy.`, `Haven per-display wallpapers enabled.`, `Haven wallpaper plugin isn't installed — run _tools/install-plugin.sh.`, `Haven's wallpaper service didn't start.` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -559,10 +569,11 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    overlay cleared via `omarchy theme refresh` (stock `colors.toml`), background
    link and theme name unchanged, `shell.json` left with `plugins: []` (no
    clone/disabled lists) — with status `✓ Returned to default Omarchy.`; the
-   card then shows `Omarchy defaults are active` and no button, saved themes
-   stay listed and no theme row is `Active`. Re-enabling the per-display
-   service (`_tools/install-plugin.sh --enable`) restores the active state on
-   the next app start.
+   card then shows `Omarchy defaults are active` with an `Enable Haven
+   per-display wallpapers` button, saved themes stay listed and no theme row is
+   `Active`. Clicking that button enables `haven.wallpaper` (stock switched
+   off), applies the per-display wallpapers, and reports `✓ Haven per-display
+   wallpapers enabled.`; the card returns to the active state.
 10. `Apply theme` saves the current per-display wallpaper assignments with the
    palette in `theme.json` (`wallpapers`); the Themes row meta shows
    `16 colors · Dark · 2 wallpapers`. Re-applying that saved theme after
@@ -571,6 +582,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    status is `✓ Theme applied — <name> · wallpapers restored`, and the app's
    display/dot state follows the restored wallpapers. A legacy saved theme
    (`theme.json` without a `wallpapers` field) still applies its palette only
-   and leaves current wallpapers untouched; with the per-display service off
-   the restore writes the assignments and reports
-   `✓ Theme applied — <name> · wallpapers saved (per-display service is off)`.
+   and leaves current wallpapers untouched. With the per-display service off,
+   both `Apply theme` with pending display picks and `Apply` on a saved theme
+   with wallpapers re-enable the service first (status ends `· wallpapers
+   restored`); only a failed enable reports `· wallpapers saved (<enable
+   error>)` and leaves the assignments written for later.

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Applying themes re-enables Haven's per-display service when it is off** —
+  after `Return to default Omarchy`, `Apply theme` with pending display picks
+  used to fail every display (`Per-display service isn't installed`) and save a
+  theme whose `wallpapers` snapshot was stale; `Apply` on a saved theme only
+  wrote wallpapers to disk. Both flows now bring the service back first
+  (`haven.core.mode.enable_haven_wallpapers`: Omarchy's own `rescanPlugins`,
+  `plugin enable haven.wallpaper`, stock switched off, `reloadPlugins`, wait
+  for the assignments IPC), then apply. The Themes `OMARCHY` card's inactive
+  state replaces the CLI hint with an `Enable Haven per-display wallpapers`
+  button (`Msg.EnableHavenWallpapers`); saved-theme apply reports `·
+  wallpapers restored` or `· wallpapers saved (<enable error>)`. Adds
+  `plugin_installed_in`, `enable_haven_wallpapers` (core),
+  `App.begin_enable_haven`/`finish_enable_haven`, the `enable_haven` card
+  button via shared `mode_action_button`; tests +2 (86 total), headless Themes
+  card test covers the Enable button click.
 - **Saved themes now include their wallpapers** — saving a Haven theme (from
   the inspector's `Apply theme`, the CLI `haven theme`, or re-saving an
   existing palette) snapshots the current per-display assignments from
