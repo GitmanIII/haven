@@ -1328,3 +1328,6 @@ Live verification (user state kept; before-state snapshot under
   `#6ac0bd → #97c6b6` (`icon_main`/`icon_main_end`), and all 28 icons follow
   the theme palette; README references it in the Themed logo bullet. Grid
   closed afterwards; background link still the shadow copy (`owe` still/shell).
+- Post-publish: the screenshot-refresh commits and `shots/app-grid-themed.png`
+  were pushed after the first release publish; the `v0.0.4` tag was updated to
+  include them and the release notes embed the app-grid shot (main raw URL).
