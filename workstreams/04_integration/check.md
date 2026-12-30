@@ -1312,3 +1312,11 @@ Live verification (user state kept; before-state snapshot under
   `bash shell-plugin/shadow_policy_test.sh` 34 assertions,
   `node shell-plugin/assignment_logic_test.mjs` 19 assertions, `sh -n`
   install/uninstall ok; installed `~/.local/bin/haven` md5 matches `bin/haven`.
+- Screenshots refreshed after the release for the themed-logo build
+  (`shots/browse.png`, `target-dp4.png`, `target-dp4-exact.png`,
+  `target-hdmi.png`, `theme-dp4.png`, `themes.png` via `_tools/look.sh`):
+  current profile has theme-012 active, so the rail brand tile samples
+  `(157,130,181)…(220,164,229)` = ANSI 12 `#b091ca` → 13 `#d29cda` gradient
+  (pixel-sampled, identical on all six); status lines now `✓ per-display
+  service active`, display chips show `e8p8jw`/`o5eldl`, Themes shows
+  `12 saved themes` and the active OMARCHY card.
