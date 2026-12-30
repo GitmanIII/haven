@@ -4,8 +4,10 @@ pass
 > Round 19 — 90/90 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Favorites removed: rail
 > Wallpapers/Themes only, no heart buttons, no tab strip, no favorites.json;
-> single Wallpapers feed (live text filter + Enter search). Shot refresh
-> pending on the install run.
+> single Wallpapers feed (live text filter + Enter search). Installed; shots
+> refreshed (`browse`, `target-dp4`, `target-dp4-exact`, `target-hdmi`,
+> `theme-dp4`, `themes`) — verified no rail Favorites, no tab strip, no heart
+> overlays/buttons.
 > Round 18 — 91/91 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Startup shows the right scale from
 > the first frame: search/detail/thumbnail curl jobs run detached
@@ -1193,3 +1195,12 @@ Gates: `_tools/check.sh` ok; `_tools/test.sh` 90/90; `_tools/build.sh` ok;
 `python3 -I _tools/links.py` 0 broken; `sh -n` install/uninstall ok;
 `omarchy plugin validate shell-plugin/background` ok;
 `node shell-plugin/assignment_logic_test.mjs` ok.
+
+Install + live check: `_tools/install.sh` installed (`~/.local/bin/haven` md5
+`449bd389e7d68773c0e1e5051b386ecb` matches `bin/haven`); `_tools/look.sh`
+reshot `shots/browse.png`, `target-dp4.png`, `target-dp4-exact.png`,
+`target-hdmi.png`, `theme-dp4.png`, `themes.png` — vision check confirms rail
+shows only Wallpapers + Themes, top bar has title/subtitle + search with no
+tabs, no heart overlays on cards or in the inspector, 7 saved themes intact
+(`16 colors · Dark · 2 wallpapers`). `shots/favorites.png` kept only because
+older check logs reference it. Commit `f8a2f98` pushed to GitHub.
