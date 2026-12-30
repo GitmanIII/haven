@@ -85,6 +85,11 @@ pub fn thumb_path(id: str) -> str needs { std.sys.Env } {
     std.path.join(haven.core.paths.thumbs_dir(), "${id}.aspect.jpg")
 }
 
+/// True when the cached thumbnail file for `id` exists on disk.
+pub fn thumb_cached(id: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    file_exists(thumb_path(id))
+}
+
 /// Download the format-true thumbnail to the cache if missing.
 pub fn fetch_thumb(w: haven.model.Wallpaper) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let dest = thumb_path(w.id)

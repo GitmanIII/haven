@@ -409,9 +409,19 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 
 ## 7. Data flow & timing rules
 
-- Core calls are synchronous (curl via `std.sys.Process`). UI must show busy
-  state before running anything slow: set state, schedule the work with
+- Network calls are non-blocking: search, detail and thumbnail downloads run
+  through `haven.core.net.start_get`/`poll_get` (detached `sh` + curl writing
+  body / `.err` / `done` markers in `~/.cache/haven/net/`) and are polled from
+  the 40 ms tick, so the UI loop never blocks on curl. Other slow core calls
+  (apply/download, palette extraction) stay synchronous; UI must show busy
+  state before running them: set state, schedule the work with
   `cmds.after(16, .RunPending)` (B), so one frame paints first.
+- Startup: the window opens at the 1440×900 spec size and the compositor
+  resizes it a moment later. Until the real `scene.vp()` width/height has
+  been observed (`App.viewport_synced`; 1.2 s grace for a never-resized
+  floating window) `shell.draw` paints only the host clear tone
+  (`theme.boot_bg()`), so the first presented content is already laid out at
+  the final width; the between-turns viewport check invalidates on change.
 - Search runs on: startup `.Tick`, `.QuerySubmit`, `.Target` (active-filter
   tabs automatically query/restore for the new monitor), `.ResMode` / color /
   sort / purity / categories changes (while tab is Wallhaven or All),

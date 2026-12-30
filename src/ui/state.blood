@@ -77,6 +77,15 @@ pub struct App {
     // Detail tags
     pub detail_done: Map<str, bool> = Map.new<str, bool>()
     pub detail_inflight: str = ""
+    // Background network jobs (non-blocking curl through haven.core.net.start_get):
+    // search gives one in-flight body token; details likewise; thumbnails are
+    // tracked per wallpaper id (their markers live in the net job dir).
+    pub search_job: str = ""
+    pub search_job_append: bool = false
+    pub detail_job: str = ""
+    pub detail_job_id: str = ""
+    pub thumb_jobs: Map<str, bool> = Map.new<str, bool>()
+    pub job_seq: u64 = 0u64
 
     // Actions + status
     pub busy_apply: bool = false
@@ -101,6 +110,13 @@ pub struct App {
     pub scroll_y: f32 = 0.0
     pub viewport_w: f32 = 1440.0
     pub viewport_h: f32 = 900.0
+    /// False until the first frame has been drawn at the window's real size
+    /// (or the startup grace period passed) — keeps the 1440x900 layout guess
+    /// from flashing at the wrong scale before the compositor's configure.
+    /// Default true so headless scenes draw the full shell; the Runner loop
+    /// clears it for the real window.
+    pub viewport_synced: bool = true
+    pub boot_ns: u64 = 0u64
 
     // Theme palette (Aether extraction from display wallpapers)
     pub theme_source: haven.model.PaletteSource = haven.model.PaletteSource.Mixed
@@ -1157,7 +1173,7 @@ pub fn App.thumb_candidates(s: App) -> Vec<haven.model.Wallpaper> {
 }
 
 pub fn App.tick_has_work(s: App) -> bool {
-    s.thumb_candidates().len() > 0
+    s.thumb_candidates().len() > 0 || s.thumb_jobs.len() > 0 || s.search_job.len() > 0 || s.detail_job.len() > 0
 }
 
 pub fn App.enqueue_decode(mut s: App, id: str) {
@@ -1174,7 +1190,7 @@ pub fn App.reset_thumb_failures(mut s: App) {
 
 pub fn App.has_detail_work(s: App) -> bool {
     match s.selected_wallpaper() {
-        .Some(w) => !s.detail_done.contains(w.id) && w.tags.is_empty() && s.detail_inflight != w.id
+        .Some(w) => !s.detail_done.contains(w.id) && w.tags.is_empty() && s.detail_inflight != w.id && s.detail_job_id != w.id
         .None => false
     }
 }

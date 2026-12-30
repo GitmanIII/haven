@@ -141,9 +141,12 @@ orientation, and sets a different wallpaper per monitor.
 - **`src/ui/runtime.blood`** — a `ui.app.Runner` loop. `update` handles every
   `Msg` (search, target/resolution changes, filters, favorites, apply/download,
   clear, theme source/extract/apply) and schedules slow work one frame later so a busy state paints first;
-  `draw` (`haven.ui.shell`) is pure. Between turns the loop decodes queued
-  thumbnails with `image.decode` and uploads them to the GPU via
-  `Runner.with_window` + `sh.upload_image`.
+  `draw` (`haven.ui.shell`) is pure. Search, detail and thumbnail downloads are
+  non-blocking jobs (`haven.core.net.start_get`/`poll_get`, polled from the
+  40 ms tick), so the loop never blocks on curl and the first frame is painted
+  only once the window's real size is known (`App.viewport_synced`).
+  Between turns the loop decodes queued thumbnails with `image.decode` and
+  uploads them to the GPU via `Runner.with_window` + `sh.upload_image`.
 - **`src/ui/state.blood`** — `App` state, pure transitions, list/selection
   logic, view-model builders (`CardVm`, `InspectorVm`, `InspectorDisplayVm`),
   grid geometry (`grid_layout`: shared long side for 16:9/9:16 tiles, narrow

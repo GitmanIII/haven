@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Startup shows the right scale from the first frame** — launching on a
+  tiled/scaled monitor used to flash the UI laid out for the 1440×900 initial
+  window (three huge skeleton columns in the top-left, the rest unpainted) for
+  about a second while the startup search blocked the loop. Network work is
+  now non-blocking: `haven.core.net.start_get`/`poll_get` run curl in a
+  detached `sh` subshell writing body / `.err` / `done` markers under
+  `~/.cache/haven/net/`; the UI starts and polls search, detail and up to four
+  thumbnail downloads from the 40 ms tick (`poll_net_jobs`,
+  `pump_thumb_jobs`, `App.search_job` / `detail_job` / `thumb_jobs`). Until
+  the compositor's real window size is seen (`App.viewport_synced`, set by
+  the between-turns viewport check, 1.2 s grace for floating windows)
+  `shell.draw` paints only the host clear tone (`theme.boot_bg()`), and the
+  loop invalidates on viewport changes, so the first real frame already has
+  the final width. Search/detail/thumbnail loads and resizes no longer freeze
+  the UI. Tests +3 (91 total).
 - **The Haven logo follows the active theme** — the app icon is now drawn in
   the active theme's colors through Omarchy's icon sets: `assets/haven.svg.tpl`
   (papercraft: gradient tile, hard shadow, pale Wave-H cut-out) and

@@ -8,6 +8,62 @@ priv fn remove_quiet(path: str) needs { std.sys.Fs } {
     }
 }
 
+priv fn ensure_parent(path: str) needs { std.sys.Fs } {
+    let parent: str = std.path.parent(path) ?? ""
+    if parent.len() > 0 {
+        std.sys.Fs.make_dir_all(parent) catch {
+            std.sys.IoError { .. } => return
+        }
+    }
+}
+
+/// Start a background GET without blocking: a short-lived `sh` forks a
+/// subshell that curls `url` into `dest` (atomically via `dest.part`) and
+/// writes "ok" or "fail" into `done` when it finishes (curl's stderr lands in
+/// `err`). The subshell is orphaned to init and all of its stdio goes to
+/// /dev/null, so the spawning `sh` exits at once and nothing needs reaping.
+/// Poll `poll_get(done)` from the UI tick.
+pub fn start_get(url: str, dest: str, err: str, done: str, timeout_s: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    ensure_parent(dest)
+    ensure_parent(err)
+    ensure_parent(done)
+    remove_quiet(done)
+    remove_quiet("${dest}.part")
+    let script = "( tmp=\"$$2.part\"; rm -f \"$$tmp\"; if curl -fsSL --max-time \"$$5\" -o \"$$tmp\" \"$$1\" 2>\"$$3\"; then mv -f \"$$tmp\" \"$$2\" && printf ok > \"$$4\"; else rm -f \"$$tmp\"; printf fail > \"$$4\"; fi ) </dev/null >/dev/null 2>&1 &"
+    let cmd = std.sys.command("sh")
+    cmd.args.push("-c")
+    cmd.args.push(script)
+    cmd.args.push("haven-net")
+    cmd.args.push(url.clone())
+    cmd.args.push(dest.clone())
+    cmd.args.push(err.clone())
+    cmd.args.push(done.clone())
+    cmd.args.push("${timeout_s}")
+    cmd.timeout_ns = 10_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return false
+    }
+    r.status is std.sys.Exit.Code { code: 0 }
+}
+
+/// Poll a background GET started with `start_get`: `.None` while it runs,
+/// `.Some(true)` when `dest` is ready, `.Some(false)` when curl failed (the
+/// error text is in the job's `err` path). Consumes the done marker.
+pub fn poll_get(done: str) -> Option<bool> needs { std.sys.Fs } {
+    let exists = std.sys.Fs.exists(done) catch {
+        std.sys.IoError { .. } => return .None
+    }
+    if !exists {
+        return .None
+    }
+    let text = std.sys.Fs.read_text(done) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    remove_quiet(done)
+    .Some(text.trim() == "ok")
+}
+
 /// GET a URL and return its body. Any curl failure (network, HTTP error,
 /// timeout) becomes a readable CoreError.
 pub fn get(url: str, timeout_s: u64) -> str needs { std.sys.Process } fails { haven.model.CoreError } {

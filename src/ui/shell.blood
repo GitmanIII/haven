@@ -6,6 +6,16 @@ namespace haven.ui.shell
 pub fn draw(_w: ui.app.Main, s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.Msg>) {
     let vp_w = v.width()
     let root_st = v.style(ui.Style { bg: .Some(haven.ui.theme.canvas()) })
+    if !s.viewport_synced {
+        // The window starts at the 1440x900 spec guess and the compositor
+        // resizes it a moment later; until the real size has been seen, paint
+        // only the host's clear tone so the first frames never show the whole
+        // UI at the wrong scale.
+        let boot_st = v.style(ui.Style { bg: .Some(haven.ui.theme.boot_bg()) })
+        v.row("boot", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: boot_st }) { mut v =>
+        }
+        return
+    }
     v.row("root", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: root_st }) { mut v =>
         haven.ui.widgets.rail(mut v, s)
         let content_w = std.num.max<f32>(1.0, vp_w - haven.ui.widgets.RAIL_TOTAL)

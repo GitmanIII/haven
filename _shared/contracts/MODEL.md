@@ -921,6 +921,51 @@ Do not edit `main.blood` yourself.
   `shots/themes-default.png`, `shots/themes-omarchy-enable.png`,
   `shots/themes-apply-autoenabled.png`, `shots/walls-apply-theme-autoenabled.png`.
 
+- `src/core/net.blood` — `pub fn start_get(url, dest, err, done, timeout_s) -> bool`:
+  spawns a short-lived `sh -c` that forks a background subshell
+  `( curl -fsSL --max-time N -o dest.part url 2>err && mv dest.part dest &&
+  printf ok > done || printf fail > done ) </dev/null >/dev/null 2>&1 &`; the
+  outer `sh` exits at once (nothing to reap, UI thread never blocks on the
+  network). `pub fn poll_get(done) -> Option<bool>`: `.None` while running,
+  `.Some(true/false)` when the marker appears (removes the marker).
+  `haven.core.wallhaven` exposes `pub fn search_url(...)` and
+  `pub fn detail_url(id, api_key)`; `haven.core.apply.thumb_cached(id) -> bool`.
+
+### Round 18: Responsive startup — non-blocking network and boot-frame gating (2026-12-30, lead)
+
+Contract changes:
+- `src/ui/state.blood` new `App` fields: `search_job: str`,
+  `search_job_append: bool`, `detail_job: str`, `detail_job_id: str`,
+  `thumb_jobs: Map<str, bool>`, `job_seq: u64`, `boot_ns: u64`,
+  `viewport_synced: bool = true` (headless default; the Runner clears it for
+  the real window). `tick_has_work` is true while a search/detail job or any
+  thumbnail download is in flight; `has_detail_work` also skips the wallpaper
+  whose `detail_job_id` currently matches.
+- `src/ui/runtime.blood`: `.RunSearch` now builds the URL and calls
+  `start_net_job(mut s, "search", url, 20)` (job token `search-<pid>-<seq>`,
+  files in `${cache}/net/<token>.{body,err,done}`), superseding an older
+  search job; `.RunDetail` does the same (`detail-<pid>-<seq>`, guards on an
+  active job, records `detail_done` if spawning fails). `handle_tick`'s else
+  branch calls `poll_net_jobs` (parses bodies with `parse_search` /
+  `parse_wallpaper` via `try`, applies results/errors, merges details, saves
+  the library, cleans up the job files) and `pump_thumb_jobs` (first 4
+  candidates: cached thumb → decode; otherwise start up to 4 concurrent
+  `start_get` downloads to the thumb path with `thumb-<id>.{err,done}`
+  markers; finished ok → `enqueue_decode`, fail → `thumb_failed`).
+- `src/ui/shell.blood` `draw`: while `!s.viewport_synced`, paint only a
+  `.Fill/.Fill` row (`boot`) with `haven.ui.theme.boot_bg()` and return. The
+  between-turns block sets `viewport_synced = true` and `window_changed = true`
+  on the first real `scene.vp()` change (or after 1.2 s from `boot_ns` for a
+  never-resized window) and calls `r.invalidate(MAIN)` on `changed ||
+  window_changed`, so the wrong-size 1440×900 layout guess never appears and
+  the resized frame is drawn promptly.
+- `src/ui/theme.blood`: `pub fn boot_bg() -> ui.Color` = `#161618` (the
+  `ui.tokens.Theme.Dark` window clear color, so the pre-layout window is one
+  flat tone).
+- Tests: core +1 `net start_get and poll_get round trip` (Host + `file://` URL
+  ok/fail); shell +2 `async job fields keep tick work alive`, `boot frame
+  draws only the flat boot row until the viewport syncs`; 91 total.
+
 ### Round 17: Themed logo — icon follows the active theme, in-app brand tile follows the active palette (2026-12-30, lead)
 
 - Assets: `assets/haven.svg.tpl` (papercraft template on the 128-unit master

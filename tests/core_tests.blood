@@ -1468,6 +1468,59 @@ test "mode path helpers, overlay detection and plugin list parsing" {
     assert haven.core.mode.plugin_enabled(list2, "omarchy.background")
 }
 
+test "net start_get and poll_get round trip" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("haven-net")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let dir = std.r#test.TempDir.path(td)
+        let src = std.path.join(dir.clone(), "src.txt")
+        std.sys.write_text(src.clone(), "hello net")?
+        let dest = std.path.join(dir.clone(), "out.body")
+        let err = std.path.join(dir.clone(), "out.err")
+        let done = std.path.join(dir.clone(), "out.done")
+        assert haven.core.net.start_get("file://${src}", dest.clone(), err.clone(), done.clone(), 10u64)
+        let state = 0i64
+        let waits = 0u64
+        while waits < 200u64 && state == 0i64 {
+            match haven.core.net.poll_get(done.clone()) {
+                .Some(ok) => {
+                    if ok { state = 1i64 } else { state = 2i64 }
+                },
+                .None => {
+                    std.sys.Clock.sleep(std.time.Duration { ns: 20_000_000 })
+                    waits += 1u64
+                },
+            }
+        }
+        assert state == 1i64
+        assert std.sys.Fs.read_text(dest.clone())? == "hello net"
+
+        // Failure: missing source leaves no dest and reports fail.
+        let dest2 = std.path.join(dir.clone(), "bad.body")
+        let err2 = std.path.join(dir.clone(), "bad.err")
+        let done2 = std.path.join(dir.clone(), "bad.done")
+        assert haven.core.net.start_get("file://${dir}/missing.txt", dest2.clone(), err2.clone(), done2.clone(), 10u64)
+        let state2 = 0i64
+        let waits2 = 0u64
+        while waits2 < 200u64 && state2 == 0i64 {
+            match haven.core.net.poll_get(done2.clone()) {
+                .Some(ok) => {
+                    if ok { state2 = 1i64 } else { state2 = 2i64 }
+                },
+                .None => {
+                    std.sys.Clock.sleep(std.time.Duration { ns: 20_000_000 })
+                    waits2 += 1u64
+                },
+            }
+        }
+        assert state2 == 2i64
+        let dest2_exists = std.sys.Fs.exists(dest2.clone()) catch {
+            std.sys.IoError { .. } => true
+        }
+        assert !dest2_exists
+    }
+}
+
 test "mode plugin_installed_in requires both plugin files" {
     provide { std.sys.Host } {
         let td = std.r#test.TempDir.with_prefix("haven-plugin-check")?

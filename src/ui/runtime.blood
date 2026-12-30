@@ -18,6 +18,7 @@ fn shell(s: haven.ui.state.App, mut sh: ui.app.Shell<ui.app.Main, haven.ui.msg.M
 fn handle_tick(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if !s.started {
         s.started = true
+        s.boot_ns = std.perf.now_ns()
         s.config = haven.core.store.load_config()
         s.api_key = haven.core.store.api_key(s.config.clone())
         s.favorites = haven.core.store.load_favorites()
@@ -39,17 +40,8 @@ fn handle_tick(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) n
         cmds.after(std.time.millis(16), .RunSearch)
     } else {
         s.tick_armed = false
-        let cands = s.thumb_candidates()
-        let limit = std.num.min<u64>(4u64, cands.len())
-        for i in 0..limit {
-            let w = cands[i].clone()
-            let id = w.id.clone()
-            if haven.core.apply.fetch_thumb(w) {
-                s.enqueue_decode(id)
-            } else {
-                s.thumb_failed.insert(id, true)
-            }
-        }
+        poll_net_jobs(mut s, mut cmds)
+        pump_thumb_jobs(mut s)
         if s.has_detail_work() {
             s.schedule_detail(mut cmds)
         }
@@ -69,12 +61,181 @@ fn on_tick(mut s: haven.ui.state.App, move msg: haven.ui.msg.Msg, mut cmds: ui.C
     }
 }
 
+// ---------------------------------------------------------------------------
+// Background network jobs (search / detail / thumbnails)
+//
+// curl runs in a detached subshell started by haven.core.net.start_get, so
+// the UI thread never blocks: the tick polls the job's `done` marker every
+// 40 ms. This keeps the window responsive (and lets it re-layout to its real
+// size) while results load.
+// ---------------------------------------------------------------------------
+
+priv fn net_jobs_dir() -> str needs { std.sys.Env } {
+    "${haven.core.paths.cache_dir()}/net"
+}
+
+priv fn net_job_file(token: str, ext: str) -> str needs { std.sys.Env } {
+    "${net_jobs_dir()}/${token}.${ext}"
+}
+
+priv fn thumb_job_file(id: str, ext: str) -> str needs { std.sys.Env } {
+    "${net_jobs_dir()}/thumb-${id}.${ext}"
+}
+
+priv fn remove_quiet(path: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { .. } => return
+    }
+}
+
+priv fn start_net_job(mut s: haven.ui.state.App, kind: str, url: str, timeout_s: u64) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    s.job_seq += 1u64
+    let token = "${kind}-${std.sys.Process.pid()}-${s.job_seq}"
+    let body = net_job_file(token.clone(), "body")
+    let err = net_job_file(token.clone(), "err")
+    let done = net_job_file(token.clone(), "done")
+    if haven.core.net.start_get(url, body, err, done, timeout_s) {
+        token
+    } else {
+        ""
+    }
+}
+
+priv fn net_job_cleanup(token: str) needs { std.sys.Env, std.sys.Fs } {
+    remove_quiet(net_job_file(token.clone(), "body"))
+    remove_quiet(net_job_file(token.clone(), "err"))
+    remove_quiet(net_job_file(token.clone(), "done"))
+}
+
+priv fn read_job_body(token: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    std.sys.Fs.read_text(net_job_file(token, "body")) catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+}
+
+/// Poll the in-flight search/detail jobs and finish them when their done
+/// markers appear.
+priv fn poll_net_jobs(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) needs { std.sys.Env, std.sys.Fs } {
+    if s.search_job.len() > 0u64 {
+        let token = s.search_job.clone()
+        match haven.core.net.poll_get(net_job_file(token.clone(), "done")) {
+            .Some(ok) => {
+                s.search_job = ""
+                let append = s.search_job_append
+                if ok {
+                    let body = read_job_body(token.clone())
+                    let parsed = try haven.core.wallhaven.parse_search(body)
+                    match parsed {
+                        .Ok(res) => {
+                            s.apply_search_result(move res, append)
+                            s.schedule_detail(mut cmds)
+                        },
+                        .Err(err) => {
+                            let text = match err {
+                                haven.model.CoreError.Message { text } => text
+                            }
+                            s.apply_search_error(text, append)
+                            s.schedule_detail(mut cmds)
+                        },
+                    }
+                } else {
+                    s.apply_search_error("Wallhaven didn't answer. Check your connection and try again.", append)
+                    s.schedule_detail(mut cmds)
+                }
+                net_job_cleanup(token)
+            },
+            .None => {}
+        }
+    }
+    if s.detail_job.len() > 0u64 {
+        let token = s.detail_job.clone()
+        match haven.core.net.poll_get(net_job_file(token.clone(), "done")) {
+            .Some(ok) => {
+                let id = s.detail_job_id.clone()
+                s.detail_job = ""
+                s.detail_job_id = ""
+                if ok {
+                    let body = read_job_body(token.clone())
+                    let parsed = try haven.core.wallhaven.parse_wallpaper(body)
+                    match parsed {
+                        .Ok(w) => {
+                            s.merge_detail(w)
+                            if s.library.len() > 0 {
+                                let _ = haven.core.store.save_library(s.library)
+                            }
+                        },
+                        .Err(_err) => {},
+                    }
+                }
+                if id.len() > 0u64 {
+                    s.detail_done.insert(id, true)
+                }
+                net_job_cleanup(token)
+                s.schedule_detail(mut cmds)
+            },
+            .None => {}
+        }
+    }
+}
+
+/// Start background thumbnail downloads for up to 4 visible candidates and
+/// finish the ones whose markers appeared (ok → decode queue, fail → mark).
+priv fn pump_thumb_jobs(mut s: haven.ui.state.App) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let cands = s.thumb_candidates()
+    let limit = std.num.min<u64>(4u64, cands.len())
+    for i in 0..limit {
+        let w = cands[i].clone()
+        let id = w.id.clone()
+        if haven.core.apply.thumb_cached(id.clone()) {
+            s.enqueue_decode(id)
+        } else if s.thumb_jobs.len() < 4u64 && !s.thumb_jobs.contains(id.clone()) {
+            let url = haven.core.apply.thumb_url(w)
+            if url.len() > 0u64 {
+                let dest = haven.core.apply.thumb_path(id.clone())
+                let err = thumb_job_file(id.clone(), "err")
+                let done = thumb_job_file(id.clone(), "done")
+                if haven.core.net.start_get(url, dest, err, done, 30u64) {
+                    s.thumb_jobs.insert(id.clone(), true)
+                } else {
+                    s.thumb_failed.insert(id.clone(), true)
+                }
+            } else {
+                s.thumb_failed.insert(id.clone(), true)
+            }
+        }
+    }
+    if s.thumb_jobs.len() > 0u64 {
+        let ids = s.thumb_jobs.keys_view()
+        let finished: Vec<str> = []
+        for i in 0..ids.len() {
+            let id = ids[i].clone()
+            match haven.core.net.poll_get(thumb_job_file(id.clone(), "done")) {
+                .Some(ok) => {
+                    finished.push(id.clone())
+                    remove_quiet(thumb_job_file(id.clone(), "err"))
+                    if ok && haven.core.apply.thumb_cached(id.clone()) {
+                        s.enqueue_decode(id)
+                    } else if !ok {
+                        s.thumb_failed.insert(id.clone(), true)
+                    }
+                },
+                .None => {}
+            }
+        }
+        for f in finished {
+            let _ = s.thumb_jobs.remove(f)
+        }
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { ui.WindowHost } {
             let r = ui.app.Runner.open<ui.app.Main, haven.ui.msg.Msg>()
             defer r.close()
             let st = haven.ui.state.App {}
+            st.viewport_synced = false
             st.query_box = std.hot.box_new<str>("")
             defer std.hot.box_drop<str>(st.query_box)
             st.theme_name_box = std.hot.box_new<str>("")
@@ -363,21 +524,21 @@ pub fn main() -> u8 {
                                 s.seed = ""
                             }
                             let q = s.query_of(page)
-                            let outcome = try haven.core.wallhaven.search(q, s.monitors, s.api_key.clone())
-                            match outcome {
-                                .Ok(res) => {
-                                    s.apply_search_result(move res, append)
-                                    s.schedule_tick(mut cmds)
-                                    s.schedule_detail(mut cmds)
-                                },
-                                .Err(err) => {
-                                    let text = match err {
-                                        haven.model.CoreError.Message { text } => text
-                                    }
-                                    s.apply_search_error(text, append)
-                                    s.schedule_tick(mut cmds)
-                                    s.schedule_detail(mut cmds)
-                                },
+                            let url = haven.core.wallhaven.search_url(q, s.monitors, s.api_key.clone())
+                            // Supersede any in-flight search job.
+                            if s.search_job.len() > 0u64 {
+                                net_job_cleanup(s.search_job.clone())
+                                s.search_job = ""
+                            }
+                            let token = start_net_job(mut s, "search", url, 20u64)
+                            if token.len() == 0u64 {
+                                s.apply_search_error("Wallhaven didn't answer. Check your connection and try again.", append)
+                                s.schedule_tick(mut cmds)
+                                s.schedule_detail(mut cmds)
+                            } else {
+                                s.search_job = token
+                                s.search_job_append = append
+                                s.schedule_tick(mut cmds)
                             }
                         }
                         .RunDetail => {
@@ -387,23 +548,18 @@ pub fn main() -> u8 {
                                 s.selected_id()
                             }
                             s.detail_inflight = ""
-                            if id.len() > 0 && !s.detail_done.contains(id) {
-                                let outcome = try haven.core.wallhaven.detail(id.clone(), s.api_key.clone())
-                                match outcome {
-                                    .Ok(w) => {
-                                        s.merge_detail(w)
-                                        if s.favorites.len() > 0 {
-                                            let _ = haven.core.store.save_favorites(s.favorites)
-                                        }
-                                        if s.library.len() > 0 {
-                                            let _ = haven.core.store.save_library(s.library)
-                                        }
-                                    },
-                                    .Err(_err) => {},
+                            if id.len() > 0 && !s.detail_done.contains(id.clone()) && s.detail_job.len() == 0u64 {
+                                let url = haven.core.wallhaven.detail_url(id.clone(), s.api_key.clone())
+                                let token = start_net_job(mut s, "detail", url, 20u64)
+                                if token.len() > 0u64 {
+                                    s.detail_job = token
+                                    s.detail_job_id = id
+                                    s.schedule_tick(mut cmds)
+                                } else {
+                                    s.detail_done.insert(id, true)
+                                    s.schedule_detail(mut cmds)
                                 }
-                                s.detail_done.insert(id, true)
                             }
-                            s.schedule_detail(mut cmds)
                         }
                         .RunApply => {
                             let ix = s.pending_apply_ix
@@ -749,6 +905,12 @@ pub fn main() -> u8 {
                 // the live results viewport (the UI host image table caps at 256
                 // slots), then decode/upload at most 3 queued thumbnails.
                 let window_changed = false
+                if !st.viewport_synced && st.boot_ns > 0u64 && std.perf.now_ns() > st.boot_ns + 1_200_000_000u64 {
+                    // Fallback: a window that never resizes (floating at the
+                    // initial size) still gets the real UI after a short grace.
+                    st.viewport_synced = true
+                    window_changed = true
+                }
                 match r.find_slot(ui.app.MAIN) {
                     .Some(ix) => {
                         let leased = r.take_slot(ix)
@@ -760,6 +922,7 @@ pub fn main() -> u8 {
                                 if (vp.w - st.viewport_w).abs() > 0.5 || (vp.h - st.viewport_h).abs() > 0.5 {
                                     st.viewport_w = vp.w
                                     st.viewport_h = vp.h
+                                    st.viewport_synced = true
                                     window_changed = true
                                 }
                                 if (sy - st.scroll_y).abs() > 0.5 {
@@ -829,7 +992,7 @@ pub fn main() -> u8 {
                         .Err(_e) => { pumped = 3u64 }
                     }
                 }
-                if changed {
+                if changed || window_changed {
                     r.invalidate(ui.app.MAIN)
                 }
             }

@@ -443,9 +443,19 @@ pub fn parse_wallpaper(body: str) -> haven.model.Wallpaper fails { haven.model.C
     }
 }
 
-fn search_url(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_key: str) -> str {
+pub fn search_url(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_key: str) -> str {
     let query = build_query(q, monitors)
     let url: str = "${API_BASE}/search?${query}"
+    if api_key.len() > 0 {
+        url.push("&apikey=")
+        url.push(api_key)
+    }
+    url
+}
+
+/// Wallhaven API URL for one wallpaper's detail (tags) JSON.
+pub fn detail_url(id: str, api_key: str) -> str {
+    let url: str = "${API_BASE}/w/${id}"
     if api_key.len() > 0 {
         url.push("&apikey=")
         url.push(api_key)
@@ -465,11 +475,7 @@ pub fn search(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], api_k
 
 /// Fetch a live wallpaper detail (includes tags).
 pub fn detail(id: str, api_key: str) -> haven.model.Wallpaper needs { std.sys.Process } fails { haven.model.CoreError } {
-    let url: str = "${API_BASE}/w/${id}"
-    if api_key.len() > 0 {
-        url.push("&apikey=")
-        url.push(api_key)
-    }
+    let url = detail_url(id, api_key)
     let body = haven.core.net.get(url, 20) catch {
         haven.model.CoreError.Message { .. } => fail haven.model.err("Wallhaven didn't answer. Check your connection and try again.")
     }

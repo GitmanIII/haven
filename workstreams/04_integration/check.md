@@ -1,6 +1,15 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
+> Round 18 — 91/91 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Startup shows the right scale from
+> the first frame: search/detail/thumbnail curl jobs run detached
+> (`haven.core.net.start_get`/`poll_get`) and are polled from the 40 ms tick;
+> `App.viewport_synced` gates the shell to a flat `boot` row in
+> `theme.boot_bg()` until the compositor's real window size is seen, then the
+> between-turns viewport check invalidates. Frame capture: flat boot frame
+> ~0.8 s, wide skeleton ~1.9 s, results + thumbnails ~2.3 s, full ~2.8 s; the
+> user's recording showed the old 1440×900-in-tiled-window flash at ~4.3 s.
 > Round 17 — 88/88 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Haven's logo follows the active
 > theme: Omarchy icon-set overlays
@@ -1128,3 +1137,40 @@ Live verification:
 - Installed the new build and restarted the user's app (`~/.local/bin/haven`,
   pid 104891) on workspace 1 at `[12,598] 2536×1390`; service enabled, active
   palette and saved themes 001–007 untouched.
+
+## Round 18 — Responsive startup: non-blocking network + boot-frame gating (2026-12-30, lead)
+
+Bug (from the user's recording `~/Videos/screenrecording-2026-12-30_02-32-45.mp4`):
+on launch the window painted the UI laid out for the 1440×900 initial size in
+the top-left of the tiled 2536×1390 window (3 huge skeleton columns, the rest
+unpainted) at ~4.3 s and only snapped to the full-width 7-column grid at
+~5.8 s — the startup Wallhaven search (and detail/thumbnail curls) ran
+synchronously inside the Runner loop, so no redraw happened until curl
+returned.
+
+Fix:
+- `haven.core.net.start_get` / `poll_get`: detached `sh` subshell + curl
+  (`dest.part` → `dest`, `ok`/`fail` marker in `done`, stderr in `err`).
+- Runtime: `.RunSearch` / `.RunDetail` start net jobs; `handle_tick` polls
+  `poll_net_jobs` and pumps thumbnail downloads (`pump_thumb_jobs`, ≤4
+  concurrent); `tick_has_work` covers in-flight jobs; detail-job guard in
+  `has_detail_work`.
+- Boot gate: `App.viewport_synced` (false in `main`, default true for
+  headless); `shell.draw` paints only a flat `boot` row in
+  `theme.boot_bg()` (`#161618`) until the first real `scene.vp()` change
+  (or 1.2 s grace from `App.boot_ns`); between-turns invalidates on
+  `changed || window_changed`.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 91/91; `_tools/build.sh` ok;
+`python3 -I _tools/links.py` 0 broken; `_tools/install.sh` installed
+(md5 `a77e367c34ad50c02c77d7300054ed58` matches `bin/haven`).
+
+Live verification:
+- First-frame capture on the tiled 1.5-scale HDMI-A-2 window (ws 4): mapped
+  2536×1390 at 158 ms; first content at ~0.8 s is a single flat tone across
+  the whole window (`#161618`, pixel-sampled uniform); wide skeleton at
+  ~1.9 s; results + thumbnails at ~2.3 s; full grid at ~2.8 s. No
+  wrong-scale frame ever appears.
+- Recording analysis: the old build's 1440×900 layout (0 shown, 3-col
+  skeleton, 56 % width) at 4.3 s vs the 7-column grid at 5.8 s.
+- User confirmed: "Exactly! No need to optimize that further."

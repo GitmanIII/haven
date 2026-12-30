@@ -4,6 +4,10 @@ namespace haven.ui.theme
 // Palette accessors are functions so every workstream uses the same hex values.
 
 pub fn canvas() -> ui.Color { ui.Color.from_rgb(0x0e1117u32, 1.0) }
+
+/// The ui host's window clear color (ui.tokens.Theme.Dark background). The
+/// boot frame paints this so the pre-layout window shows one flat tone.
+pub fn boot_bg() -> ui.Color { ui.Color.from_rgb(0x161618u32, 1.0) }
 pub fn rail() -> ui.Color { ui.Color.from_rgb(0x11151du32, 1.0) }
 pub fn panel() -> ui.Color { ui.Color.from_rgb(0x121722u32, 1.0) }
 pub fn strip() -> ui.Color { ui.Color.from_rgb(0x101520u32, 1.0) }

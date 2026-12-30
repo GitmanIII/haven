@@ -231,6 +231,30 @@ Re-verified in `workstreams/04_integration/check.md`.
   `shots/walls-apply-theme-autoenabled.png`; live click-throughs in
   `workstreams/04_integration/check.md` round 16.
 
+## Round 18 (2026-12-30, lead)
+
+Startup no longer flashes a wrong-scale layout and network work no longer
+blocks the UI loop:
+
+- `src/core/net.blood`: `start_get` (detached `sh` subshell + curl, atomic
+  `.part` rename, `done` marker `ok`/`fail`) and `poll_get` (`.None` /
+  `.Some(bool)`, removes the marker).
+- `src/ui/runtime.blood`: `.RunSearch` / `.RunDetail` spawn background jobs
+  (`start_net_job`, tokens `search-<pid>-<seq>` / `detail-<pid>-<seq>`);
+  `handle_tick` polls them (`poll_net_jobs`) and pumps thumbnail downloads
+  (`pump_thumb_jobs`, up to 4 concurrent via `start_get`, markers
+  `thumb-<id>.{err,done}`); `tick_has_work` covers in-flight jobs.
+- Boot gating: `App.viewport_synced` (default true; cleared in `main`), set on
+  the first real `scene.vp()` change or after 1.2 s from `App.boot_ns`;
+  `shell.draw` paints only a flat `boot` row in `theme.boot_bg()` (`#161618`)
+  until then; between-turns invalidates on `changed || window_changed`.
+- Tests +3 (core `net start_get and poll_get round trip`; shell
+  `async job fields keep tick work alive`, `boot frame draws only the flat
+  boot row until the viewport syncs`) → 91/91.
+- Live verified (recording + frame capture): first content frame is a single
+  flat tone across the whole tiled window (~0.8 s), wide skeleton at ~1.9 s,
+  results with thumbnails at ~2.3 s, full grid ~2.8 s; no wrong-scale flash.
+
 ## Round 17 (2026-12-30, lead)
 
 - `src/ui/theme.blood` `brand_gradient(palette)`: ANSI 12 → 13 when the
