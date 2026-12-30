@@ -1320,3 +1320,11 @@ Live verification (user state kept; before-state snapshot under
   (pixel-sampled, identical on all six); status lines now `✓ per-display
   service active`, display chips show `e8p8jw`/`o5eldl`, Themes shows
   `12 saved themes` and the active OMARCHY card.
+- Added `shots/app-grid-themed.png` (app grid opened from the bar/dock button,
+  cropped to the frosted panel with its search field and border, no desktop
+  bleed) on the teal palette of active saved theme-001: Haven icon tile pixels
+  `(115,193,188)→(143,193,178)` match the rendered
+  `~/.local/state/omarchy/current/icons/haven.svg` gradient
+  `#6ac0bd → #97c6b6` (`icon_main`/`icon_main_end`), and all 28 icons follow
+  the theme palette; README references it in the Themed logo bullet. Grid
+  closed afterwards; background link still the shadow copy (`owe` still/shell).

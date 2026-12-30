@@ -114,7 +114,8 @@ orientation, and sets a different wallpaper per monitor.
   apply). The in-app rail H tile gradients from the active saved theme palette
   (ANSI 12 → 13 bright blue → bright magenta), falling back to accent → violet
   when no saved theme is active. On systems without Omarchy the plain
-  blue-violet hicolor icon is installed.
+  blue-violet hicolor icon is installed. The app grid opened from the bar/dock
+  button picks up the same recolored icon (`shots/app-grid-themed.png`).
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
@@ -123,6 +124,8 @@ orientation, and sets a different wallpaper per monitor.
 | ![Wallpapers overview](shots/browse.png) | ![DP-4 portrait target](shots/target-dp4.png) |
 
 ![Themes — saved Haven themes with swatches, Apply/Active and Delete](shots/themes.png)
+
+![App grid (bar/dock menu) — Haven icon drawn in the active theme's colors](shots/app-grid-themed.png)
 
 ## How it works
 
