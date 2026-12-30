@@ -231,6 +231,27 @@ Re-verified in `workstreams/04_integration/check.md`.
   `shots/walls-apply-theme-autoenabled.png`; live click-throughs in
   `workstreams/04_integration/check.md` round 16.
 
+## Round 19 (2026-12-30, lead)
+
+Favorites removed, single Wallpapers feed:
+
+- `msg.blood`: `Nav { Wallpapers, Themes }`, `SourceTab` + `Msg.Tab` +
+  `Msg.Favorite` removed. `vm.blood`: `favorite` dropped from `CardVm` /
+  `InspectorVm`, `CardVm.source` always `"Wallhaven"`.
+- `state.blood`: `tab`/`favorites` fields, `is_favorite`, `source_label`,
+  `merged_items`, `toggle_favorite_at`, `tab_count`, `set_tab` removed;
+  `rebuild_lists` = results + live text filter; `set_query` always rebuilds;
+  `nav` toggles `themes_open`; `subtitle` = `<n> shown · <total> on Wallhaven`;
+  `active_filter` returns true; `merge_detail` drops favorites copy.
+- `runtime.blood`: no favorites load; `HAVEN_TAB=themes` only; `.Tab` and
+  `.Favorite` arms gone; `QueryEdited` always rebuilds, `QuerySubmit` always
+  searches.
+- `widgets.blood` + `shell.blood`: rail Wallpapers/Themes only; top-bar tabs
+  and `tab_button` removed; results view single-state.
+- Tests: shell suite updated (90/90; list rebuild/source labels, live filter,
+  selection fallback, rail navigation Themes/Wallpapers, chrome clicks,
+  Wallpapers view without tab strip).
+
 ## Round 18 (2026-12-30, lead)
 
 Startup no longer flashes a wrong-scale layout and network work no longer

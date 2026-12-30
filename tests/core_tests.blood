@@ -522,7 +522,6 @@ test "apply paths and extensions" {
         std.sys.Env.Test.set("XDG_CACHE_HOME", "/cache")
         assert haven.core.paths.config_file() == "/cfg/haven/config.json"
         assert haven.core.paths.backgrounds_file() == "/cfg/haven/backgrounds.json"
-        assert haven.core.paths.favorites_file() == "/state/haven/favorites.json"
         assert haven.core.paths.library_file() == "/state/haven/library.json"
         assert haven.core.apply.thumb_path("abc") == "/cache/haven/thumbs/abc.aspect.jpg"
         assert haven.core.paths.wallpaper_dir(cfg) == "/home/u/Pictures/Haven"
@@ -574,30 +573,25 @@ test "store config and api key" {
     }
 }
 
-test "store favorites and library roundtrip" {
+test "store library roundtrip" {
     provide { std.sys.MemFs, std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/home/u")
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "/cfg")
         std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
-        assert haven.core.store.load_favorites().len() == 0u64
         assert haven.core.store.load_library().len() == 0u64
 
         let w = sample_wallpaper()
         let list = [w.clone()]
-        assert haven.core.store.save_favorites(list)
-        let favs = haven.core.store.load_favorites()
-        assert favs.len() == 1u64
-        assert favs[0].id == "6lglqw"
-        assert favs[0].width == 3840i64
-        assert favs[0].colors.len() == 2u64 && favs[0].colors[0] == "#999999"
-        assert favs[0].tags.len() == 2u64 && favs[0].tags[1] == "sunrise"
-        assert favs[0].thumb_large == w.thumb_large
-        assert std.sys.Fs.exists("/state/haven/favorites.json")?
-
         assert haven.core.store.save_library(list)
         let lib = haven.core.store.load_library()
-        assert lib.len() == 1u64 && lib[0].id == "6lglqw"
-        let raw = std.sys.Fs.read_text("/state/haven/favorites.json")?
+        assert lib.len() == 1u64
+        assert lib[0].id == "6lglqw"
+        assert lib[0].width == 3840i64
+        assert lib[0].colors.len() == 2u64 && lib[0].colors[0] == "#999999"
+        assert lib[0].tags.len() == 2u64 && lib[0].tags[1] == "sunrise"
+        assert lib[0].thumb_large == w.thumb_large
+        assert std.sys.Fs.exists("/state/haven/library.json")?
+        let raw = std.sys.Fs.read_text("/state/haven/library.json")?
         assert raw.contains("\"version\":1")
         assert raw.contains("\"items\"")
     }
@@ -719,10 +713,8 @@ test "store tolerates malformed files" {
         std.sys.Fs.make_dir_all("/cfg/haven")?
         std.sys.Fs.make_dir_all("/state/haven")?
         std.sys.write_text("/cfg/haven/backgrounds.json", "{oops")?
-        std.sys.write_text("/state/haven/favorites.json", "{oops")?
-        std.sys.write_text("/state/haven/library.json", "[]")?
+        std.sys.write_text("/state/haven/library.json", "{oops")?
         assert haven.core.store.load_assignments().displays.len() == 0u64
-        assert haven.core.store.load_favorites().len() == 0u64
         assert haven.core.store.load_library().len() == 0u64
     }
 }

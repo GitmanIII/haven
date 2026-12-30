@@ -2,6 +2,21 @@ pass
 
 # 03_ui_cards check — cards/grid, inspector, display map
 
+## Round 19 (2026-12-30, lead) — favorites removed
+
+- `src/ui/cards.blood`: heart overlay block + `heart_ink()` removed from the
+  card image box (whole card → `Msg.Select(index)` only); grid doc comment
+  updated.
+- `src/ui/inspector.blood`: heart button removed from `title_row` (id text box
+  only; no `heart` style/key).
+- `src/ui/vm.blood`: `favorite` removed from `CardVm`/`InspectorVm`;
+  `CardVm.source` comment now `"Wallhaven"` only. `src/ui/theme.blood`:
+  `heart()` removed.
+- `tests/ui_cards_tests.blood`: `make_card` no longer takes `favorite`;
+  "grid heart click emits Favorite only" test removed; inspector button test
+  covers Apply, Download, OpenPage, ApplyTo (and Clear) without the heart;
+  busy test asserts apply/download/set inactive (no heart exemption).
+
 ## Follow-up 2026-12-28 — inspector theme palette block
 
 - `src/ui/inspector.blood`: added `theme` block after `palette`, before `command`, only when `m.displays.len() > 0`: `THEME PALETTE` / `Auto · dark` header; 8×2 `swatches` (h 20, radius 4, gap 4) from `theme_palette` when ≥16 colors; `error` (native wrapped TextBox, danger 11.5) or muted `loading` (`Extracting colors…`); `COLORS FROM` label + `sources` chips (`index(0)` = `Mixed`, `index(d.index)` = monitor name; active = `selected` + accent border, idle = `raised` + border; 7 radius, 9×5 padding; emits `Msg.ThemeSource(PaletteSource.Mixed | Display(d.index))`); `apply` full-width h 34 radius 8 accent button (`Apply theme` / busy `Applying theme…`) emitting `Msg.ApplyTheme`, disabled/dim/no-route when palette < 16, loading or busy; still occupies its box.

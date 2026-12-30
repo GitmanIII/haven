@@ -1,6 +1,6 @@
 namespace haven.core.store
 
-// JSON persistence for config, favorites/library, and per-display assignments.
+// JSON persistence for config, library, and per-display assignments.
 // Missing or malformed files degrade to empty/default values.
 
 priv fn default_config() -> haven.model.Config {
@@ -64,14 +64,6 @@ fn save_library_file(path: str, items: [haven.model.Wallpaper]) -> bool needs { 
     let file = haven.model.LibraryFile { version: 1, items: copied }
     let text = std.json.encode(file)
     write_text_atomic(path, text)
-}
-
-pub fn load_favorites() -> Vec<haven.model.Wallpaper> needs { std.sys.Fs, std.sys.Env } {
-    load_library_file(haven.core.paths.favorites_file())
-}
-
-pub fn save_favorites(items: [haven.model.Wallpaper]) -> bool needs { std.sys.Fs, std.sys.Env } {
-    save_library_file(haven.core.paths.favorites_file(), items)
 }
 
 pub fn load_library() -> Vec<haven.model.Wallpaper> needs { std.sys.Fs, std.sys.Env } {

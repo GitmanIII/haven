@@ -3,13 +3,10 @@ namespace haven.ui.msg
 // All UI messages. Copy + Eq + scalar payloads only, so `Scene`/`Runner` can
 // store and clone them cheaply. Lead-owned contract.
 
-/// Rail destinations. Wallpapers always lands on the All tab; Favorites lands on
-/// the Favorites tab; Themes opens the saved-themes view.
+/// Rail destinations. Wallpapers shows the results feed; Themes opens the
+/// saved-themes view.
 @derive(Copy, Eq)
-pub enum Nav { Wallpapers, Favorites, Themes }
-
-@derive(Copy, Eq)
-pub enum SourceTab { All, Wallhaven, Favorites }
+pub enum Nav { Wallpapers, Themes }
 
 @derive(Copy, Eq)
 pub enum CardSize { Small, Medium, Large }
@@ -22,7 +19,6 @@ pub enum Msg {
 
     // Navigation
     Nav(Nav),
-    Tab(SourceTab),
     CardSize(CardSize),
 
     // Display target + resolution constraint
@@ -41,9 +37,8 @@ pub enum Msg {
     SearchMore,
     Refresh,
 
-    // Selection + favorites
+    // Selection
     Select(u64),
-    Favorite(u64),
 
     // Theme palette (extracted from the display wallpapers) + saved themes
     ThemeSource(haven.model.PaletteSource),

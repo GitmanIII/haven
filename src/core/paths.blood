@@ -88,10 +88,6 @@ pub fn backgrounds_file() -> str needs { std.sys.Env } {
     std.path.join(config_dir(), "backgrounds.json")
 }
 
-pub fn favorites_file() -> str needs { std.sys.Env } {
-    std.path.join(state_dir(), "favorites.json")
-}
-
 pub fn library_file() -> str needs { std.sys.Env } {
     std.path.join(state_dir(), "library.json")
 }

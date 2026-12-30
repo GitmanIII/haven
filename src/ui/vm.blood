@@ -7,14 +7,13 @@ namespace haven.ui.vm
 /// One wallpaper card in the results grid.
 @derive(Eq)
 pub struct CardVm {
-    pub index: u64            // index into App.all_items -> sent back in Msg.Select / Favorite / Apply
+    pub index: u64            // index into App.all_items -> sent back in Msg.Select / Apply
     pub id: str
     pub resolution: str       // "3840 × 2160"
     pub width: i64            // wallpaper pixel width (drives the card's aspect format)
     pub height: i64           // wallpaper pixel height
-    pub source: str           // "Wallhaven" | "Local" | "Favorite"
+    pub source: str           // "Wallhaven"
     pub palette: Vec<str>     // 8 hex colors "#rrggbb"
-    pub favorite: bool
     pub selected: bool
     pub assigned: bool        // currently shown on the target display (or any display when target=all)
     pub image: ui.ImageId
@@ -40,7 +39,6 @@ pub struct InspectorVm {
     pub wallpaper: haven.model.Wallpaper
     pub palette: Vec<str>     // 8 hex colors "#rrggbb"
     pub image: ui.ImageId
-    pub favorite: bool
     pub is_local: bool
     pub tags_loaded: bool
     pub command: str          // "haven set 6lqlqw --display DP-4" / "--display all"

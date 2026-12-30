@@ -18,15 +18,16 @@ In scope for v1:
   (effective resolution + orientation, including rotated/portrait outputs).
 - Format-true masonry grid of wallpaper cards: thumbnails follow each
   wallpaper's real orientation (portrait wallpapers are tall cards, landscape
-  ones short), with favorite hearts, palette strips and metadata; right
+  ones short), with palette strips and metadata; right
   inspector with large preview, metadata, palette, per-display assignment rows
   (Set + Clear), command hint, tags and actions.
-- Wallpapers view: the rail has Wallpapers (always lands on the All tab),
-  Favorites (Favorites tab) and Themes (a separate saved-themes view); there is
-  no Displays view — the display strip and inspector rows carry all monitor
-  targeting. Local downloads stay in the library/`~/Pictures/Haven` and are
-  never mixed into Wallpapers or labeled `Local`. All merges Wallhaven results
-  + favorites; Favorites shows only favorite wallpapers.
+- Wallpapers view: the rail has Wallpapers (the single Wallhaven results feed)
+  and Themes (a separate saved-themes view); there is no Displays view — the
+  display strip and inspector rows carry all monitor targeting. Local
+  downloads stay in the library/`~/Pictures/Haven` and are never mixed into
+  Wallpapers or labeled `Local`. There is no favorites feature: now that saved
+  themes snapshot their wallpapers, stars only cluttered the feed (no heart
+  buttons, no favorites.json, no All/Wallhaven/Favorites tab strip).
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
@@ -88,11 +89,11 @@ wallpapers.
    overview's card format follows the wallpaper's real orientation.
 3. **No dead controls.** Hide or omit anything that does not work on this
    machine (e.g. per-display rows when no monitors).
-4. **Never freeze silently.** Network work shows a busy state before it blocks;
-   errors are readable sentences in the UI, not stderr.
+4. **Never freeze silently.** Network work runs as non-blocking background
+   jobs; errors are readable sentences in the UI, not stderr.
 5. **Follow the reference.** The layout mirrors the supplied Aether Wallpapers
-   screenshot: left rail, header with counts/tabs/search, filter row, card grid
-   with palette strips and hearts, right inspector with palette + command box +
+   screenshot: left rail, header with counts + search, filter row, card grid
+   with palette strips, right inspector with palette + command box +
    primary/secondary buttons + tags. Adapt, don't reinvent.
 
 ## 3. Design tokens
@@ -119,7 +120,7 @@ Use these exact colors (`ui.Color.from_rgb(0xRRGGBB, 1.0)` / `srgb`):
 | text-dim | `#626d83` | labels, counts, placeholders |
 | success | `#7bd88f` | assigned / done |
 | warning | `#e0af68` | degraded (no per-display service) |
-| danger | `#f7768e` | errors, favorite-on heart `#ff7a93` |
+| danger | `#f7768e` | errors |
 | scrim | `#0b0f18` at 82% | pills over images |
 | placeholder-a | `#1a2233` | image placeholder gradient start |
 | placeholder-b | `#232d44` | image placeholder gradient end |
@@ -142,7 +143,7 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 ```
 ┌──────┬──────────────────────────────────────────────────────────────────────┐
 │      │ TOP BAR  (60px, spans main + inspector)                              │
-│ rail │ Wallpapers   96 shown · 281,900 on Wallhaven   [tabs] [Search Wallhaven]│
+│ rail │ Wallpapers   96 shown · 281,900 on Wallhaven            [Search Wallhaven]│
 │ 72px ├──────────────────────────────────────────────────┬───────────────────┤
 │      │ DISPLAY STRIP (48px)                             │ INSPECTOR         │
 │  ▦   │ DISPLAYS [All][▭ HDMI-A-2 3840×2160][▯ DP-4 …]  │ 336px, bg panel   │
@@ -167,24 +168,20 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 - **Left rail (72px, `rail`, right hairline):** brand mark 36×36 (radius 10,
   gradient = active saved theme palette ANSI 12 → 13 bright blue → bright
   magenta via `haven.ui.theme.brand_gradient(s.brand_palette())`, fixed accent
-  → violet when no saved theme is active; white "H") at top (14px margin). Three nav
-  buttons 56×56 stacked: **Wallpapers** (grid glyph ▦), **Favorites**
-  (heart ♥) and **Themes** (glyph ◈). Pressing **Wallpapers** always selects
-  the **All** tab — so from Favorites, Themes or Wallhaven it returns straight
-  to the overview, and pressing it again stays on All. Pressing **Favorites**
-  selects the Favorites tab. Pressing **Themes** opens the separate Themes
-  view. There is no Displays rail item or view. Active: `selected` fill, accent
-  text, 2px accent bar at the left edge; Wallpapers is active on All/Wallhaven
-  tabs, Favorites on the Favorites tab, Themes on the Themes view. Inactive:
-  text-muted, hover `raised`. The brand tile also emits `Nav.Wallpapers`.
-- **Top bar (60px, `panel`, bottom hairline):** on Wallpaper/Favorites views:
-  left title "Wallpapers" + subtitle; right tabs + search. Tabs: `All`,
-  `Wallhaven`, `Favorites` with counts; active = `selected` bg + text; track
-  `input` bg, radius 8, 3px padding. Search field 250×34, `input` bg, hairline,
-  radius 8, leading canvas-drawn magnifier, placeholder `Search Wallhaven`.
-  On the Themes view: title `Themes` + subtitle `<n> saved theme(s)`; tabs and
-  search are hidden.
-- **Main + inspector split:** on Wallpaper/Favorites views, below the top bar
+  → violet when no saved theme is active; white "H") at top (14px margin). Two nav
+  buttons 56×56 stacked: **Wallpapers** (grid glyph ▦) and **Themes**
+  (glyph ◈). Pressing **Wallpapers** closes Themes and shows the results feed;
+  pressing **Themes** opens the separate Themes view. There is no Displays
+  rail item or view. Active: `selected` fill, accent text, 2px accent bar at
+  the left edge; Wallpapers is active on the results view, Themes on the
+  Themes view. Inactive: text-muted, hover `raised`. The brand tile also emits
+  `Nav.Wallpapers`.
+- **Top bar (60px, `panel`, bottom hairline):** on the Wallpapers view:
+  left title "Wallpapers" + subtitle; right search (no tab strip). Search field
+  250×34, `input` bg, hairline, radius 8, leading canvas-drawn magnifier,
+  placeholder `Search Wallhaven`. On the Themes view: title `Themes` + subtitle
+  `<n> saved theme(s)`; the search box is hidden.
+- **Main + inspector split:** on the Wallpapers view, below the top bar
   `row` with main column `flex 1` and inspector `336px`. Inspector: `panel` bg,
   left hairline, 18px padding, vertically scrollable. The Themes view uses the
   full main width below the top bar (no display strip, filter bar or
@@ -242,14 +239,11 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   other wallpaper uses `thumbs.original` (whole image, real aspect, max side
   300). Cache file `<id>.aspect.jpg`. No image yet → placeholder gradient +
   nothing else (no spinner spam).
-- Heart button: overlay top-right inset 8, 28×28, radius 8, scrim bg, glyph
-  "♥" filled `#ff7a93` when favorite, else "♡"/"♥" in `#c8d0e0`; click →
-  `Msg.Favorite(index)` (must not also select the card; verify in probe).
 - Palette strip: 8 segments, flex fill, height 6, gap 2, radius 2, from the
   wallpaper's 8 palette hexes.
 - Footer: line 1 = id (13 semibold); line 2 = `3840 × 2160 · Wallhaven` (11
-  muted), source is `Wallhaven` or `Favorite` (never `Local`); optional success
-  dot before the meta when assigned to the current target display.
+  muted); optional success dot before the meta when assigned to the current
+  target display.
 
 ### 5.2 Grid states (C)
 - Skeleton: 6 placeholder cards (same geometry, gradient image block, muted
@@ -261,7 +255,7 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 - No selection: centered muted "Select a wallpaper to preview it here."
 - Preview: image box fill width × height = width × (wp_h / wp_w) clamped
   140–240, radius 10, hairline border, `#0e131d` bg, fitted image.
-- Title row: id 18 semibold; right heart button 30×30 (`raised`, radius 8).
+- Title row: id 18 semibold (no heart button).
 - Meta line 11 muted: `3840 × 2160 · SFW · General · 11.9 MB · PNG` (category
   title-case, file type from after `/`, human size 1 decimal).
 - Palette: header row `PALETTE PREVIEW` (caps 10 dim) … `Auto · dark` (10 dim);
@@ -422,11 +416,11 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   floating window) `shell.draw` paints only the host clear tone
   (`theme.boot_bg()`), so the first presented content is already laid out at
   the final width; the between-turns viewport check invalidates on change.
-- Search runs on: startup `.Tick`, `.QuerySubmit`, `.Target` (active-filter
-  tabs automatically query/restore for the new monitor), `.ResMode` / color /
-  sort / purity / categories changes (while tab is Wallhaven or All),
-  `.Refresh`. Not on every keystroke in Wallhaven tab (Enter only).
-  Favorites/All client-side filtering is live on `QueryEdited`.
+- Search runs on: startup `.Tick`, `.QuerySubmit` (Enter), `.Target` (queries
+  or restores the new monitor), `.ResMode` / color / sort / purity /
+  categories changes, `.Refresh`. Client-side text filtering is live on
+  `QueryEdited` (the visible subset always reflects the query text; submit
+  runs a fresh Wallhaven search).
 - Each target (`All displays`, monitor 1, monitor 2, …) remembers its loaded
   search results and `meta` for the current query signature (query text, color,
   categories, purity, sort, resolution mode, target). Switching target restores
@@ -435,10 +429,9 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   a fresh page-1 search for that monitor. `Load more` appends the next page
   deduped by id and updates the memory; a fresh query cancels a pending append;
   `Refresh` clears the memory.
-- `Select`ing a card, toggling a heart, applying/setting a wallpaper or
-  choosing a pending pick never clears the results grid or resets the scroll
-  offset; the exact scroll spot is preserved when selecting a wallpaper for a
-  monitor.
+- `Select`ing a card, applying/setting a wallpaper or choosing a pending pick
+  never clears the results grid or resets the scroll offset; the exact scroll
+  spot is preserved when selecting a wallpaper for a monitor.
 - `Load more` results extend the masonry without exhausting GPU images:
   thumbnails are fetched, decoded and kept on the GPU only for cards in and
   around the current results scroll viewport (plus the selected wallpaper and
@@ -446,18 +439,20 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   are released via `Window.release_image` and re-decoded when they return,
   staying below the UI host's 256-image limit (the working set is capped at
   180), so old pages never accumulate into grey placeholders.
-- Rail navigation: `Nav.Wallpapers` → `tab = All` (rebuild lists; selection is
-  kept by id when still visible, else first visible); `Nav.Favorites` → `tab =
-  Favorites`. Neither re-runs the search.
-- Selection defaults to the first card of the first successful search.
-  Changing tab keeps selection if the wallpaper is still visible, else selects
-  the first visible card.
-- Thumbnails download in small batches on `.Tick` (max 6 downloads + 3
-  decodes/uploads per tick) for visible cards and the selected wallpaper, and
-  for assigned wallpapers of displays. Decode + upload happens on the UI thread
-  (`sh.upload_image`); keep per-tick work bounded so the window stays fluid.
+- Rail navigation: `Nav.Wallpapers` closes Themes (`themes_open = false`) and
+  rebuilds the visible list keeping selection by id when still visible, else
+  first visible; `Nav.Themes` opens the Themes view. Neither re-runs the
+  search.
+- Selection defaults to the first card of the first successful search. A list
+  rebuild keeps selection if the wallpaper is still visible, else selects the
+  first visible card.
+- Thumbnails download in background jobs started from `.Tick` (up to 4
+  concurrent, finished jobs enqueue a decode) for visible cards and the
+  selected wallpaper, and for assigned wallpapers of displays. Decode + upload
+  happens on the UI thread (`sh.upload_image`, max 3 per between-turn pass);
+  keep per-tick work bounded so the window stays fluid.
 - Detail tags: fetched once per wallpaper when selected (`/w/<id>`), stored in
-  the wallpaper's `tags` and in favorites/library copies when present.
+  the wallpaper's `tags` and library copies when present.
 - Assignment state: `assignments` map display-key → {id, path}. After an apply,
   refresh the inspector VMs and assigned thumbnails. Single-display applies
   require Haven's per-display service (`omarchy-shell background assignments`);
@@ -508,8 +503,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Where | Copy |
 |---|---|
 | Window | `Haven` |
-| Subtitle (Wallhaven tab) | `<n> shown · <total> on Wallhaven` |
-| Subtitle (other tabs) | `Favorites · <n> saved`, `All · <n> shown`, Themes view: `<n> saved theme(s)` |
+| Subtitle (Wallpapers view) | `<n> shown · <total> on Wallhaven` |
+| Subtitle (Themes view) | `<n> saved theme(s)` |
 | Search placeholder | `Search Wallhaven` |
 | Display strip | `DISPLAYS`, `All displays` (no Resolution segmented control) |
 | Filter chips | `Resolution`, `Sort`, `Purity`, `Categories` + values |
@@ -523,7 +518,6 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
-| Empty favorites | `No favorites yet.` / `Tap the heart on a wallpaper to keep it here.` |
 | Search error | `Wallhaven didn't answer.` / `Check your connection and try again.` + `Retry` |
 | Purity error | `Wallhaven needs an API key for Sketchy or NSFW. Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.` |
 | Inspector empty | `Select a wallpaper to preview it here.` |
@@ -540,10 +534,10 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 ## 9. Acceptance walkthrough
 
 1. `_tools/build.sh` succeeds; `_tools/test.sh` passes; `_tools/check.sh` clean.
-2. `_tools/look.sh shots/browse.png` shows: rail with Wallpapers, Favorites
-   and Themes, top bar with tabs + search, both attached displays in the display
-   strip (HDMI-A-2 3840×2160 landscape, DP-4 1440×2560 portrait), filter bar, a
-   populated masonry of format-true cards with images, hearts and
+2. `_tools/look.sh shots/browse.png` shows: rail with Wallpapers and Themes,
+   top bar with title/subtitle + search (no tabs), both attached displays in
+   the display strip (HDMI-A-2 3840×2160 landscape, DP-4 1440×2560 portrait),
+   filter bar, a populated masonry of format-true cards with images and
    palette strips, and the inspector for the selected card.
 3. Pressing Search/Refresh with DP-4 target sends
    `atleast=1440x2560&ratios=9x16`; Exact sends `resolutions=1440x2560`; All +
@@ -554,12 +548,12 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 4. Search "mountains" + Enter updates counts; Load more appends page 2
    (deduped) and further Load more presses keep loading pages without card
    thumbnails turning grey; scrolling back/forth keeps thumbnails populated.
-5. Heart toggles Favorites tab; local downloads stay out of Wallpapers (no
-   Local tab, no `Local` card labels, not merged into All); All merges
-   Wallhaven results + favorites with dedupe. Favorites shows favorite
-   wallpapers only; Themes is a separate rail tab showing saved themes. From
-   the Favorites tab, pressing rail Wallpapers lands on All; pressing
-   Favorites lands on Favorites; there is no Displays item.
+5. Local downloads stay out of Wallpapers (no `Local` card labels, no
+   Favorites feature: no rail Favorites button, no tab strip, no heart
+   buttons, no favorites.json). Typing filters the visible results live; Enter
+   runs a fresh Wallhaven search. Themes is a separate rail item showing saved
+   themes; pressing rail Wallpapers closes Themes and returns to the results
+   view with selection intact; there is no Displays item.
 6. Selecting a card fetches tags; inspector shows preview, palette, command,
    display rows; `Set for DP-4` requires the per-display service, applies only
    to DP-4 without changing the other display, and persists across restarts

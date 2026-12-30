@@ -197,25 +197,12 @@ pub fn draw(mut v: ui.View<haven.ui.msg.Msg>, key: str, m: haven.ui.vm.Inspector
 
         // Title row + meta line.
         v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-            let heart_id = v.scope_id().child("title_row").child("heart")
-            let heart_st = v.style(ui.Style {
-                bg: .Some(haven.ui.theme.raised())
-                hover_bg: .Some(haven.ui.theme.selected())
-                pressed_bg: .Some(haven.ui.theme.selected())
-                radius: 8.0
-                color: .Some(if m.favorite { haven.ui.theme.heart() } else { haven.ui.theme.muted() })
-                hover_color: .Some(haven.ui.theme.heart())
-                font: ui.Font.aligned(15.0, ui.FACE_MEDIUM, .Center)
-                focus_for: heart_id
-            })
             v.row("title_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                 let id_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.text())
                     font: ui.Font.aligned(18.0, ui.FACE_SEMIBOLD, .Left)
                 })
                 v.text_box("id", wp.id, .Fill, .Hug, id_st)
-                v.button_box("heart", if m.favorite { "♥" } else { "♡" }, .Fixed(30.0), .Fixed(30.0), heart_st, haven.ui.msg.Msg.Favorite(m.index))
-                v.describe_click_label(if m.favorite { "Unfavorite ${wp.id}" } else { "Favorite ${wp.id}" })
             }
             let meta_st = v.style(ui.Style {
                 color: .Some(haven.ui.theme.muted())

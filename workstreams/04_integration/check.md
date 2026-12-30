@@ -1,6 +1,11 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
+> Round 19 — 90/90 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Favorites removed: rail
+> Wallpapers/Themes only, no heart buttons, no tab strip, no favorites.json;
+> single Wallpapers feed (live text filter + Enter search). Shot refresh
+> pending on the install run.
 > Round 18 — 91/91 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Startup shows the right scale from
 > the first frame: search/detail/thumbnail curl jobs run detached
@@ -1174,3 +1179,17 @@ Live verification:
 - Recording analysis: the old build's 1440×900 layout (0 shown, 3-col
   skeleton, 56 % width) at 4.3 s vs the 7-column grid at 5.8 s.
 - User confirmed: "Exactly! No need to optimize that further."
+
+## Round 19 — Favorites removed: single Wallpapers feed (2026-12-30, lead)
+
+Feature: favorites deleted (saved themes with wallpapers cover it; it only
+cluttered the Wallpapers view). Rail: Wallpapers + Themes. Top bar: title +
+subtitle + search (no All/Wallhaven/Favorites tabs). Cards/inspector: no heart
+buttons. Storage: no favorites.json load/save; existing files ignored.
+Wallpapers view = Wallhaven results with live text filtering; Enter runs a
+fresh search; subtitle `<n> shown · <total> on Wallhaven`.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 90/90; `_tools/build.sh` ok;
+`python3 -I _tools/links.py` 0 broken; `sh -n` install/uninstall ok;
+`omarchy plugin validate shell-plugin/background` ok;
+`node shell-plugin/assignment_logic_test.mjs` ok.

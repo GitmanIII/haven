@@ -66,8 +66,6 @@ pub fn rail(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
     let line_st = v.style(ui.Style { bg: .Some(haven.ui.theme.border()) })
     let active: haven.ui.msg.Nav = if s.themes_open {
         haven.ui.msg.Nav.Themes
-    } else if s.tab is .Favorites {
-        haven.ui.msg.Nav.Favorites
     } else {
         haven.ui.msg.Nav.Wallpapers
     }
@@ -92,7 +90,6 @@ pub fn rail(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
             }
             v.spacer("gap_top", .Fixed(1.0), .Fixed(16.0))
             nav_button(mut v, "nav_wallpapers", "▦", "Wallpapers", active is .Wallpapers, .Nav(haven.ui.msg.Nav.Wallpapers))
-            nav_button(mut v, "nav_favorites", "♥", "Favorites", active is .Favorites, .Nav(haven.ui.msg.Nav.Favorites))
             nav_button(mut v, "nav_themes", "◈", "Themes", active is .Themes, .Nav(haven.ui.msg.Nav.Themes))
         }
         v.rect("rail_line", ui.Box { w: .Fixed(1.0), h: .Fill, style: line_st })
@@ -102,24 +99,6 @@ pub fn rail(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
 // ---------------------------------------------------------------------------
 // Top bar
 // ---------------------------------------------------------------------------
-
-priv fn tab_button(mut v: ui.View<haven.ui.msg.Msg>, key: str, label: str, count: u64, active: bool, move m: haven.ui.msg.Msg) {
-    let st = v.style(ui.Style {
-        bg: .Some(if active { haven.ui.theme.selected() } else { ui.Color.clear() })
-        hover_bg: .Some(if active { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
-        pressed_bg: .Some(haven.ui.theme.selected())
-        radius: 6.0
-        pad: ui.Insets.xy(10.0, 6.0)
-    })
-    let txt = v.style(ui.Style {
-        color: .Some(if active { haven.ui.theme.text() } else { haven.ui.theme.muted() })
-        font: ui.Font { scale: 0.88, face: if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR } }
-    })
-    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
-        v.on_click(move m)
-        v.text("t", "${label} ${haven.ui.state.count_label(count)}", txt)
-    }
-}
 
 pub fn search_box(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
     let wrap_st = v.style(ui.Style {
@@ -178,11 +157,6 @@ pub fn top_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
         color: .Some(haven.ui.theme.muted())
         font: haven.ui.theme.small_font()
     })
-    let track_st = v.style(ui.Style {
-        bg: .Some(haven.ui.theme.input())
-        radius: 8.0
-        pad: ui.Insets.all(3.0)
-    })
     let title_txt = if s.themes_open { "Themes" } else { "Wallpapers" }
     v.row("top_bar", ui.Box { w: .Fill, h: .Fixed(60.0), align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 0.0), style: bar_st }) { mut v =>
         v.row("titles", ui.Box { w: .Hug, h: .Hug, align: .Baseline, gap: 12.0 }) { mut v =>
@@ -191,11 +165,6 @@ pub fn top_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
         }
         v.space()
         if !s.themes_open {
-            v.row("tabs", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: track_st }) { mut v =>
-                tab_button(mut v, "tab_all", "All", s.tab_count(haven.ui.msg.SourceTab.All), s.tab is .All, .Tab(haven.ui.msg.SourceTab.All))
-                tab_button(mut v, "tab_wallhaven", "Wallhaven", s.tab_count(haven.ui.msg.SourceTab.Wallhaven), s.tab is .Wallhaven, .Tab(haven.ui.msg.SourceTab.Wallhaven))
-                tab_button(mut v, "tab_favorites", "Favorites", s.tab_count(haven.ui.msg.SourceTab.Favorites), s.tab is .Favorites, .Tab(haven.ui.msg.SourceTab.Favorites))
-            }
             search_box(mut v, s)
         }
     }
@@ -676,12 +645,12 @@ pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, cen
     v.scroll("results_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("results_inner", ui.Box { w: .Fill, h: .Hug, gap: 10.0, pad: ui.Insets.all(16.0) }) { mut v =>
             let avail = std.num.max<f32>(1.0, center_w - 32.0)
-            if !(s.tab is .Favorites) && s.error_text.len() > 0 && s.visible.len() == 0 {
+            if s.error_text.len() > 0 && s.visible.len() == 0 {
                 let (title, hint) = haven.ui.state.App.classify_error(s.error_text)
                 haven.ui.cards.empty_state(mut v, "grid_error", "!", title, hint, "Retry", .Some(.Refresh))
                 return
             }
-            if (s.tab is .Wallhaven || s.tab is .All) && s.loading && s.visible.len() == 0 {
+            if s.loading && s.visible.len() == 0 {
                 let cap_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.muted())
                     font: haven.ui.theme.small_font()
@@ -697,24 +666,17 @@ pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, cen
                 return
             }
             if s.visible.len() == 0 {
-                match s.tab {
-                    .Favorites => {
-                        haven.ui.cards.empty_state(mut v, "empty_fav", "♡", "No favorites yet.", "Tap the heart on a wallpaper to keep it here.", "", .None)
-                    }
-                    _ => {
-                        haven.ui.cards.empty_state(mut v, "empty_results", "◌", "No wallpapers match these filters.", "Try Any resolution or another target display.", "", .None)
-                    }
-                }
+                haven.ui.cards.empty_state(mut v, "empty_results", "◌", "No wallpapers match these filters.", "Try Any resolution or another target display.", "", .None)
                 return
             }
-            if s.loading && s.visible.len() > 0 && !(s.tab is .Favorites) {
+            if s.loading && s.visible.len() > 0 {
                 let busy_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.muted())
                     font: haven.ui.theme.small_font()
                 })
                 v.text("loading_caption_inline", "Searching Wallhaven…", busy_st)
             }
-            if s.error_text.len() > 0 && !(s.tab is .Favorites) {
+            if s.error_text.len() > 0 {
                 let (title, _hint) = haven.ui.state.App.classify_error(s.error_text)
                 let err_st = v.style(ui.Style {
                     color: .Some(haven.ui.theme.danger())
@@ -725,7 +687,7 @@ pub fn results_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, cen
             let cvm = s.card_vms()
             let geom = haven.ui.state.grid_layout(avail, s.card_size, cvm)
             haven.ui.cards.grid(mut v, "grid", cvm, geom.cols, geom.col_w, geom.img_long)
-            if s.meta.page < s.meta.last_page && (s.tab is .Wallhaven || s.tab is .All) {
+            if s.meta.page < s.meta.last_page {
                 let more_st = v.style(ui.Style {
                     bg: .Some(haven.ui.theme.raised())
                     hover_bg: .Some(haven.ui.theme.selected())

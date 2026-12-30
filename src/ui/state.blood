@@ -45,7 +45,6 @@ pub struct App {
     pub target_searches: Map<str, TargetSearch> = Map.new<str, TargetSearch>()
 
     // Navigation + query controls
-    pub tab: haven.ui.msg.SourceTab = haven.ui.msg.SourceTab.Wallhaven
     pub themes_open: bool = false
     pub target: u64 = 0u64
     pub res_mode: haven.model.ResMode = haven.model.ResMode.AtLeast
@@ -61,7 +60,6 @@ pub struct App {
     // Data
     pub results: Vec<haven.model.Wallpaper> = []
     pub meta: haven.model.SearchMeta = haven.model.SearchMeta {}
-    pub favorites: Vec<haven.model.Wallpaper> = []
     pub library: Vec<haven.model.Wallpaper> = []
     pub all_items: Vec<haven.model.Wallpaper> = []
     pub visible: Vec<u64> = []
@@ -327,22 +325,7 @@ pub fn App.subtitle(s: App) -> str {
     if s.themes_open {
         return s.themes_subtitle()
     }
-    match s.tab {
-        .Wallhaven => "${count_label(s.visible.len())} shown · ${count_label(s.meta.total)} on Wallhaven"
-        .Favorites => "Favorites · ${count_label(s.favorites.len())} saved"
-        .All => "All · ${count_label(s.all_items.len())} shown"
-    }
-}
-
-pub fn App.is_favorite(s: App, id: str) -> bool {
-    let i: u64 = 0u64
-    while i < s.favorites.len() {
-        if s.favorites[i].id == id {
-            return true
-        }
-        i += 1u64
-    }
-    false
+    "${count_label(s.visible.len())} shown · ${count_label(s.meta.total)} on Wallhaven"
 }
 
 pub fn App.is_local(s: App, id: str) -> bool {
@@ -354,18 +337,6 @@ pub fn App.is_local(s: App, id: str) -> bool {
         i += 1u64
     }
     false
-}
-
-pub fn App.source_label(s: App, w: haven.model.Wallpaper) -> str {
-    match s.tab {
-        .Favorites => "Favorite"
-        .Wallhaven => "Wallhaven"
-        .All => if s.is_favorite(w.id) {
-            "Favorite"
-        } else {
-            "Wallhaven"
-        }
-    }
 }
 
 pub fn res_label_of(w: haven.model.Wallpaper) -> str {
@@ -381,36 +352,6 @@ pub fn res_label_of(w: haven.model.Wallpaper) -> str {
 // ---------------------------------------------------------------------------
 // Lists, filtering and selection
 // ---------------------------------------------------------------------------
-
-fn merge_wall(mut out: Vec<haven.model.Wallpaper>, src: haven.model.Wallpaper) {
-    let i: u64 = 0u64
-    while i < out.len() {
-        if out[i].id == src.id {
-            if out[i].tags.is_empty() && !src.tags.is_empty() {
-                out[i].tags = src.tags.clone()
-            }
-            if out[i].colors.is_empty() && !src.colors.is_empty() {
-                out[i].colors = src.colors.clone()
-            }
-            return
-        }
-        i += 1u64
-    }
-    out.push(src.clone())
-}
-
-/// Wallhaven search results plus favorites, deduped. Downloaded library entries
-/// stay off the Wallpapers view unless they were explicitly favorited.
-pub fn App.merged_items(s: App) -> Vec<haven.model.Wallpaper> {
-    let out: Vec<haven.model.Wallpaper> = []
-    for w in s.results {
-        merge_wall(mut out, w.clone())
-    }
-    for w in s.favorites {
-        merge_wall(mut out, w.clone())
-    }
-    out
-}
 
 fn hay_has(text: str, needle_lower: str) -> bool {
     if text.len() == 0 {
@@ -455,16 +396,12 @@ pub fn App.populate_palettes(mut s: App) {
     }
 }
 
-/// Build `all_items` for the current tab, then `visible` with the live text
-/// filter for client-side tabs. Selection is left untouched.
+/// Build `all_items` from the search results, then `visible` with the live
+/// text filter. Selection is left untouched.
 pub fn App.rebuild_lists(mut s: App) {
-    match s.tab {
-        .Wallhaven => { s.all_items = s.results.clone() }
-        .Favorites => { s.all_items = s.favorites.clone() }
-        .All => { s.all_items = s.merged_items() }
-    }
+    s.all_items = s.results.clone()
     s.visible = []
-    let needle = if s.tab is .Wallhaven { "" } else { std.text.lower(s.query.trim()) }
+    let needle = std.text.lower(s.query.trim())
     let i: u64 = 0u64
     while i < s.all_items.len() {
         if needle.len() == 0 || matches_text(s.all_items[i], needle) {
@@ -533,25 +470,13 @@ pub fn App.rebuild_preserve(mut s: App) {
     }
 }
 
-pub fn App.set_tab(mut s: App, tab: haven.ui.msg.SourceTab) {
-    s.themes_open = false
-    s.tab = tab
-    s.rebuild_preserve()
-}
-
-/// Rail navigation. Wallpapers always lands on the All tab (so Favorites ->
-/// Wallpapers goes straight back to the overview); Favorites selects the
-/// Favorites tab; Themes opens the separate saved-themes view while keeping
-/// the wallpaper tab/results/selection intact.
+/// Rail navigation. Wallpapers shows the results view (closing Themes while
+/// keeping results and selection intact); Themes opens the saved-themes view.
 pub fn App.nav(mut s: App, nav: haven.ui.msg.Nav) {
     match nav {
         .Wallpapers => {
             s.themes_open = false
-            s.set_tab(haven.ui.msg.SourceTab.All)
-        },
-        .Favorites => {
-            s.themes_open = false
-            s.set_tab(haven.ui.msg.SourceTab.Favorites)
+            s.rebuild_preserve()
         },
         .Themes => {
             s.themes_open = true
@@ -561,9 +486,7 @@ pub fn App.nav(mut s: App, nav: haven.ui.msg.Nav) {
 
 pub fn App.set_query(mut s: App, text: str) {
     s.query = text.clone()
-    if !(s.tab is .Wallhaven) {
-        s.rebuild_preserve()
-    }
+    s.rebuild_preserve()
 }
 
 // ---------------------------------------------------------------------------
@@ -661,7 +584,8 @@ pub fn App.begin_query(mut s: App) {
 }
 
 pub fn App.active_filter(s: App) -> bool {
-    return s.tab is .Wallhaven || s.tab is .All
+    // The Wallpapers view is the Wallhaven results feed: filters always apply.
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -826,44 +750,12 @@ fn update_wall_copy(mut items: Vec<haven.model.Wallpaper>, d: haven.model.Wallpa
 /// Store fetched detail fields in all copies of the wallpaper.
 pub fn App.merge_detail(mut s: App, d: haven.model.Wallpaper) {
     update_wall_copy(mut s.results, d.clone())
-    update_wall_copy(mut s.favorites, d.clone())
     update_wall_copy(mut s.library, d.clone())
     update_wall_copy(mut s.all_items, d.clone())
     if !d.colors.is_empty() && d.id.len() > 0 {
         s.palette_cache.insert(d.id.clone(), haven.core.palette.swatches(d))
     }
-    if s.tab is .Wallhaven {
-        s.all_items = s.results.clone()
-    }
     s.sync_search_snapshot()
-}
-
-pub fn App.toggle_favorite_at(mut s: App, ix: u64) -> bool {
-    if ix >= s.all_items.len() {
-        return false
-    }
-    let w = s.all_items[ix].clone()
-    let pos: Option<u64> = .None
-    let i: u64 = 0u64
-    while i < s.favorites.len() {
-        if s.favorites[i].id == w.id {
-            pos = .Some(i)
-        }
-        i += 1u64
-    }
-    if pos is .Some(at) {
-        try {
-            let _ = s.favorites.remove(at)?
-        } catch { std.NotFound { .. } => {} }
-    } else {
-        s.favorites.push(w.clone())
-        if !s.palette_cache.contains(w.id) {
-            let p = haven.core.palette.swatches(w.clone())
-            s.palette_cache.insert(w.id.clone(), p)
-        }
-    }
-    s.rebuild_preserve()
-    true
 }
 
 /// Add `w` to the downloaded library if missing; returns true when added.
@@ -903,13 +795,6 @@ pub fn App.selected_wallpaper_where(s: App, id: str) -> Option<haven.model.Wallp
     while i < s.library.len() {
         if s.library[i].id == id {
             return s.library.get_cloned(i)
-        }
-        i += 1u64
-    }
-    i = 0u64
-    while i < s.favorites.len() {
-        if s.favorites[i].id == id {
-            return s.favorites.get_cloned(i)
         }
         i += 1u64
     }
@@ -1217,9 +1102,8 @@ pub fn App.card_vms(s: App) -> Vec<haven.ui.vm.CardVm> {
             resolution: res_label_of(w.clone())
             width: w.width
             height: w.height
-            source: s.source_label(w.clone())
+            source: "Wallhaven"
             palette: s.palette_of(w.clone())
-            favorite: s.is_favorite(w.id)
             selected: is_sel
             assigned: s.is_assigned_to_target(w.id)
             image: s.image_of(w.id)
@@ -1263,7 +1147,6 @@ pub fn App.inspector_vm(s: App) -> Option<haven.ui.vm.InspectorVm> {
         wallpaper: w.clone()
         palette: s.palette_of(w.clone())
         image: s.image_of(w.id)
-        favorite: s.is_favorite(w.id)
         is_local: s.is_local(w.id)
         tags_loaded: tags_loaded
         command: s.command_for(w.id)
@@ -1286,16 +1169,8 @@ pub fn App.inspector_vm(s: App) -> Option<haven.ui.vm.InspectorVm> {
 }
 
 // ---------------------------------------------------------------------------
-// Tab counts + layout math
+// Layout math
 // ---------------------------------------------------------------------------
-
-pub fn App.tab_count(s: App, tab: haven.ui.msg.SourceTab) -> u64 {
-    match tab {
-        .All => s.merged_items().len()
-        .Wallhaven => s.results.len()
-        .Favorites => s.favorites.len()
-    }
-}
 
 pub fn card_min_width(size: haven.ui.msg.CardSize) -> f32 {
     match size {

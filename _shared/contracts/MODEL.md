@@ -931,6 +931,42 @@ Do not edit `main.blood` yourself.
   `haven.core.wallhaven` exposes `pub fn search_url(...)` and
   `pub fn detail_url(id, api_key)`; `haven.core.apply.thumb_cached(id) -> bool`.
 
+### Round 19: Favorites removed — single Wallpapers feed (2026-12-30, lead)
+
+Contract changes:
+- `src/ui/msg.blood`: `Nav { Wallpapers, Themes }`; `SourceTab` removed;
+  `Msg.Tab(SourceTab)` and `Msg.Favorite(u64)` removed.
+- `src/ui/vm.blood`: `CardVm.favorite` and `InspectorVm.favorite` removed;
+  `CardVm.source` is always `"Wallhaven"`.
+- `src/ui/state.blood`: `App.tab` and `App.favorites` removed; `subtitle()` is
+  `<n> shown · <total> on Wallhaven` (Themes view unchanged); removed
+  `is_favorite`, `source_label`, `merged_items`/`merge_wall`,
+  `toggle_favorite_at`, `tab_count`, `set_tab`; `rebuild_lists()` sets
+  `all_items = results` and always applies the live text filter
+  (`std.text.lower(query.trim())`); `set_query` always rebuilds;
+  `active_filter` is always true; `merge_detail` writes results/library/
+  all_items only; `nav(Wallpapers)` closes Themes and rebuilds keeping
+  selection by id, `nav(Themes)` opens the Themes view.
+- `src/ui/runtime.blood`: boot no longer loads favorites; `HAVEN_TAB` only
+  handles `themes`; `.Tab`/`.Favorite` arms removed; `.QueryEdited` always
+  rebuilds + schedules detail/tick; `.QuerySubmit` always runs a fresh search.
+- `src/ui/widgets.blood`: rail has `nav_wallpapers` + `nav_themes` only; the
+  top-bar tab strip and `tab_button` are gone (title/subtitle + search only);
+  `results_view` drops all `tab is .Favorites` branches (single empty state
+  `empty_results`, loading caption, error, `Load more` whenever
+  `meta.page < meta.last_page`).
+- `src/ui/cards.blood`: heart overlay + `heart_ink()` removed (whole card →
+  `Msg.Select`). `src/ui/inspector.blood`: heart button removed from
+  `title_row`. `src/ui/theme.blood`: `heart()` color removed.
+- `src/core/store.blood`: `load_favorites`/`save_favorites` removed;
+  `src/core/paths.blood`: `favorites_file` removed. `src/model.blood` comments
+  updated. Existing `~/.local/state/haven/favorites.json` files are simply
+  ignored.
+- Tests: card `make_card` loses the favorite param; heart/Favorite tests
+  removed; shell tests rewritten for the single feed (no tabs/Favorites,
+  rail Wallpapers/Themes, live filter, inspector VM without favorite);
+  core store tests cover library roundtrip + malformed library only; 90 total.
+
 ### Round 18: Responsive startup — non-blocking network and boot-frame gating (2026-12-30, lead)
 
 Contract changes:

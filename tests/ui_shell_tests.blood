@@ -58,9 +58,7 @@ priv fn sample_app() -> haven.ui.state.App {
     s.results.push(wall("ccc333", 2560i64, 1440i64, [], []))
     s.library.push(wall("bbb222", 1440i64, 2560i64, ["#445566"], ["mountains"]))
     s.library.push(wall("ddd444", 1920i64, 1080i64, ["#778899"], ["forest"]))
-    s.favorites.push(wall("ccc333", 2560i64, 1440i64, [], []))
-    s.favorites.push(wall("eee555", 2560i64, 1440i64, ["#abcdef"], ["mountain lake"]))
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_preserve()
     s
 }
 
@@ -72,66 +70,53 @@ test "count labels" {
     assert haven.ui.state.count_label(281900u64) == "281,900"
 }
 
-test "tab visibility, merged dedupe and selection by id" {
+test "list rebuild, source labels and selection by id" {
     let s = sample_app()
     assert s.all_items.len() == 3u64
     assert s.visible.len() == 3u64
     assert s.selected_id() == "aaa111"
 
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
-    s.select_index(1u64)
+    assert s.select_index(1u64)
     assert s.selected_id() == "bbb222"
 
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert s.all_items.len() == 2u64
-    assert s.selected_id() == "ccc333" // bbb222 absent -> fallback first
-
-    // All merges Wallhaven results + favorites, never the local library.
-    s.set_tab(haven.ui.msg.SourceTab.All)
-    assert s.all_items.len() == 4u64 // aaa111 bbb222 ccc333 eee555
-    assert s.tab_count(haven.ui.msg.SourceTab.All) == 4u64
-    assert s.tab_count(haven.ui.msg.SourceTab.Wallhaven) == 3u64
-    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
-    let merged = s.merged_items()
-    for w in merged {
-        assert w.id != "ddd444" // local-only download stays out of Wallpapers
-    }
-
+    // Local-only library entries stay off the Wallpapers view.
     let cards = s.card_vms()
-    assert cards.len() == 4u64
-    // aaa111 Wallhaven, bbb222 in library still not labeled Local, ccc333 Favorite.
+    assert cards.len() == 3u64
     assert cards[0u64].source == "Wallhaven"
     assert cards[1u64].source == "Wallhaven"
-    assert cards[2u64].source == "Favorite"
     assert cards[0u64].palette.len() == 8u64
     assert cards[0u64].image.is_none()
+    for w in s.all_items {
+        assert w.id != "ddd444"
+    }
+
+    // Rebuild keeps selection; a filter that hides it falls to first visible.
+    s.set_query("mountains")
+    assert s.visible.len() == 1u64
+    assert s.selected_id() == "bbb222"
+    s.set_query("")
+    assert s.visible.len() == 3u64
+    assert s.selected_id() == "bbb222"
 }
 
-test "live text filter in favorites and all; wallhaven waits for Enter" {
+test "live text filter narrows the results and clears back" {
     let s = sample_app()
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert s.visible.len() == 2u64
+    assert s.visible.len() == 3u64
     s.set_query("MOUNTAIN")
     assert s.visible.len() == 1u64
-    assert s.selected_wallpaper() is .Some(_)
-    let sw = match s.selected_wallpaper() {
-        .Some(v) => v
-        .None => return
-    }
-    assert sw.id == "eee555"
+    assert s.selected_id() == "bbb222"
     s.set_query("zzz-nothing")
     assert s.visible.len() == 0u64
     assert s.selected is .None
     s.set_query("")
-    assert s.visible.len() == 2u64
-    assert s.selected_id() == "ccc333"
-
-    s.set_tab(haven.ui.msg.SourceTab.All)
-    s.set_query("mountains")
-    assert s.visible.len() == 1u64 // bbb222 tag mountains
-    assert s.selected_id() == "bbb222"
+    assert s.visible.len() == 3u64
+    assert s.selected_id() == "aaa111"
+    s.set_query("city")
+    assert s.visible.len() == 1u64 // aaa111 tags night, city
+    assert s.selected_id() == "aaa111"
     s.set_query("forest")
     assert s.visible.len() == 0u64 // ddd444 is local-only, not in Wallpapers
+    s.set_query("")
 }
 
 test "filters, query construction, target labels and empty monitors" {
@@ -205,7 +190,7 @@ test "filters, query construction, target labels and empty monitors" {
     let _ = m
 }
 
-test "selection fallback and favorite toggle" {
+test "selection fallback when filtering hides the selected card" {
     let s = sample_app()
     assert s.selected_id() == "aaa111"
     assert s.select_index(1u64)
@@ -213,33 +198,19 @@ test "selection fallback and favorite toggle" {
     assert !s.select_index(99u64)
     assert !s.select_index(1u64) // same selection
 
-    s.select_index(0u64)
-    assert s.toggle_favorite_at(0u64)
-    assert s.is_favorite("aaa111")
-    assert s.favorites.len() == 3u64
-    assert s.selected_id() == "aaa111"
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert s.selected_id() == "aaa111"
-    assert s.selected is .Some(2u64)
-    // Toggle off while in Favorites tab: selection falls back to first remaining.
-    assert s.toggle_favorite_at(2u64)
-    assert !s.is_favorite("aaa111")
-    assert s.favorites.len() == 2u64
-    assert s.selected_id() == "ccc333"
-
-    // Filtering hides selected -> falls to first visible; clearing restores.
-    s.set_query("mountain lake")
-    assert s.selected_id() == "eee555"
+    // Filtering hides selected -> falls to first visible; clearing keeps it.
+    s.set_query("mountain")
+    assert s.selected_id() == "bbb222"
     s.set_query("zz")
     assert s.selected is .None
     s.set_query("")
-    assert s.selected_id() == "ccc333"
+    assert s.selected_id() == "aaa111"
 }
 
 test "inspector vm command, displays, tags and empty monitors" {
     let s = sample_app()
     s.results[0u64].tags = []
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     s.target = 2u64
     s.service_ok = true
     let assign = haven.model.AssignmentFile {}
@@ -264,8 +235,7 @@ test "inspector vm command, displays, tags and empty monitors" {
     assert !ivm.tags_loaded
     assert ivm.service_ok
 
-    // Selecting the detail-loaded favorite shows tags_loaded and display row assignment.
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    // Selecting the detail-loaded wallpaper shows tags_loaded and display row assignment.
     let ix = match s.find_visible_by_id("ccc333") {
         .Some(v) => v
         .None => 0u64
@@ -280,7 +250,6 @@ test "inspector vm command, displays, tags and empty monitors" {
     assert ivm2.displays[1u64].shows_this
 
     // Target all: command uses --display all.
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
     s.target = 0u64
     let ivm3 = match s.inspector_vm() {
         .Some(v) => v
@@ -293,7 +262,7 @@ test "inspector vm command, displays, tags and empty monitors" {
     // No monitors: display rows hidden / empty.
     let e = haven.ui.state.App {}
     e.results.push(wall("aaa111", 3840i64, 2160i64, [], []))
-    e.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    e.rebuild_preserve()
     let ivm4 = match e.inspector_vm() {
         .Some(v) => v
         .None => return
@@ -302,40 +271,15 @@ test "inspector vm command, displays, tags and empty monitors" {
     assert ivm4.command == "haven set aaa111 --display all"
 }
 
-test "rail navigation: Favorites -> Wallpapers lands on All" {
+test "rail navigation: Themes and Wallpapers keep results and selection" {
     let s = sample_app()
-    // Top-bar Favorites tab, then the rail Wallpapers button: lands on All.
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert s.tab is .Favorites && s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
-    s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All
-    assert s.all_items.len() == 4u64
-    assert s.visible.len() == 4u64
-    assert s.subtitle() == "All · 4 shown"
-    // Rail Favorites goes straight back; Wallpapers again returns to All even
-    // though the view itself never changed.
-    s.nav(haven.ui.msg.Nav.Favorites)
-    assert s.tab is .Favorites
-    assert s.visible.len() == 2u64
-    s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All && s.visible.len() == 4u64
-    // Also from Wallhaven tab.
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
-    s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All
-    // A repeated Wallpapers press keeps All.
-    s.nav(haven.ui.msg.Nav.Wallpapers)
-    assert s.tab is .All
-
     // Themes opens the separate view without disturbing the wallpaper state.
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
     assert s.select_index(1u64)
     let res_n = s.results.len()
     let vis_n = s.visible.len()
     assert s.subtitle() == "3 shown · 0 on Wallhaven"
     s.nav(haven.ui.msg.Nav.Themes)
     assert s.themes_open
-    assert s.tab is .Wallhaven
     assert s.results.len() == res_n && s.visible.len() == vis_n
     assert s.selected_id() == "bbb222"
     assert s.subtitle() == "0 saved themes"
@@ -344,16 +288,15 @@ test "rail navigation: Favorites -> Wallpapers lands on All" {
     assert s.subtitle() == "1 saved theme"
     s.upsert_saved_theme(haven.model.SavedTheme { id: "theme-002".clone(), name: "Theme 2".clone(), light: true, colors: [] })
     assert s.subtitle() == "2 saved themes"
-    // set_tab closes the Themes view.
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert !s.themes_open && s.tab is .Favorites
-    // Rail Wallpapers from Themes closes it and restores All.
-    s.nav(haven.ui.msg.Nav.Themes)
-    assert s.themes_open
+    // Rail Wallpapers closes Themes and restores the results view.
     s.nav(haven.ui.msg.Nav.Wallpapers)
     assert !s.themes_open
-    assert s.tab is .All
-    assert s.visible.len() == 4u64
+    assert s.results.len() == res_n && s.visible.len() == vis_n
+    assert s.selected_id() == "bbb222"
+    assert s.subtitle() == "3 shown · 0 on Wallhaven"
+    // A repeated Wallpapers press keeps the view.
+    s.nav(haven.ui.msg.Nav.Wallpapers)
+    assert !s.themes_open && s.visible.len() == 3u64
 }
 
 test "assignments drive counts and card flags" {
@@ -368,7 +311,7 @@ test "assignments drive counts and card flags" {
     assert s.assigned_id(s.monitors[1u64].clone()) == "bbb222"
 
     // Assigned flag in card VMs follows the target.
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     let cards = s.card_vms()
     assert !cards[0u64].assigned // aaa111 is on HDMI-A-2, target is DP-4
     assert cards[1u64].assigned // bbb222 is on target DP-4
@@ -380,7 +323,7 @@ test "assignments drive counts and card flags" {
 
 test "thumbnail candidates, decode queue and detail work" {
     let s = sample_app()
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     assert s.thumb_candidates().len() == 3u64
     assert s.tick_has_work()
     s.images.insert("aaa111", ui.ImageId.none())
@@ -527,7 +470,6 @@ priv fn nav_rec_on(
 ) -> ui.Cmds<haven.ui.msg.Msg> {
     match m {
         .Nav(nav) => s.nav(nav),
-        .Tab(tab) => s.set_tab(tab),
         _ => {}
     }
     move cmds
@@ -540,55 +482,41 @@ priv fn chrome_draw(s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.Msg>) {
     }
 }
 
-test "rail clicks: Favorites -> Wallpapers lands on All; no Displays button" {
+test "rail clicks: Themes and Wallpapers switch views; no tabs or Displays button" {
     let s = sample_app()
     let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 1400.0, 400.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
     let rail = ui.key("chrome").child("rail_wrap").child("rail")
     let nav_wallpapers = rail.child("nav_wallpapers")
-    let nav_favorites = rail.child("nav_favorites")
-    let tabs = ui.key("chrome").child("top_bar").child("tabs")
     let nav_themes = rail.child("nav_themes")
     assert w.rect_of(rail.child("nav_displays")) is .None
-    assert w.rect_of(nav_wallpapers) is .Some(_) && w.rect_of(nav_favorites) is .Some(_)
-    assert w.rect_of(nav_themes) is .Some(_)
-    assert w.rect_of(tabs.child("tab_favorites")) is .Some(_)
+    assert w.rect_of(rail.child("nav_favorites")) is .None
+    assert w.rect_of(nav_wallpapers) is .Some(_) && w.rect_of(nav_themes) is .Some(_)
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .None
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("search")) is .Some(_)
 
-    // Rail Themes opens the separate view (hiding top-bar tabs/search);
-    // rail Wallpapers closes it and lands on All.
-    let tab_before = s.tab
+    // Rail Themes opens the separate view (hiding the search box);
+    // rail Wallpapers closes it and keeps results/selection.
     let sel_before = s.selected_id()
     w.input_with(mut s, .Activate { id: nav_themes }, chrome_draw, nav_rec_on)
     assert s.themes_open
-    assert s.tab == tab_before && s.tab is .Wallhaven
     assert s.selected_id() == sel_before
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
     assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .None
     assert w.rect_of(ui.key("chrome").child("top_bar").child("search")) is .None
     w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
-    assert !s.themes_open && s.tab is .All
+    assert !s.themes_open
+    assert s.selected_id() == sel_before
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, chrome_draw)
-    assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .Some(_)
-
-    // Rail Favorites -> Favorites tab; rail Wallpapers -> All overview directly.
-    w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
-    assert s.tab is .Favorites
-    assert s.visible.len() == 2u64
-    w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
-    assert s.tab is .All
-    assert s.visible.len() == 4u64
-
-    // Top-bar Favorites tab, then rail Wallpapers: lands on All (not stuck).
-    w.input_with(mut s, .Activate { id: tabs.child("tab_favorites") }, chrome_draw, nav_rec_on)
-    assert s.tab is .Favorites
-    w.input_with(mut s, .Activate { id: nav_wallpapers }, chrome_draw, nav_rec_on)
-    assert s.tab is .All && s.visible.len() == 4u64
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("tabs")) is .None
+    assert w.rect_of(ui.key("chrome").child("top_bar").child("search")) is .Some(_)
 
     // Pointer click on the rail Wallpapers button path works the same way.
-    w.input_with(mut s, .Activate { id: nav_favorites }, chrome_draw, nav_rec_on)
+    w.input_with(mut s, .Activate { id: nav_themes }, chrome_draw, nav_rec_on)
+    assert s.themes_open
     let r = match w.rect_of(nav_wallpapers) {
         .Some(rect) => rect
         .None => return
@@ -598,7 +526,7 @@ test "rail clicks: Favorites -> Wallpapers lands on All; no Displays button" {
     w.input_with(mut s, .Move { x: cx, y: cy }, chrome_draw, nav_rec_on)
     w.input_with(mut s, .Down { x: cx, y: cy }, chrome_draw, nav_rec_on)
     w.input_with(mut s, .Up { x: cx, y: cy }, chrome_draw, nav_rec_on)
-    assert s.tab is .All
+    assert !s.themes_open
 }
 
 // ---------------------------------------------------------------------------
@@ -614,7 +542,6 @@ priv fn card_vm(res: str, w: i64, h: i64) -> haven.ui.vm.CardVm {
         height: h
         source: "Wallhaven".clone()
         palette: []
-        favorite: false
         selected: false
         assigned: false
         image: ui.ImageId.none()
@@ -787,7 +714,7 @@ test "pending per-display choices drive Mixed palette paths and target selection
         s.set_theme_source(haven.model.PaletteSource.Mixed)
 
         // Card flags cover pending choices; targeting a display reselects its choice.
-        s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+        s.rebuild_lists()
         s.target = 2u64
         let _ = s.select_index(0u64)
         assert s.selected_id() == "aaa111"
@@ -918,7 +845,7 @@ test "theme palette extraction scheduling, cache hit/miss and transitions" {
 
 test "pagination accumulates pages and target switching remembers choices" {
     let s = sample_app()
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     s.target = 1u64
     let p1: Vec<haven.model.Wallpaper> = []
     p1.push(wall("h10001", 3840i64, 2160i64, [], []))
@@ -1017,7 +944,7 @@ test "image working set follows the masonry and stays bounded" {
     for i in 0..300u64 {
         s.results.push(wall("img${i}", 3840i64, 2160i64, [], []))
     }
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     s.selected = .None
     let top_ids = s.image_window_ids()
     assert top_ids.len() > 0u64 && top_ids.len() <= haven.ui.state.IMAGE_WINDOW_MAX
@@ -1038,7 +965,7 @@ test "image working set follows the masonry and stays bounded" {
 
     let sp = haven.ui.state.App {}
     sp.results.push(wall("port01", 1440i64, 2560i64, [], []))
-    sp.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    sp.rebuild_lists()
     sp.selected = .None
     let pc = sp.card_vms()
     let pg = sp.visible_geometry(998.0)
@@ -1104,7 +1031,7 @@ test "results scroll id reports live wheel offset (headless Scene)" {
     for i in 0..24u64 {
         s.results.push(wall("scr${i}", 3840i64, 2160i64, [], []))
     }
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
@@ -1267,11 +1194,8 @@ test "theme apply blocking, status transitions and inspector vm fields" {
     assert cleared == ""
 }
 
-test "saved themes: favorites-only count, upsert, active id, apply and delete state" {
+test "saved themes: count, upsert, active id, apply and delete state" {
     let s = sample_app()
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
-    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
-    assert s.subtitle() == "Favorites · 2 saved"
     assert !s.begin_apply_saved_theme(0u64)
 
     let th = haven.model.SavedTheme {
@@ -1282,9 +1206,6 @@ test "saved themes: favorites-only count, upsert, active id, apply and delete st
     }
     s.upsert_saved_theme(th.clone())
     assert s.saved_themes.len() == 1u64
-    // Saved themes never inflate the Favorites tab count/subtitle.
-    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
-    assert s.subtitle() == "Favorites · 2 saved"
     s.upsert_saved_theme(th.clone())
     assert s.saved_themes.len() == 1u64 // upsert by id, no duplicate
 
@@ -1386,7 +1307,7 @@ test "boot frame draws only the flat boot row until the viewport syncs" {
     assert w2.rect_of(ui.key("boot")) is .None
 }
 
-test "favorites scene has favorite wallpapers only and no saved themes section" {
+test "Wallpapers view has no tab strip and keeps the results grid (headless Scene)" {
     let s = sample_app()
     let th = haven.model.SavedTheme {
         id: "theme-001".clone()
@@ -1395,22 +1316,16 @@ test "favorites scene has favorite wallpapers only and no saved themes section" 
         colors: palette16()
     }
     s.upsert_saved_theme(th)
-    s.set_tab(haven.ui.msg.SourceTab.Favorites)
+    assert s.subtitle() == "3 shown · 0 on Wallhaven"
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
-    // Removed Local tab and top-right Resolution segmented control are gone;
-    // saved themes live in their own Themes view, not inside Favorites.
     let root = ui.key("root").child("main")
-    assert w.rect_of(root.child("top_bar").child("tabs").child("tab_favorites")) is .Some(_)
-    assert w.rect_of(root.child("top_bar").child("tabs").child("tab_local")) is .None
+    assert w.rect_of(root.child("top_bar").child("tabs")) is .None
     assert w.rect_of(root.child("split").child("center").child("display_strip").child("res_seg")) is .None
     let inner = root.child("split").child("center").child("results_scroll").child("results_inner")
     assert w.rect_of(inner.child("saved_themes")) is .None
-    assert w.rect_of(inner.child("fav_label")) is .None
     assert w.rect_of(inner.child("grid")) is .Some(_)
-    assert s.tab_count(haven.ui.msg.SourceTab.Favorites) == 2u64
-    assert s.subtitle() == "Favorites · 2 saved"
 }
 
 test "themes view: rows, top bar, apply/delete clicks and no inspector (headless Scene)" {
@@ -1532,7 +1447,7 @@ test "target switch requeries for that monitor; selecting a wallpaper keeps page
     for i in 0..24u64 {
         s.results.push(wall("tgt${i}", 3840i64, 2160i64, [], []))
     }
-    s.set_tab(haven.ui.msg.SourceTab.Wallhaven)
+    s.rebuild_lists()
     let sid = haven.ui.widgets.results_scroll_id()
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}

@@ -26,7 +26,6 @@ pub fn dim() -> ui.Color { ui.Color.from_rgb(0x626d83u32, 1.0) }
 pub fn success() -> ui.Color { ui.Color.from_rgb(0x7bd88fu32, 1.0) }
 pub fn warning() -> ui.Color { ui.Color.from_rgb(0xe0af68u32, 1.0) }
 pub fn danger() -> ui.Color { ui.Color.from_rgb(0xf7768eu32, 1.0) }
-pub fn heart() -> ui.Color { ui.Color.from_rgb(0xff7a93u32, 1.0) }
 pub fn violet() -> ui.Color { ui.Color.from_rgb(0xa78bfau32, 1.0) }
 pub fn scrim() -> ui.Color { ui.Color.from_rgb(0x0b0f18u32, 0.82) }
 pub fn image_bg() -> ui.Color { ui.Color.from_rgb(0x0e131du32, 1.0) }

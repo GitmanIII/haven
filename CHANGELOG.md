@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Favorites removed** — favorites are gone now that saved themes snapshot
+  their per-display wallpapers; the feature only cluttered the Wallpapers view.
+  Removed: the rail Favorites button (`Nav.Favorites`), the heart buttons on
+  cards and in the inspector title row (`Msg.Favorite`), the
+  `All`/`Wallhaven`/`Favorites` tab strip (`SourceTab`, `Msg.Tab`), the
+  `favorites.json` load/save (`haven.core.store.load_favorites`/
+  `save_favorites`, `paths.favorites_file`), `App.favorites`/`tab`/
+  `toggle_favorite_at`/`is_favorite`/`source_label`/`merged_items`/`tab_count`
+  and the `favorite` fields of `CardVm`/`InspectorVm`. The Wallpapers view is
+  now a single Wallhaven results feed: typing filters the visible results live,
+  Enter runs a fresh Wallhaven search, the subtitle is
+  `<n> shown · <total> on Wallhaven`, and rail `Wallpapers`/`Themes` switch
+  views keeping results and selection. Local downloads still stay in
+  `~/Pictures/Haven` and never appear in the grid. Tests: 90 total (favorites
+  tests removed, remaining ones updated for the single feed).
 - **Startup shows the right scale from the first frame** — launching on a
   tiled/scaled monitor used to flash the UI laid out for the 1440×900 initial
   window (three huge skeleton columns in the top-left, the rest unpainted) for

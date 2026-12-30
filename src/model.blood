@@ -52,7 +52,7 @@ pub struct Monitor {
     pub ratio: str
 }
 
-/// One Wallhaven wallpaper (also used for favorites and downloaded items).
+/// One Wallhaven wallpaper (also used for downloaded library items).
 @derive(Eq, std.Json)
 pub struct Wallpaper {
     pub id: str
@@ -120,7 +120,7 @@ pub struct AssignmentFile {
     pub displays: Map<str, Assignment> = Map.new<str, Assignment>()
 }
 
-/// Shape of favorites.json / library.json.
+/// Shape of library.json.
 @derive(Eq, std.Json)
 pub struct LibraryFile {
     pub version: u64 = 1

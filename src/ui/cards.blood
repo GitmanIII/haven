@@ -9,10 +9,6 @@ priv fn semibold(scale: f32) -> ui.Font {
     ui.Font { scale, face: ui.FACE_SEMIBOLD }
 }
 
-priv fn heart_ink() -> ui.Color {
-    ui.Color.from_rgb(0xc8d0e0u32, 1.0)
-}
-
 priv fn clamp_f(v: f32, lo: f32, hi: f32) -> f32 {
     std.num.max<f32>(lo, std.num.min<f32>(hi, v))
 }
@@ -81,7 +77,7 @@ priv fn card_slot(mut v: ui.View<haven.ui.msg.Msg>, slot: u64, card: haven.ui.vm
     v.col_ix(slot, ui.Box { w: .Fixed(card_w), h: .Hug, gap: 8.0, style: card_st }) { mut v =>
         v.on_click(haven.ui.msg.Msg.Select(card.index))
         v.describe_click_label("${card.id} wallpaper")
-        // Image box with fitted thumbnail or placeholder gradient, plus heart overlay.
+        // Image box with fitted thumbnail or placeholder gradient.
         let img_bg = v.style(ui.Style {
             bg: .Some(haven.ui.theme.image_bg())
             radius: 8.0
@@ -104,27 +100,6 @@ priv fn card_slot(mut v: ui.View<haven.ui.msg.Msg>, slot: u64, card: haven.ui.vm
                     radius: 8.0
                 })
                 v.rect("placeholder", ui.Box { w: .Fill, h: .Fill, style: ph })
-            }
-            let heart_id = v.scope_id().child("heart_pos").child("heart")
-            let heart_st = v.style(ui.Style {
-                bg: .Some(haven.ui.theme.scrim())
-                hover_bg: .Some(haven.ui.theme.raised())
-                pressed_bg: .Some(haven.ui.theme.selected())
-                radius: 8.0
-                color: .Some(if card.favorite { haven.ui.theme.heart() } else { heart_ink() })
-                hover_color: .Some(if card.favorite { haven.ui.theme.heart() } else { haven.ui.theme.text() })
-                font: ui.Font.aligned(14.0, ui.FACE_MEDIUM, .Center)
-                focus_for: heart_id
-            })
-            v.row("heart_pos", ui.Box {
-                w: .Fill
-                h: .Fill
-                align: .Start
-                justify: .End
-                pad: ui.Insets.all(8.0)
-            }) { mut v =>
-                v.button_box("heart", if card.favorite { "♥" } else { "♡" }, .Fixed(28.0), .Fixed(28.0), heart_st, haven.ui.msg.Msg.Favorite(card.index))
-                v.describe_click_label(if card.favorite { "Unfavorite ${card.id}" } else { "Favorite ${card.id}" })
             }
         }
         // Palette strip: always 8 equal segments; missing colors fall back to the border tone.
@@ -164,7 +139,7 @@ priv fn card_slot(mut v: ui.View<haven.ui.msg.Msg>, slot: u64, card: haven.ui.vm
 /// column — a 16:9 card and its 9:16 counterpart are the same tile rotated 90°,
 /// so both keep the thumbnail's native pixel scale. Cards are dealt round-robin
 /// across columns (`col = i % cols`, slot = `i / cols`). Whole card →
-/// Msg.Select(index), heart → Msg.Favorite(index).
+/// Msg.Select(index).
 pub fn grid(mut v: ui.View<haven.ui.msg.Msg>, key: str, cards: [haven.ui.vm.CardVm], cols: u64, col_w: f32, img_long: f32) {
     let n_cols = if cols == 0u64 { 1u64 } else { cols }
     let n = cards.len()

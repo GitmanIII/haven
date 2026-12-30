@@ -80,7 +80,6 @@ On the 128-unit master grid:
 | Text white (dark bg) | `#e6ebf5` |
 | Canvas (dark bg) | `#0e1117` |
 | Text dark (light bg) | `#0e1117` |
-| Favourite heart | `#ff7a93` |
 
 Use the gradient exactly as shipped; the glyph is always `#0b1020` on the
 tile (or `#e6ebf5` / `#0b1020` in the monochrome marks). Don't introduce new

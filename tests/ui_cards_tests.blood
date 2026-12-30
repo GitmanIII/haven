@@ -19,7 +19,6 @@ priv fn rec_on(
     r.count += 1u64
     match m {
         .Select(i) => { r.kind = 1u8; r.a = i; r.b = 0u64 }
-        .Favorite(i) => { r.kind = 2u8; r.a = i; r.b = 0u64 }
         .Apply(i) => { r.kind = 3u8; r.a = i; r.b = 0u64 }
         .ApplyTo(i, d) => { r.kind = 4u8; r.a = i; r.b = d }
         .Download(i) => { r.kind = 5u8; r.a = i; r.b = 0u64 }
@@ -62,7 +61,6 @@ priv fn palette16() -> Vec<str> {
 priv fn make_card(
     index: u64,
     id: str,
-    favorite: bool,
     selected: bool,
     assigned: bool,
     image: ui.ImageId,
@@ -78,7 +76,6 @@ priv fn make_card(
         height: h
         source: "Wallhaven"
         palette: pal.clone()
-        favorite: favorite
         selected: selected
         assigned: assigned
         image: image
@@ -87,10 +84,10 @@ priv fn make_card(
 
 priv fn grid_cards() -> Vec<haven.ui.vm.CardVm> {
     let cards: Vec<haven.ui.vm.CardVm> = []
-    cards.push(make_card(10u64, "aaa111", false, true, true, some_image(), 3840i64, 2160i64, palette8()))
-    cards.push(make_card(11u64, "bbb222", true, false, false, some_image(), 1440i64, 2560i64, palette8()))
-    cards.push(make_card(12u64, "ccc333", false, false, false, ui.ImageId.none(), 0i64, 0i64, []))
-    cards.push(make_card(13u64, "ddd444", false, false, false, ui.ImageId.none(), 1920i64, 1080i64, []))
+    cards.push(make_card(10u64, "aaa111", true, true, some_image(), 3840i64, 2160i64, palette8()))
+    cards.push(make_card(11u64, "bbb222", false, false, some_image(), 1440i64, 2560i64, palette8()))
+    cards.push(make_card(12u64, "ccc333", false, false, ui.ImageId.none(), 0i64, 0i64, []))
+    cards.push(make_card(13u64, "ddd444", false, false, ui.ImageId.none(), 1920i64, 1080i64, []))
     cards
 }
 
@@ -154,7 +151,7 @@ test "grid masonry: 16:9 and 9:16 tiles are the same size, just flipped; columns
     assert (r3.y - (r0.y + r0.h) - 14.0).abs() < 0.6
     assert sh.quads > 0u64 && sh.runs > 0u64
 
-    // Card click (footer area, away from the heart) -> Msg.Select(10) only.
+    // Card click (footer area) -> Msg.Select(10) only.
     let x = r0.x + 16.0
     let y = r0.y + r0.h - 10.0
     w.input_with(mut rec, .Move { x: x, y: y }, grid_draw, rec_on)
@@ -168,7 +165,7 @@ test "grid masonry: 16:9 and 9:16 tiles are the same size, just flipped; columns
     w.input_with(mut rec, .Down { x: x3, y: y3 }, grid_draw, rec_on)
     w.input_with(mut rec, .Up { x: x3, y: y3 }, grid_draw, rec_on)
     assert rec.count == 2u64 && rec.kind == 1u8 && rec.a == 13u64
-    // Clicking the landscape image area (away from the heart overlay) selects the card.
+    // Clicking the landscape image area selects the card.
     reset(mut rec)
     let ix = ib0.x + 20.0
     let iy = ib0.y + ib0.h * 0.5
@@ -186,38 +183,10 @@ test "grid masonry: 16:9 and 9:16 tiles are the same size, just flipped; columns
     assert rec.count == 1u64 && rec.kind == 1u8 && rec.a == 11u64
 }
 
-test "grid heart click emits Favorite only (never Select)" {
-    let rec = Rec {}
-    let w = ui.Scene.open<haven.ui.msg.Msg>(256u64, 1100.0, 1400.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(rec, mut sh, ui.OutlineText {}, grid_draw)
-    let card = pcard(0u64)
-    let heart = card.child("image_box").child("heart_pos").child("heart")
-    let hr = card_rect(w, heart)
-    assert (hr.w - 28.0).abs() < 0.6 && (hr.h - 28.0).abs() < 0.6
-    let cx = hr.x + hr.w * 0.5
-    let cy = hr.y + hr.h * 0.5
-    w.input_with(mut rec, .Move { x: cx, y: cy }, grid_draw, rec_on)
-    w.input_with(mut rec, .Down { x: cx, y: cy }, grid_draw, rec_on)
-    w.input_with(mut rec, .Up { x: cx, y: cy }, grid_draw, rec_on)
-    assert rec.count == 1u64 && rec.kind == 2u8 && rec.a == 10u64
-    // Heart is inset 8px from the portrait card's image box top-right too.
-    let pcard1 = pcard(1u64)
-    let pheart = pcard1.child("image_box").child("heart_pos").child("heart")
-    let phr = card_rect(w, pheart)
-    let pib = card_rect(w, pcard1.child("image_box"))
-    assert (phr.x + phr.w - (pib.x + pib.w - 8.0)).abs() < 0.8
-    assert (phr.y - (pib.y + 8.0)).abs() < 0.8
-    // Heart is inset 8px from the image box top-right.
-    let ib = card_rect(w, card.child("image_box"))
-    assert (hr.x + hr.w - (ib.x + ib.w - 8.0)).abs() < 0.8
-    assert (hr.y - (ib.y + 8.0)).abs() < 0.8
-}
-
 priv fn portrait_cards() -> Vec<haven.ui.vm.CardVm> {
     let cards: Vec<haven.ui.vm.CardVm> = []
     for i in 0..6u64 {
-        cards.push(make_card(i, "p${i}ort", false, i == 0u64, false, some_image(), 1440i64, 2560i64, palette8()))
+        cards.push(make_card(i, "p${i}ort", i == 0u64, false, some_image(), 1440i64, 2560i64, palette8()))
     }
     cards
 }
@@ -311,9 +280,9 @@ priv fn empty_state_plain_draw(_r: Rec, mut v: ui.View<haven.ui.msg.Msg>) {
     haven.ui.cards.empty_state(
         mut v,
         "empty",
-        "♡",
-        "No favorites yet.",
-        "Tap the heart on a wallpaper to keep it here.",
+        "◌",
+        "Nothing to show here.",
+        "Add wallpapers to see them in the grid.",
         "",
         .None,
     )
@@ -432,7 +401,6 @@ priv fn insp_vm_with(mode: u64, name: str, box: u64) -> haven.ui.vm.InspectorVm 
         wallpaper: move wp
         palette: move pal
         image: if empty_pal { ui.ImageId.none() } else { some_image() }
-        favorite: false
         is_local: is_local
         tags_loaded: !loading_tags
         command: "haven set 6lqlqw --display DP-4".clone()
@@ -495,7 +463,7 @@ priv fn reset(mut r: Rec) {
     r.b = 0u64
 }
 
-test "inspector buttons emit Apply, Favorite, Download, OpenPage and ApplyTo" {
+test "inspector buttons emit Apply, Download, OpenPage and ApplyTo" {
     let rec = Rec {}
     let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
     let sh = ui.FakeShell {}
@@ -514,9 +482,6 @@ test "inspector buttons emit Apply, Favorite, Download, OpenPage and ApplyTo" {
     reset(mut rec)
     w.input_with(mut rec, .Activate { id: root.child("actions").child("open_page") }, insp_basic_draw, rec_on)
     assert rec.count == 1u64 && rec.kind == 6u8 && rec.a == 42u64
-    reset(mut rec)
-    w.input_with(mut rec, .Activate { id: root.child("head").child("title_row").child("heart") }, insp_basic_draw, rec_on)
-    assert rec.count == 1u64 && rec.kind == 2u8 && rec.a == 42u64
     reset(mut rec)
     // Per-display rows: 1-based display index in ApplyTo, even when not the current display.
     let d0 = root.child("displays").index(0u64).child("set")
@@ -538,7 +503,7 @@ test "inspector buttons emit Apply, Favorite, Download, OpenPage and ApplyTo" {
     assert rec.count == 1u64 && rec.kind == 9u8 && rec.a == 2u64
 }
 
-test "inspector busy flags make apply/download/set non-interactive while heart still works" {
+test "inspector busy flags make apply/download/set non-interactive" {
     let rec = Rec {}
     let w = ui.Scene.open<haven.ui.msg.Msg>(512u64, 336.0, 1400.0)
     let sh = ui.FakeShell {}
@@ -552,8 +517,6 @@ test "inspector busy flags make apply/download/set non-interactive while heart s
     w.input_with(mut rec, .Activate { id: root.child("actions").child("download") }, insp_busy_draw, rec_on)
     w.input_with(mut rec, .Activate { id: root.child("displays").index(0u64).child("set") }, insp_busy_draw, rec_on)
     assert rec.count == 0u64
-    w.input_with(mut rec, .Activate { id: root.child("head").child("title_row").child("heart") }, insp_busy_draw, rec_on)
-    assert rec.count == 1u64 && rec.kind == 2u8
 
     // busy_apply alone disables display rows, while secondary Download still works.
     let rec2 = Rec {}

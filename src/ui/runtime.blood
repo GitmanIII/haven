@@ -21,7 +21,6 @@ fn handle_tick(mut s: haven.ui.state.App, mut cmds: ui.Cmds<haven.ui.msg.Msg>) n
         s.boot_ns = std.perf.now_ns()
         s.config = haven.core.store.load_config()
         s.api_key = haven.core.store.api_key(s.config.clone())
-        s.favorites = haven.core.store.load_favorites()
         s.library = haven.core.store.load_library()
         s.saved_themes = haven.core.theme.load_saved_themes()
         s.active_theme_id = haven.core.theme.active_saved_theme_id(s.saved_themes)
@@ -244,14 +243,8 @@ pub fn main() -> u8 {
             // Dev hooks for screenshots, read once at startup.
             match std.sys.Env.var("HAVEN_TAB") {
                 .Some(v) => {
-                    if v == "favorites" {
-                        st.tab = haven.ui.msg.SourceTab.Favorites
-                    } else if v == "themes" {
+                    if v == "themes" {
                         st.nav(haven.ui.msg.Nav.Themes)
-                    } else if v == "walls" || v == "all" {
-                        st.tab = haven.ui.msg.SourceTab.All
-                    } else if v == "wallhaven" {
-                        st.tab = haven.ui.msg.SourceTab.Wallhaven
                     }
                 }
                 .None => {}
@@ -303,11 +296,6 @@ pub fn main() -> u8 {
                         }
                         .Nav(nav) => {
                             s.nav(nav)
-                            s.schedule_detail(mut cmds)
-                            s.schedule_tick(mut cmds)
-                        }
-                        .Tab(tab) => {
-                            s.set_tab(tab)
                             s.schedule_detail(mut cmds)
                             s.schedule_tick(mut cmds)
                         }
@@ -375,10 +363,8 @@ pub fn main() -> u8 {
                             if s.query_box != 0u64 {
                                 let text = std.hot.with_box_mut<str, str>(s.query_box, |mut cell| cell.clone())
                                 s.set_query(text)
-                                if !(s.tab is .Wallhaven) {
-                                    s.schedule_detail(mut cmds)
-                                    s.schedule_tick(mut cmds)
-                                }
+                                s.schedule_detail(mut cmds)
+                                s.schedule_tick(mut cmds)
                             }
                         }
                         .QuerySubmit => {
@@ -386,13 +372,8 @@ pub fn main() -> u8 {
                                 let text = std.hot.with_box_mut<str, str>(s.query_box, |mut cell| cell.clone())
                                 s.set_query(text)
                             }
-                            if s.tab is .Wallhaven || s.tab is .All {
-                                s.begin_query()
-                                cmds.after(std.time.millis(16), .RunSearch)
-                            } else {
-                                s.schedule_detail(mut cmds)
-                                s.schedule_tick(mut cmds)
-                            }
+                            s.begin_query()
+                            cmds.after(std.time.millis(16), .RunSearch)
                         }
                         .SearchMore => {
                             if s.meta.page < s.meta.last_page && !s.loading_more && !s.loading {
@@ -421,13 +402,6 @@ pub fn main() -> u8 {
                                 s.ensure_theme_palette(mut cmds)
                             }
                             if changed {
-                                s.schedule_detail(mut cmds)
-                                s.schedule_tick(mut cmds)
-                            }
-                        }
-                        .Favorite(ix) => {
-                            if s.toggle_favorite_at(ix) {
-                                let _ = haven.core.store.save_favorites(s.favorites)
                                 s.schedule_detail(mut cmds)
                                 s.schedule_tick(mut cmds)
                             }

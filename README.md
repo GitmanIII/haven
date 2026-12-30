@@ -42,8 +42,8 @@ orientation, and sets a different wallpaper per monitor.
   one shared tile scale — a 16:9 landscape card and its 9:16 portrait
   counterpart are the same tile rotated 90° (portrait results for the rotated
   DP-4 become narrow portrait tiles in 5 columns at size M, matching the
-  3-column landscape tiles; never a blown-up portrait card) — with favorite
-  hearts and 8-step palette strips.
+  3-column landscape tiles; never a blown-up portrait card) — with 8-step
+  palette strips.
   The right inspector has a large preview, metadata, palette preview, terminal
   command, primary / secondary actions, per-display **Set** and **Clear** rows,
   tags and a status line.
@@ -75,16 +75,16 @@ orientation, and sets a different wallpaper per monitor.
   the saved per-display wallpapers (writing `backgrounds.json` and refreshing
   the service; legacy palette-only themes leave wallpapers untouched). The
   same extractor is available from the CLI (`haven theme`, `--name NAME`).
-- **Wallpapers, Favorites and a separate Themes tab.** The rail has
-  **Wallpapers** (always returns to the All overview, even from Favorites or
-  Themes), **Favorites** (favorite wallpapers) and **Themes** (saved Haven
-  themes, full width, apply/delete); there is no separate Displays view — the
-  display strip and inspector rows handle monitor targeting and clearing.
-  `All` merges Wallhaven results + favorites with dedupe. Local downloads are
-  stored under `~/Pictures/Haven` and are not mixed into Wallpapers, labeled
-  `Local`, or shown in a Local tab. Switching display targets re-queries for
-  that monitor automatically; selecting/applying a wallpaper keeps the loaded
-  page and exact scroll position.
+- **Wallpapers and a separate Themes tab.** The rail has **Wallpapers** (the
+  Wallhaven results feed: typing filters the visible results live, Enter runs
+  a fresh Wallhaven search) and **Themes** (saved Haven themes, full width,
+  apply/delete); there is no separate Displays view — the display strip and
+  inspector rows handle monitor targeting and clearing. Local downloads are
+  stored under `~/Pictures/Haven` and are not mixed into Wallpapers or labeled
+  `Local`. There is no favorites feature (saved themes snapshot their
+  wallpapers instead). Switching display targets re-queries for that monitor
+  automatically; selecting/applying a wallpaper keeps the loaded page and
+  exact scroll position.
 - **Return to default Omarchy.** The Themes tab's `OMARCHY` card has a
   `Return to default Omarchy` button: it disables `haven.wallpaper` (Omarchy's
   clone bookkeeping restores stock `omarchy.background`), makes sure
@@ -116,8 +116,6 @@ orientation, and sets a different wallpaper per monitor.
 |---|---|
 | ![Wallpapers overview](shots/browse.png) | ![DP-4 portrait target](shots/target-dp4.png) |
 
-![Favorites — favorite wallpapers](shots/favorites.png)
-
 ![Themes — saved Haven themes with swatches, Apply/Active and Delete](shots/themes.png)
 
 ## How it works
@@ -127,8 +125,8 @@ orientation, and sets a different wallpaper per monitor.
   no arguments to `haven.ui.runtime.main`.
 - **`src/core/*`** — the non-UI half: Hyprland monitors (`monitors.blood`),
   Wallhaven query builder/parsers/search/detail (`wallhaven.blood`), `curl`
-  transport (`net.blood`), XDG paths (`paths.blood`), JSON state for favorites,
-  library, config and assignments (`store.blood`), palette swatches
+  transport (`net.blood`), XDG paths (`paths.blood`), JSON state for library,
+  config and assignments (`store.blood`), palette swatches
   (`palette.blood`), downloads + apply/clear + format-true thumbnail selection
   (`apply.blood`), and the CLI (`cli.blood`).
 - **`src/core/palette.blood`** — 8-swatch card/inspector palette from Wallhaven
@@ -139,7 +137,7 @@ orientation, and sets a different wallpaper per monitor.
   generation, saved Haven theme folders (`~/.config/haven/themes/`) and
   palette overlay apply.
 - **`src/ui/runtime.blood`** — a `ui.app.Runner` loop. `update` handles every
-  `Msg` (search, target/resolution changes, filters, favorites, apply/download,
+  `Msg` (search, target/resolution changes, filters, apply/download,
   clear, theme source/extract/apply) and schedules slow work one frame later so a busy state paints first;
   `draw` (`haven.ui.shell`) is pure. Search, detail and thumbnail downloads are
   non-blocking jobs (`haven.core.net.start_get`/`poll_get`, polled from the
@@ -427,7 +425,6 @@ configs from `colors.toml`).
 |---|---|
 | `~/.config/haven/backgrounds.json` | per-display assignments (shared with the plugin) |
 | `~/.config/haven/config.json` | optional `{ "api_key": "", "wallpaper_dir": "" }` |
-| `~/.local/state/haven/favorites.json` | starred wallpapers (Wallpaper records) |
 | `~/.local/state/haven/library.json` | downloaded wallpapers |
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
 | `~/Pictures/Haven/<id>.<ext>` | full-resolution wallpaper downloads (`HAVEN_DIR` overrides) |
@@ -480,7 +477,7 @@ python3 -I _tools/links.py                        # every docs link/input resolv
 node shell-plugin/assignment_logic_test.mjs       # plugin key-matching + native-size prune logic
 ```
 
-The `HAVEN_TAB` (favorites|themes|all|wallhaven), `HAVEN_TARGET` (1-based
+The `HAVEN_TAB` (`themes` opens the saved-themes view), `HAVEN_TARGET` (1-based
 display index), `HAVEN_RES` (atleast|exact|any) and `HAVEN_THEME_SOURCE`
 (mixed or a 1-based display index) environment variables are development hooks
 for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
@@ -533,10 +530,10 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
 - Only Linux/Omarchy is targeted; monitor detection needs Hyprland
   (`hyprctl monitors all -j`). Without monitors the app still browses with the
   `Any` constraint.
-- Grid/etc. are rebuilt from state on each redraw; `client-side` text filtering
-  in Favorites/All is substring-based on id, resolution, category and
-  loaded tags. Local downloads stay in `~/Pictures/Haven` and the library, and
-  are shown only when explicitly favorited.
+- Grid/etc. are rebuilt from state on each redraw; client-side text filtering
+  is substring-based on id, resolution, category and loaded tags. Local
+  downloads stay in `~/Pictures/Haven` and the library and are never mixed
+  into the Wallpapers view.
 
 Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from
 [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in
