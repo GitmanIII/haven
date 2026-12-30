@@ -1672,3 +1672,104 @@ test "themes view empty state still shows the omarchy card (headless Scene)" {
     assert w.rect_of(inner.child("omarchy_card")) is .Some(_)
     assert w.rect_of(inner.child("omarchy_card").child("return_default")) is .Some(_)
 }
+
+test "saved theme restore updates assignments, choices and palette source" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/u")
+        let s = sample_app()
+        let hdmi = s.monitors[0u64].clone()
+        let dp = s.monitors[1u64].clone()
+        let w = s.results[0u64].clone()
+        s.set_choice(hdmi.clone(), w.clone())
+        s.set_choice(dp.clone(), w.clone())
+        assert s.pending_picks().len() == 2u64
+        s.thumb_failed.insert("h1".clone(), true)
+
+        let snap = haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() }
+        snap.displays.insert(hdmi.key.clone(), haven.model.Assignment { id: "h1", path: "/walls/h1.jpg" })
+        snap.displays.insert(hdmi.name.clone(), haven.model.Assignment { id: "h1", path: "/walls/h1.jpg" })
+        snap.displays.insert(dp.key.clone(), haven.model.Assignment { id: "d1", path: "/walls/d1.jpg" })
+        snap.displays.insert(dp.name.clone(), haven.model.Assignment { id: "d1", path: "/walls/d1.jpg" })
+        s.restore_saved_theme_wallpapers(.Some(snap.clone()))
+
+        // Assignments become the restored snapshot; pending picks are dropped
+        // and the palette source follows the restored wallpaper paths.
+        assert s.assignments.displays.len() == 4u64
+        assert s.assigned_id(hdmi.clone()) == "h1"
+        assert s.assigned_id(dp.clone()) == "d1"
+        assert s.pending_picks().len() == 0u64
+        assert s.choice_id(hdmi.clone()) == ""
+        assert s.display_theme_path(hdmi.clone()) == "/walls/h1.jpg"
+        assert s.display_theme_path(dp.clone()) == "/walls/d1.jpg"
+        let paths = s.theme_source_paths()
+        assert paths.len() == 2u64
+        assert paths[0u64] == "/walls/h1.jpg" && paths[1u64] == "/walls/d1.jpg"
+        assert !s.thumb_failed.contains("h1".clone())
+
+        // Legacy palette-only restore (.None) leaves assignments/choices alone.
+        s.set_choice(hdmi.clone(), w.clone())
+        s.restore_saved_theme_wallpapers(.None)
+        assert s.choice_id(hdmi.clone()) == "aaa111"
+        assert s.assigned_id(hdmi.clone()) == "h1"
+        assert s.assignments.displays.len() == 4u64
+
+        // An empty snapshot clears applied assignments and pending choices.
+        let empty = haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() }
+        s.restore_saved_theme_wallpapers(.Some(empty))
+        assert s.assignments.displays.len() == 0u64
+        assert s.pending_picks().len() == 0u64
+        assert s.display_theme_path(hdmi) == "/home/u/.local/state/omarchy/current/background"
+    }
+}
+
+test "saved theme meta line includes wallpaper count" {
+    let base = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    assert haven.ui.state.theme_wallpaper_count(base.clone()) == 0u64
+    assert haven.ui.state.theme_meta_line(base.clone()) == "16 colors · Dark"
+
+    // A snapshot with no assignments adds no wallpaper suffix.
+    let empty_file = haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() }
+    let empty_snap = haven.model.SavedTheme {
+        id: "theme-002".clone()
+        name: "Light".clone()
+        light: true
+        colors: palette16()
+        wallpapers: .Some(empty_file.clone())
+    }
+    assert haven.ui.state.theme_wallpaper_count(empty_snap.clone()) == 0u64
+    assert haven.ui.state.theme_meta_line(empty_snap.clone()) == "16 colors · Light"
+
+    // Each display is stored under its serial key and connector name, so the
+    // same wallpaper appears twice; distinct ids are counted once.
+    let two = haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() }
+    two.displays.insert("HDMI-A-2".clone(), haven.model.Assignment { id: "h1", path: "/walls/h1.jpg" })
+    two.displays.insert("LG:LCD:SN-1".clone(), haven.model.Assignment { id: "h1", path: "/walls/h1.jpg" })
+    two.displays.insert("DP-4".clone(), haven.model.Assignment { id: "d1", path: "/walls/d1.jpg" })
+    two.displays.insert("LG:LCD:SN-2".clone(), haven.model.Assignment { id: "d1", path: "/walls/d1.jpg" })
+    let walls = haven.model.SavedTheme {
+        id: "theme-003".clone()
+        name: "Walls".clone()
+        light: false
+        colors: palette16()
+        wallpapers: .Some(two.clone())
+    }
+    assert haven.ui.state.theme_wallpaper_count(walls.clone()) == 2u64
+    assert haven.ui.state.theme_meta_line(walls.clone()) == "16 colors · Dark · 2 wallpapers"
+
+    let one = haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() }
+    one.displays.insert("HDMI-A-2".clone(), haven.model.Assignment { id: "same", path: "/walls/same.jpg" })
+    let one_theme = haven.model.SavedTheme {
+        id: "theme-004".clone()
+        name: "One".clone()
+        light: true
+        colors: palette16()
+        wallpapers: .Some(one.clone())
+    }
+    assert haven.ui.state.theme_wallpaper_count(one_theme.clone()) == 1u64
+    assert haven.ui.state.theme_meta_line(one_theme.clone()) == "16 colors · Light · 1 wallpaper"
+}

@@ -63,13 +63,18 @@ orientation, and sets a different wallpaper per monitor.
   applies each display's pending chosen wallpaper first, saves the 16-color
   ANSI palette as a Haven theme folder `~/.config/haven/themes/theme-NNN/`
   (`theme.json` + `colors.toml`; identical palettes dedupe, a typed name
-  renames/sets it), and applies it as an overlay on the currently selected
-  Omarchy runtime theme. It never adds a theme to Omarchy's theme picker, never
-  changes the active Omarchy theme name or background, and never touches stock
-  themes; selecting any Omarchy theme or running `omarchy theme refresh`
-  clears the overlay. Saved themes live in their own **Themes** rail tab where
-  they can be re-applied (`Apply`/`Active`) or deleted (`Delete`). The same
-  extractor is available from the CLI (`haven theme`, `--name NAME`).
+  renames/sets it) together with a snapshot of the current per-display
+  wallpaper assignments (`wallpapers` in `theme.json`), and applies it as an
+  overlay on the currently selected Omarchy runtime theme. It never adds a
+  theme to Omarchy's theme picker, never changes the active Omarchy theme name
+  or background, and never touches stock themes; selecting any Omarchy theme
+  or running `omarchy theme refresh` clears the overlay. Saved themes live in
+  their own **Themes** rail tab where they can be re-applied (`Apply`/`Active`)
+  or deleted (`Delete`); the row meta shows `16 colors · Dark · 2 wallpapers`
+  when a theme carries wallpapers, and `Apply` restores both the palette and
+  the saved per-display wallpapers (writing `backgrounds.json` and refreshing
+  the service; legacy palette-only themes leave wallpapers untouched). The
+  same extractor is available from the CLI (`haven theme`, `--name NAME`).
 - **Wallpapers, Favorites and a separate Themes tab.** The rail has
   **Wallpapers** (always returns to the All overview, even from Favorites or
   Themes), **Favorites** (favorite wallpapers) and **Themes** (saved Haven
@@ -356,7 +361,8 @@ your wallpapers:
   per-display service), leaving displays without a pending choice untouched.
   It then saves the palette as a Haven-owned theme folder
   `~/.config/haven/themes/theme-NNN/` (`theme.json` with id/name/light/16
-  colors + generated `colors.toml`) under the typed `THEME NAME` (trimmed;
+  colors + generated `colors.toml` + a `wallpapers` snapshot of the current
+  per-display assignments from `backgrounds.json`) under the typed `THEME NAME` (trimmed;
   default `Theme N`), reusing the existing folder when the same palette/mode
   was already saved (a new typed name renames it). It runs the small installed helper
   `~/.local/lib/haven/haven-theme-apply` on that `colors.toml`, which stages
@@ -372,7 +378,13 @@ your wallpapers:
   `✕ Theme applied — <theme name>; wallpaper set failed: DP-4: …`). The new
   saved theme appears under the separate **Themes** rail tab immediately; each
   theme row has `Apply` (or an accent `Active` badge) and `Delete`, and
-  deleting removes its folder from `~/.config/haven/themes/`. The palette
+  deleting removes its folder from `~/.config/haven/themes/`. Applying a saved
+  theme restores its palette and, when `theme.json` carries a `wallpapers`
+  snapshot, its per-display assignments (`backgrounds.json` + service
+  refresh): status `✓ Theme applied — <name> · wallpapers restored`, or
+  `✓ Theme applied — <name> · wallpapers saved (per-display service is off)`
+  when the service is off; legacy palette-only themes apply the palette only.
+  The palette
   source refreshes after picks become downloaded Local files.
 - **CLI.** `haven theme --display DP-4 --preview` prints 16 lines
   `N: #rrggbb` without touching the theme; `haven theme --display DP-4
@@ -398,7 +410,7 @@ configs from `colors.toml`).
 | `~/.local/state/haven/library.json` | downloaded wallpapers |
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
 | `~/Pictures/Haven/<id>.<ext>` | full-resolution wallpaper downloads (`HAVEN_DIR` overrides) |
-| `~/.config/haven/themes/<id>/` | saved Haven themes, one folder each (`theme.json` metadata + `colors.toml`); listed/applicable/deletable in the Themes tab |
+| `~/.config/haven/themes/<id>/` | saved Haven themes, one folder each (`theme.json` metadata incl. optional `wallpapers` snapshot + `colors.toml`); listed/applicable/deletable in the Themes tab |
 | `~/.local/lib/haven/haven-theme-apply` | helper that overlays a saved/current Haven palette on the active Omarchy runtime theme (no Omarchy theme entry) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
@@ -480,7 +492,10 @@ for screenshots (`LOOK_ENV` passes them through `omarchy agent look app`).
   overlays the Haven colors, renders templates into the runtime `current/theme`,
   and retints apps — without creating `~/.config/omarchy/themes/*`, changing
   `theme.name`, or changing the background link. Saved themes are re-applied
-  or deleted from the separate **Themes** rail tab; selecting any Omarchy
+  or deleted from the separate **Themes** rail tab; re-applying one with a
+  `wallpapers` snapshot also writes `~/.config/haven/backgrounds.json` and
+  refreshes the per-display service (legacy palette-only themes apply the
+  palette only). Selecting any Omarchy
   theme (or `omarchy theme refresh`) rebuilds the runtime theme and clears the
   overlay. Displays without a pending choice are left untouched, and partial
   failures are reported readably. Switching display targets re-queries for the

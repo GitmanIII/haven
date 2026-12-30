@@ -1467,3 +1467,112 @@ test "mode path helpers, overlay detection and plugin list parsing" {
     assert !haven.core.mode.plugin_enabled(list2, "haven.wallpaper")
     assert haven.core.mode.plugin_enabled(list2, "omarchy.background")
 }
+
+// --- Saved themes include their wallpapers -----------------------------------
+
+test "saved themes snapshot and restore per-display wallpapers" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("haven-theme-walls")?
+        defer std.r#test.TempDir.close_quiet(move td)
+        let home = std.r#test.TempDir.path(td)
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("HOME", home.clone())
+            std.sys.Env.Test.set("HAVEN_THEME_HELPER", "/bin/true")
+            std.sys.Env.Test.set("HAVEN_SHELL_BIN", "/bin/true")
+            let p = sample_theme_palette()
+            let hdmi = mon("HDMI-A-2", 3840, 2160, "16x9")
+            hdmi.key = "LG Electronics:LG ULTRAGEAR+:502NTNH45639".clone()
+            let dp = mon("DP-4", 1440, 2560, "9x16")
+            dp.key = "LG Electronics:LG ULTRAGEAR:010NTQDHH228".clone()
+            let a0 = haven.core.store.load_assignments()
+            let a1 = haven.core.store.set_assignment(a0, hdmi, "h1", "/walls/h1.jpg")
+            let a2 = haven.core.store.set_assignment(a1, dp, "d1", "/walls/d1.jpg")
+            assert haven.core.store.save_assignments(a2)
+
+            // Saving a theme snapshots the live backgrounds.json entries.
+            let theme = haven.core.theme.save_theme(p.view_of(), false, "")?
+            assert theme.id == "theme-001"
+            assert haven.core.theme.has_wallpaper_snapshot(theme.clone())
+            let snap = match theme.wallpapers.clone() {
+                .Some(f) => f,
+                .None => haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() },
+            }
+            assert snap.displays.len() == 4u64
+            let sh = haven.core.store.assigned_for(snap, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+            let sd = haven.core.store.assigned_for(snap, dp) ?? haven.model.Assignment { id: "", path: "" }
+            assert sh.id == "h1" && sh.path == "/walls/h1.jpg"
+            assert sd.id == "d1" && sd.path == "/walls/d1.jpg"
+
+            let meta = haven.core.theme.theme_meta_path(home.clone(), "theme-001".clone())
+            let raw = std.sys.Fs.read_text(meta)?
+            assert raw.contains("\"wallpapers\"")
+            assert raw.contains("\"displays\"")
+            assert raw.contains("\"h1\"") && raw.contains("\"/walls/h1.jpg\"")
+            assert raw.contains("\"LG Electronics:LG ULTRAGEAR:010NTQDHH228\"")
+            assert raw.contains("\"DP-4\"")
+
+            // Changing live assignments then applying the saved theme restores
+            // the exact snapshot.
+            let cleared0 = haven.core.store.clear_all_assignments(haven.core.store.load_assignments())
+            let changed = haven.core.store.set_assignment(cleared0, dp, "d2", "/walls/d2.jpg")
+            assert haven.core.store.save_assignments(changed)
+            let name = haven.core.theme.apply_saved_theme("theme-001")?
+            assert name == "Theme 1"
+            let restored = haven.core.store.load_assignments()
+            assert restored.displays.len() == 4u64
+            let rh = haven.core.store.assigned_for(restored, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+            let rd = haven.core.store.assigned_for(restored, dp) ?? haven.model.Assignment { id: "", path: "" }
+            assert rh.id == "h1" && rh.path == "/walls/h1.jpg"
+            assert rd.id == "d1" && rd.path == "/walls/d1.jpg"
+
+            // Saving the same palette again updates that theme's snapshot.
+            let cleared1 = haven.core.store.clear_all_assignments(haven.core.store.load_assignments())
+            let a4 = haven.core.store.set_assignment(cleared1, hdmi, "h2", "/walls/h2.jpg")
+            assert haven.core.store.save_assignments(a4)
+            let updated = haven.core.theme.save_theme(p.view_of(), false, "")?
+            assert updated.id == "theme-001"
+            let loaded = haven.core.theme.load_saved_themes()
+            assert loaded.len() == 1u64
+            let stored = match loaded[0u64].wallpapers.clone() {
+                .Some(f) => f,
+                .None => haven.model.AssignmentFile { version: 1, displays: Map.new<str, haven.model.Assignment>() },
+            }
+            let lh = haven.core.store.assigned_for(stored, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+            assert lh.id == "h2" && lh.path == "/walls/h2.jpg"
+
+            // Legacy palette-only theme.json (no wallpapers field) applies its
+            // palette and leaves the current assignments untouched.
+            let legacy_dir = haven.core.theme.theme_folder_in(home.clone(), "legacy-1".clone())
+            std.sys.Fs.make_dir_all(legacy_dir)?
+            let legacy_json = "{\"id\":\"legacy-1\",\"name\":\"Legacy\",\"light\":false,\"colors\":[\"#101010\",\"#aa0000\",\"#00aa00\",\"#aaaa00\",\"#0000aa\",\"#aa00aa\",\"#00aaaa\",\"#d0d0d0\",\"#505050\",\"#ff0000\",\"#00ff00\",\"#ffff00\",\"#0000ff\",\"#ff00ff\",\"#00ffff\",\"#ffffff\"]}"
+            let legacy_meta = haven.core.theme.theme_meta_path(home.clone(), "legacy-1".clone())
+            std.sys.write_text(legacy_meta, legacy_json)?
+            assert haven.core.theme.apply_saved_theme("legacy-1")? == "Legacy"
+            let after_legacy = haven.core.store.load_assignments()
+            assert after_legacy.displays.len() == 2u64
+            let lgh = haven.core.store.assigned_for(after_legacy, hdmi) ?? haven.model.Assignment { id: "", path: "" }
+            assert lgh.id == "h2"
+            let loaded_legacy = haven.core.theme.load_saved_themes()
+            let saw_legacy = false
+            for t in loaded_legacy {
+                if t.id == "legacy-1" {
+                    assert !haven.core.theme.has_wallpaper_snapshot(t.clone())
+                    saw_legacy = true
+                }
+            }
+            assert saw_legacy
+
+            // A theme saved with no assignments clears them when restored.
+            let cleared2 = haven.core.store.clear_all_assignments(haven.core.store.load_assignments())
+            assert haven.core.store.save_assignments(cleared2)
+            let p2 = sample_theme_palette()
+            p2[1u64] = "#bb0000".clone()
+            let empty_theme = haven.core.theme.save_theme(p2.view_of(), false, "")?
+            assert empty_theme.id == "theme-002"
+            let a5 = haven.core.store.set_assignment(haven.core.store.load_assignments(), dp, "d3", "/walls/d3.jpg")
+            assert haven.core.store.save_assignments(a5)
+            assert haven.core.theme.apply_saved_theme("theme-002")? == "Theme 2"
+            assert haven.core.store.load_assignments().displays.len() == 0u64
+        }
+    }
+}

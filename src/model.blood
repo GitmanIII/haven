@@ -128,12 +128,15 @@ pub struct LibraryFile {
 }
 
 /// One saved Haven theme (~/.config/haven/themes/<id>/theme.json).
+/// `wallpapers` snapshots ~/.config/haven/backgrounds.json at save time; legacy
+/// palette-only themes have `.None` and apply without touching assignments.
 @derive(Eq, std.Json)
 pub struct SavedTheme {
     pub id: str
     pub name: str
     pub light: bool = false
     pub colors: Vec<str> = []
+    pub wallpapers: Option<haven.model.AssignmentFile> = .None
 }
 
 /// Optional ~/.config/haven/config.json.

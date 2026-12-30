@@ -1,7 +1,15 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Round 14 — 81/81 tests pass, `_tools/check.sh` clean,
+> Round 15 — 84/84 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Saved Haven themes snapshot the
+> current per-display wallpapers (`wallpapers` in `theme.json`) when saved and
+> `Apply` restores both palette and wallpapers (`✓ Theme applied — <name> ·
+> wallpapers restored`; `· wallpapers saved (per-display service is off)` when
+> the service is off; legacy palette-only themes leave wallpapers untouched);
+> theme rows show `16 colors · Dark · <n> wallpapers`. Screenshots:
+> `shots/themes-wallpapers.png`, `shots/themes-wallpapers-restored.png`,
+> `shots/themes-wallpapers-service-off.png`. Round 14 — 81/81 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Themes has an **OMARCHY** card with
 > **Return to default Omarchy** (disables `haven.wallpaper`, re-enables
 > `omarchy.background`, clears the Haven palette overlay via
@@ -939,3 +947,66 @@ Live verification (this machine; user state restored after):
 - Installed the new build (`_tools/install.sh`, md5 matches `bin/haven`),
   restarted the user's running app from `~/.local/bin/haven` (pid 36521,
   window on workspace 1); live service and palette overlay active again.
+
+## Round 15 — Saved themes include their wallpapers (2026-12-30, lead)
+
+Feature: `SavedTheme.wallpapers: Option<AssignmentFile>` snapshots the current
+per-display assignments at save time (`save_theme` → `capture_assignments`,
+new and matched-existing themes). Applying a saved theme restores palette +
+snapshot (`apply_saved_theme`: `store.save_assignments` +
+`refresh_wallpaper_service` = `omarchy-shell -q background refresh`; legacy
+`.None` leaves assignments alone). Runtime status: `Theme applied — <name> ·
+wallpapers restored` (service active), `· wallpapers saved (per-display service
+is off)` (service off), else plain; app state replaces assignments, clears
+pending choices and thumbnail failures, re-keys the palette. Themes rows show
+`16 colors · Dark · <n> wallpapers` when a snapshot has wallpapers.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 84/84; `_tools/build.sh` ok
+(`bin/haven`); `_tools/install.sh` installed (md5 matches); `python3 -I
+_tools/links.py` 0 broken; plugin validate + qmllint clean; `node
+shell-plugin/assignment_logic_test.mjs` 19 assertions.
+
+Screenshots: `shots/themes-wallpapers.png` (`look.sh` with a test saved theme:
+meta `16 colors · Dark · 2 wallpapers`, Active), `shots/themes-wallpapers-restored.png`
+(XWayland test window: `✓ Theme applied — Theme 3 · wallpapers restored`),
+`shots/themes-wallpapers-service-off.png` (service off: `✓ Theme applied —
+Theme 3 · wallpapers saved (per-display service is off)`).
+
+Live verification (this machine; user state restored after):
+- Snapshot: `~/.hermes/cache/scratch/haven-theme-walls-nXbOxZ/` (haven-config
+  incl. themes, shell.json, colors.toml, theme.name, theme-backgrounds,
+  backgrounds.json, before/restored desktop screenshots).
+- Started from the user's state: stock `omarchy.background` enabled,
+  `haven.wallpaper` disabled, Matte Black + Ship At Sea, runtime colors =
+  saved theme-001 overlay, backgrounds.json 7jojxy (HDMI-A-2) + lyvq92 (DP-4),
+  legacy theme-001/theme-002 (theme.json without `wallpapers`).
+- Enabled the per-display service (`_tools/install-plugin.sh --enable`) and
+  created a saved theme via CLI `bin/haven theme --display all` → `theme-003`
+  ("Theme 3"): `theme.json` contains `wallpapers` with all 4 display entries
+  (7jojxy/lyvq92). Themes view (look.sh) showed `16 colors · Dark · 2
+  wallpapers` on Theme 3, no suffix on legacy Theme 1/2.
+- XWayland test instance (`env -u WAYLAND_DISPLAY DISPLAY=:0 HAVEN_TAB=themes
+  bin/haven`, floated/centered 1440×900):
+  - Clicked Theme 1 Apply (legacy, no snapshot): colors.toml == theme-001,
+    status `✓ Theme applied — Theme 1`; `backgrounds.json` unchanged (still
+    lyvq92 on both) — legacy palette-only apply leaves wallpapers untouched.
+  - Changed assignments (`bin/haven set lyvq92 --display HDMI-A-2` → both
+    displays lyvq92; backgrounds.json updated; desktop screenshot recorded).
+  - Clicked Theme 3 Apply (has snapshot): status `✓ Theme applied — Theme 3 ·
+    wallpapers restored`; `backgrounds.json` back to 7jojxy (HDMI-A-2) +
+    lyvq92 (DP-4); colors.toml == theme-003; service IPC returned the restored
+    assignments; Theme 3 row showed `16 colors · Dark · 2 wallpapers` + Active.
+  - Clicked `Return to default Omarchy`: stock service + stock colors.
+  - Edited backgrounds.json to lyvq92-both, clicked Theme 3 Apply with the
+    service off: status `✓ Theme applied — Theme 3 · wallpapers saved
+    (per-display service is off)`; backgrounds.json restored to the snapshot
+    on disk, palette overlay applied, service stayed stock.
+- Restored the user's state: themes dir/backgrounds.json copied back from the
+  snapshot (legacy theme-001/002, no theme-003); plugin state already equal to
+  snapshot (`omarchy.background` enabled, `haven.wallpaper` disabled,
+  shell.json full JSON equal); runtime colors re-applied via
+  `haven-theme-apply` from theme-001/colors.toml → byte-identical to snapshot;
+  theme name Matte Black / bg Ship At Sea / background link unchanged;
+  restored desktop screenshot shows the stock background on both displays.
+  Killed the test instance; installed the new build (`_tools/install.sh`, md5
+  matches) and restarted the user's app from `~/.local/bin/haven` (pid 56578).

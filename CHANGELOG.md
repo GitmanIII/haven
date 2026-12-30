@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Saved themes now include their wallpapers** — saving a Haven theme (from
+  the inspector's `Apply theme`, the CLI `haven theme`, or re-saving an
+  existing palette) snapshots the current per-display assignments from
+  `~/.config/haven/backgrounds.json` into `theme.json` under `wallpapers`
+  (`version` + `displays`). Applying a saved theme restores both its palette
+  overlay and those wallpapers: writes `backgrounds.json`, refreshes the
+  background service (`omarchy-shell -q background refresh`), replaces the
+  app's assignments, clears stale pending picks and re-keys the palette
+  source; status is `✓ Theme applied — <name> · wallpapers restored` (or
+  `✓ Theme applied — <name> · wallpapers saved (per-display service is off)`
+  when the service is off). Legacy palette-only themes (no `wallpapers` field)
+  still apply the palette only and leave wallpapers untouched. Theme rows show
+  `16 colors · Dark · <n> wallpapers` when a snapshot is present. Adds
+  `SavedTheme.wallpapers`, `haven.core.theme.has_wallpaper_snapshot`, snapshot
+  save/restore in `save_theme`/`apply_saved_theme`,
+  `App.restore_saved_theme_wallpapers`, `theme_wallpaper_count` and
+  `theme_meta_line`; tests +1 core, +2 shell (84 total).
 - **Return to default Omarchy from the Themes tab** — the new `OMARCHY` card in
   the Themes view has a `Return to default Omarchy` button that disables the
   `haven.wallpaper` clone (restoring stock `omarchy.background`), ensures

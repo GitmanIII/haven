@@ -178,3 +178,20 @@ live apply/restore during integration.
   parsing (incl. non-prefix ids like `haven.wallpaper.extra`).
 - `_tools/check.sh` clean; `_tools/test.sh` 81/81; live path exercised in
   `workstreams/04_integration/check.md` round 14.
+
+## Round 15 follow-up (2026-12-30, lead)
+
+- `src/model.blood` `SavedTheme.wallpapers: Option<AssignmentFile> = .None`
+  (legacy theme.json decodes as `.None`).
+- `src/core/theme.blood`: `has_wallpaper_snapshot`, `capture_assignments`
+  (`store.load_assignments` snapshot); `save_theme(palette, light, name)`
+  stores `wallpapers: .Some(snapshot)` for new and matched existing themes
+  (rewrites theme.json + colors.toml, keeps rename behavior); `apply_saved_theme`
+  writes the snapshot back to `backgrounds.json` (readable error on failure)
+  and runs `refresh_wallpaper_service()` (`HAVEN_SHELL_BIN` or `omarchy-shell
+  -q background refresh`, 5 s, best effort) when `wallpapers` is `.Some`;
+  legacy `.None` leaves assignments untouched.
+- `tests/core_tests.blood` +1 "saved themes snapshot and restore per-display
+  wallpapers" (theme.json contents incl. display keys/paths, restore on apply,
+  snapshot refreshed on same-palette re-save, legacy palette-only JSON applies
+  palette and leaves assignments, empty snapshot clears them). 84/84 total.

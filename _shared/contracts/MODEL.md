@@ -816,3 +816,55 @@ Do not edit `main.blood` yourself.
   Restored with `_tools/install-plugin.sh --enable` + `haven-theme-apply` on the active saved
   theme's `colors.toml`; screenshots `shots/themes.png`, `shots/themes-omarchy-active.png`,
   `shots/themes-default.png`.
+
+### Follow-up: Saved themes include their wallpapers (2026-12-30, lead round 15)
+
+- `src/model.blood` `SavedTheme` gains
+  `pub wallpapers: Option<haven.model.AssignmentFile> = .None` — a snapshot of
+  `~/.config/haven/backgrounds.json` at save time; legacy `theme.json` files
+  without the field decode as `.None` (palette-only).
+- `src/core/theme.blood`:
+  - `pub fn has_wallpaper_snapshot(theme: SavedTheme) -> bool`.
+  - `priv fn capture_assignments() -> AssignmentFile` — `store.load_assignments()`
+    copy (`version: 1`, cloned `displays`).
+  - `save_theme(palette, light, name)` snapshots the current assignments into
+    `wallpapers: .Some(snapshot)` for new themes and for an existing
+    palette/mode match alike (reuses the folder, keeps/renames the name as
+    before, rewrites `theme.json` + `colors.toml` atomically).
+  - `apply_saved_theme(id)` after `run_palette_helper`: when `theme.wallpapers`
+    is `.Some(saved)`, writes
+    `store.save_assignments(AssignmentFile { version: 1, displays: saved.displays.clone() })`
+    (readable CoreError `Couldn't restore the saved wallpaper assignments.` on
+    failure) and calls `priv fn refresh_wallpaper_service()`
+    (`$HAVEN_SHELL_BIN` or `omarchy-shell`, args `-q background refresh`, 5 s,
+    best effort). `.None` leaves assignments untouched.
+- `src/ui/state.blood`:
+  - `App.restore_saved_theme_wallpapers(mut s, wallpapers: Option<AssignmentFile>)`
+    — `.Some(file)` replaces `s.assignments`, clears `s.choices`, and drops
+    each restored monitor's assigned id from `s.thumb_failed`; `.None` no-op.
+  - `pub fn theme_wallpaper_count(t: SavedTheme) -> u64` — distinct non-empty
+    ids (path fallback) across snapshot display entries (each display is stored
+    twice: serial key + connector name); 0 for `.None`/empty.
+  - `pub fn theme_meta_line(t: SavedTheme) -> str` — `16 colors · Dark/Light`
+    plus ` · <n> wallpaper(s)` when the count > 0.
+- `src/ui/runtime.blood` `.RunApplySavedTheme`: reads `th.wallpapers`,
+  `has_wallpaper_snapshot`, `theme_wallpaper_count` before applying; on
+  success status is `Theme applied — <name> · wallpapers restored` (non-empty
+  snapshot, `s.service_ok` true), `Theme applied — <name> · wallpapers saved
+  (per-display service is off)` (non-empty snapshot, service off), else
+  `Theme applied — <name>`; when a snapshot exists calls
+  `restore_saved_theme_wallpapers`, `fix_theme_source()`, then after
+  `finish_apply_saved_theme` runs `ensure_theme_palette(cmds)` +
+  `schedule_tick(cmds)`.
+- `src/ui/widgets.blood` `themes_view`: saved-row `meta` text uses
+  `haven.ui.state.theme_meta_line(th)`.
+- Tests: `haven.tests.core` +1 (`saved themes snapshot and restore per-display
+  wallpapers`: theme.json contents, restore on apply, snapshot refreshed on
+  re-save, legacy JSON palette-only and assignments untouched, empty snapshot
+  clears); `haven.tests.shell` +2 (restore helper state/choices/palette
+  paths/thumb failures; meta line + count incl. duplicate display entries);
+  84 total.
+- Live verified (state restored afterwards; details + restore steps in
+  `workstreams/04_integration/check.md` round 15); screenshots
+  `shots/themes-wallpapers.png`, `shots/themes-wallpapers-restored.png`,
+  `shots/themes-wallpapers-service-off.png`.

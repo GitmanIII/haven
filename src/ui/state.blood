@@ -1679,6 +1679,61 @@ pub fn App.finish_apply_saved_theme(mut s: App, ok: bool, text: str, active_id: 
     }
 }
 
+/// Adopt the wallpaper snapshot restored by a saved theme: replace applied
+/// assignments, drop pending picks (stale session state), and clear thumbnail
+/// failures for restored ids so the tick pump can fetch them. `.None` (legacy
+/// palette-only themes) leaves assignments and choices untouched.
+pub fn App.restore_saved_theme_wallpapers(mut s: App, wallpapers: Option<haven.model.AssignmentFile>) {
+    match wallpapers {
+        .Some(file) => {
+            s.assignments = file.clone()
+            s.choices = Map.new<str, haven.model.Wallpaper>()
+            for m in s.monitors {
+                let id = s.assigned_id(m)
+                if id.len() > 0u64 {
+                    let _ = s.thumb_failed.remove(id.clone())
+                }
+            }
+        },
+        .None => {}
+    }
+}
+
+/// Number of distinct wallpapers in a saved theme's wallpaper snapshot
+/// (assignments store each display under its serial key and connector name, so
+/// the same wallpaper appears twice).
+pub fn theme_wallpaper_count(t: haven.model.SavedTheme) -> u64 {
+    match t.wallpapers {
+        .Some(file) => {
+            let seen: Vec<str> = []
+            let vals = file.displays.values_view()
+            for i in 0..vals.len() {
+                let a = vals[i]
+                let key = if a.id.len() > 0u64 { a.id.clone() } else { a.path.clone() }
+                if key.len() > 0u64 && !seen.contains(key.clone()) {
+                    seen.push(key.clone())
+                }
+            }
+            seen.len()
+        },
+        .None => 0u64,
+    }
+}
+
+/// Themes-view meta line for a saved theme: `16 colors · Dark` plus
+/// ` · <n> wallpaper(s)` when the theme carries a non-empty wallpaper snapshot.
+pub fn theme_meta_line(t: haven.model.SavedTheme) -> str {
+    let mode_txt = if t.light { "Light" } else { "Dark" }
+    let n = theme_wallpaper_count(t)
+    if n == 0u64 {
+        return "16 colors · ${mode_txt}"
+    }
+    if n == 1u64 {
+        return "16 colors · ${mode_txt} · 1 wallpaper"
+    }
+    "16 colors · ${mode_txt} · ${n} wallpapers"
+}
+
 /// Start returning the desktop to stock Omarchy (Themes view). Blocked while a
 /// theme apply/delete is in flight.
 pub fn App.begin_return_default(mut s: App) -> bool {

@@ -237,9 +237,28 @@ pub fn load_saved_themes() -> Vec<haven.model.SavedTheme> needs { std.sys.Fs, st
     load_saved_themes_in(haven.core.paths.home())
 }
 
-/// Save a 16-color palette as a Haven theme folder. Reuses an existing saved
-/// theme with the same colors/mode (renaming it when a non-empty name differs);
-/// otherwise allocates theme-NNN/ with the requested name or "Theme N".
+/// True when the saved theme carries a per-display wallpaper snapshot. Themes
+/// saved before wallpaper snapshots existed return false (palette-only).
+pub fn has_wallpaper_snapshot(theme: haven.model.SavedTheme) -> bool {
+    match theme.wallpapers {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+priv fn capture_assignments() -> haven.model.AssignmentFile needs { std.sys.Fs, std.sys.Env } {
+    let current = haven.core.store.load_assignments()
+    haven.model.AssignmentFile {
+        version: 1u64
+        displays: current.displays.clone()
+    }
+}
+
+/// Save a 16-color palette as a Haven theme folder, together with a snapshot
+/// of the current per-display assignments (~/.config/haven/backgrounds.json).
+/// Reuses an existing saved theme with the same colors/mode (renaming it when
+/// a non-empty name differs and refreshing its wallpaper snapshot); otherwise
+/// allocates theme-NNN/ with the requested name or "Theme N".
 pub fn save_theme(palette: [str], light: bool, name: str) -> haven.model.SavedTheme needs { std.sys.Fs, std.sys.Env } fails { haven.model.CoreError } {
     let colors = normalized_palette(palette)?
     let text = colors_toml(colors.view_of(), light)
@@ -248,24 +267,25 @@ pub fn save_theme(palette: [str], light: bool, name: str) -> haven.model.SavedTh
     }
     let wanted = name.trim()
     let home = haven.core.paths.home()
+    let snapshot = capture_assignments()
     let existing = load_saved_themes_in(home)
     for theme in existing {
         if theme.light == light && same_palette(theme.colors.view_of(), colors.view_of()) {
-            let updated = if wanted.len() > 0u64 && theme.name != wanted {
-                haven.model.SavedTheme {
-                    id: theme.id.clone()
-                    name: wanted.clone()
-                    light: theme.light
-                    colors: theme.colors.clone()
-                }
+            let new_name = if wanted.len() > 0u64 && theme.name != wanted {
+                wanted.clone()
             } else {
-                theme.clone()
+                theme.name.clone()
             }
-            if updated.name != theme.name {
-                let meta = theme_meta_path(home, updated.id.clone())
-                std.sys.Fs.write_atomic(meta, std.json.encode(updated.clone())) catch {
-                    std.sys.IoError { .. } => fail haven.model.err("Couldn't save the Haven theme.")
-                }
+            let updated = haven.model.SavedTheme {
+                id: theme.id.clone()
+                name: new_name
+                light: theme.light
+                colors: theme.colors.clone()
+                wallpapers: .Some(snapshot.clone())
+            }
+            let meta = theme_meta_path(home, updated.id.clone())
+            std.sys.Fs.write_atomic(meta, std.json.encode(updated.clone())) catch {
+                std.sys.IoError { .. } => fail haven.model.err("Couldn't save the Haven theme.")
             }
             let colors_path = theme_colors_path(home, updated.id.clone())
             std.sys.Fs.write_atomic(colors_path, text) catch {
@@ -281,6 +301,7 @@ pub fn save_theme(palette: [str], light: bool, name: str) -> haven.model.SavedTh
         name: if wanted.len() > 0u64 { wanted.clone() } else { "Theme ${n}" }
         light: light
         colors: colors.clone()
+        wallpapers: .Some(snapshot)
     }
     let dir = theme_folder_in(home, id.clone())
     std.sys.Fs.make_dir_all(dir) catch {
@@ -394,6 +415,10 @@ pub fn apply_theme(palette: [str], light: bool, name: str) -> haven.model.SavedT
 }
 
 /// Apply a previously saved Haven theme folder; returns its display name.
+/// Restores the saved per-display wallpaper assignments (writing
+/// backgrounds.json and refreshing the background service) when the theme
+/// carries that snapshot. Legacy palette-only themes leave assignments
+/// untouched.
 pub fn apply_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { haven.model.CoreError } {
     if id.len() == 0u64 || id.contains("/") || id.starts_with(".") {
         fail haven.model.err("Saved theme not found.")
@@ -421,5 +446,37 @@ pub fn apply_saved_theme(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sy
         }
     }
     run_palette_helper(colors_path)?
+    match theme.wallpapers.clone() {
+        .Some(saved) => {
+            let restored = haven.model.AssignmentFile {
+                version: 1u64
+                displays: saved.displays.clone()
+            }
+            if !haven.core.store.save_assignments(restored) {
+                fail haven.model.err("Couldn't restore the saved wallpaper assignments.")
+            }
+            refresh_wallpaper_service()
+        },
+        .None => {}
+    }
     theme.name
+}
+
+/// Refresh Haven's per-display background service after restoring
+/// backgrounds.json. HAVEN_SHELL_BIN lets tests stub the shell IPC; production
+/// uses omarchy-shell from PATH. Best effort: a missing/stock service is fine.
+priv fn refresh_wallpaper_service() needs { std.sys.Env, std.sys.Process } {
+    let program = match std.sys.Env.var_non_empty("HAVEN_SHELL_BIN") {
+        .Some(v) => v,
+        .None => "omarchy-shell",
+    }
+    let cmd = std.sys.command(program)
+    cmd.args.push("-q")
+    cmd.args.push("background")
+    cmd.args.push("refresh")
+    cmd.timeout_ns = 5_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return
+    }
+    let _ = r
 }

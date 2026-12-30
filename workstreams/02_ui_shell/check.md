@@ -178,3 +178,28 @@ Re-verified in `workstreams/04_integration/check.md`.
 - `_tools/build.sh` ok (`bin/haven` installed); screenshots `shots/themes.png`,
   `shots/themes-omarchy-active.png`, `shots/themes-default.png`; live
   click-through verification in `workstreams/04_integration/check.md` round 14.
+
+## Round 15 follow-up (2026-12-30, lead)
+
+- `src/ui/state.blood`: `App.restore_saved_theme_wallpapers(wallpapers)` —
+  `.Some(file)` replaces `s.assignments`, clears pending `s.choices`, removes
+  restored monitor ids from `s.thumb_failed`; `.None` no-op. Free helpers
+  `theme_wallpaper_count(t)` (distinct ids across duplicate display entries) and
+  `theme_meta_line(t)` (`16 colors · Dark/Light` + ` · <n> wallpaper(s)`).
+- `src/ui/runtime.blood` `.RunApplySavedTheme`: captures `th.wallpapers` +
+  `has_wallpaper_snapshot` + `theme_wallpaper_count`; success status
+  `Theme applied — <name> · wallpapers restored` (service active) /
+  `Theme applied — <name> · wallpapers saved (per-display service is off)` /
+  `Theme applied — <name>`; with a snapshot calls
+  `restore_saved_theme_wallpapers`, `fix_theme_source()`, and after
+  `finish_apply_saved_theme` runs `ensure_theme_palette(cmds)` +
+  `schedule_tick(cmds)`.
+- `src/ui/widgets.blood` `themes_view`: saved theme rows render
+  `haven.ui.state.theme_meta_line(th)` as their `meta` text.
+- Tests `haven.tests.shell` +2: restore helper (assignments/choices/palette
+  paths/thumb failures, `.None` no-op, empty snapshot clears) and meta
+  line/count (legacy, empty snapshot, duplicate display entries, one-vs-two
+  wallpapers). 84/84 total; `_tools/build.sh` ok; screenshots
+  `shots/themes-wallpapers.png`, `shots/themes-wallpapers-restored.png`,
+  `shots/themes-wallpapers-service-off.png`; live click-through in
+  `workstreams/04_integration/check.md` round 15.

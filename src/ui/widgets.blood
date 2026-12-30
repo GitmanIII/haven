@@ -550,12 +550,12 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                                 font: semibold(1.0)
                             })
                             v.text("name", th.name.clone(), name_st)
-                            let mode_txt = if th.light { "Light" } else { "Dark" }
+                            let meta_txt = haven.ui.state.theme_meta_line(th.clone())
                             let meta_st = v.style(ui.Style {
                                 color: .Some(haven.ui.theme.muted())
                                 font: haven.ui.theme.meta_font()
                             })
-                            v.text("meta", "16 colors · ${mode_txt}", meta_st)
+                            v.text("meta", meta_txt, meta_st)
                         }
                         if active {
                             let badge_st = v.style(ui.Style {

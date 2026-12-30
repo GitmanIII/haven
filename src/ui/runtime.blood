@@ -619,10 +619,30 @@ pub fn main() -> u8 {
                             let ix = s.pending_saved_theme
                             if ix < s.saved_themes.len() {
                                 let th = s.saved_themes[ix].clone()
+                                let saved_wallpapers = th.wallpapers.clone()
+                                let has_snapshot = haven.core.theme.has_wallpaper_snapshot(th.clone())
+                                let restored_count = haven.ui.state.theme_wallpaper_count(th.clone())
                                 let outcome = try haven.core.theme.apply_saved_theme(th.id.clone())
                                 match outcome {
                                     .Ok(name) => {
-                                        s.finish_apply_saved_theme(true, "Theme applied — ${name}", th.id.clone())
+                                        let text = if restored_count > 0u64 {
+                                            if s.service_ok {
+                                                "Theme applied — ${name} · wallpapers restored"
+                                            } else {
+                                                "Theme applied — ${name} · wallpapers saved (per-display service is off)"
+                                            }
+                                        } else {
+                                            "Theme applied — ${name}"
+                                        }
+                                        if has_snapshot {
+                                            s.restore_saved_theme_wallpapers(saved_wallpapers.clone())
+                                            s.fix_theme_source()
+                                        }
+                                        s.finish_apply_saved_theme(true, text, th.id.clone())
+                                        if has_snapshot {
+                                            s.ensure_theme_palette(mut cmds)
+                                            s.schedule_tick(mut cmds)
+                                        }
                                     },
                                     .Err(err) => {
                                         let text = match err {

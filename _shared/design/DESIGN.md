@@ -47,7 +47,11 @@ In scope for v1:
   a Haven-owned palette overlay on the active Omarchy theme. Each applied
   palette is saved as a Haven theme folder `~/.config/haven/themes/<id>/`
   (`theme.json` + `colors.toml`; custom name or auto `Theme N`), selectable,
-  re-applicable and deletable in the separate Themes view. `Apply theme` also
+  re-applicable and deletable in the separate Themes view. `theme.json` also
+  snapshots the current per-display wallpaper assignments from
+  `~/.config/haven/backgrounds.json`; applying a saved theme restores both its
+  palette and its saved wallpapers (legacy palette-only themes leave wallpapers
+  untouched). `Apply theme` also
   applies each display's pending chosen wallpaper first. Haven never registers
   a user theme in Omarchy's theme picker or touches stock themes.
 - A small CLI sharing the same core (`haven set <id> --display DP-4`,
@@ -300,11 +304,17 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   hint `Apply a theme from the inspector to save it here.` Each saved theme is
   a full-width card row (surface bg, border radius 10, padding 10; active =
   selected bg + accent border): 8×2 grid of 16 swatches (176px wide, 16px tall,
-  3px gaps), name + meta `16 colors · Dark`/`Light`, an `Apply` button (accent
-  `Active` badge when it matches the active runtime palette), and a `Delete`
-  button (danger hover) that emits `Msg.DeleteSavedTheme(index)` and removes
-  its folder from `~/.config/haven/themes/`. Clicking Apply emits
+  3px gaps), name + meta `16 colors · Dark`/`Light` (plus ` · <n> wallpaper(s)`
+  when the theme carries a non-empty wallpaper snapshot), an `Apply` button
+  (accent `Active` badge when it matches the active runtime palette), and a
+  `Delete` button (danger hover) that emits `Msg.DeleteSavedTheme(index)` and
+  removes its folder from `~/.config/haven/themes/`. Clicking Apply emits
   `Msg.ApplySavedTheme(index)`; both buttons dim/disable while theme busy.
+  Apply restores the saved palette overlay and, when the theme carries a
+  wallpaper snapshot, writes those per-display assignments to
+  `~/.config/haven/backgrounds.json` and refreshes the background service
+  (legacy palette-only themes leave wallpapers untouched; with the per-display
+  service off the assignments are still saved and the status says so).
   Readable theme errors and success status lines (`Deleted theme — <name>`,
   `Theme applied — <name>`) show at the top of the view.
   Above the saved-theme list (below the status/error lines) is the **OMARCHY**
@@ -431,7 +441,23 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   active Omarchy theme (no Omarchy theme entry, no background change), so
   those wallpapers stay in place. If only some displays have
   pending choices, only those are set; if an apply fails, the remaining steps
-  still run and the status line reports the readable partial failure.
+  still run and the status line reports the readable partial failure. Saving
+  snapshots the current per-display assignments (`version` + `displays`
+  ids/paths/keys from `backgrounds.json`) into `theme.json` under
+  `wallpapers`; re-saving the same palette/mode (including a typed new name)
+  refreshes that snapshot in the same theme folder.
+- Applying a saved theme (`Msg.ApplySavedTheme`) restores its palette overlay
+  and, when `theme.json` has a `wallpapers` snapshot, its per-display
+  assignments: writes `~/.config/haven/backgrounds.json`, refreshes the
+  background service (`omarchy-shell -q background refresh`), replaces the
+  app's assignments, clears stale pending choices, clears thumbnail failures
+  for restored ids, and re-keys the theme palette extraction so it follows the
+  restored wallpapers. Legacy saved themes without `wallpapers` apply the
+  palette only and leave assignments/choices untouched. Status is
+  `✓ Theme applied — <name> · wallpapers restored` for a non-empty snapshot
+  with the per-display service active, `✓ Theme applied — <name> · wallpapers
+  saved (per-display service is off)` when the service is off, else
+  `✓ Theme applied — <name>` (empty or legacy snapshot).
 
 ## 8. Copy deck
 
@@ -447,7 +473,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Theme palette | `THEME PALETTE`, `Auto · dark`, `COLORS FROM`, `Mixed`, `Extracting colors…`, `THEME NAME`, `Theme name (optional)`, `Apply theme`, `Applying theme…` |
 | Theme apply success | `✓ Theme applied — <theme name>` / `✓ Theme applied — <theme name> · wallpapers set on <display, …>` |
 | Theme apply partial failure | `✕ Theme applied — <theme name>; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
-| Themes view | `Themes`, `<n> saved theme(s)`, `No saved themes yet.`, `Apply a theme from the inspector to save it here.`, `16 colors · Dark`, `Apply`, `Active`, `Delete`, `Deleted theme — <name>` |
+| Themes view | `Themes`, `<n> saved theme(s)`, `No saved themes yet.`, `Apply a theme from the inspector to save it here.`, `16 colors · Dark`, `16 colors · Dark · <n> wallpaper(s)`, `Apply`, `Active`, `Delete`, `Deleted theme — <name>` |
+| Saved theme apply success | `✓ Theme applied — <name>` / `✓ Theme applied — <name> · wallpapers restored` / `✓ Theme applied — <name> · wallpapers saved (per-display service is off)` |
 | Themes view — Omarchy card | `OMARCHY`, `Haven per-display wallpapers are active`, `Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes.`, `Return to default Omarchy`, `Returning to default Omarchy…`, `Omarchy defaults are active`, `Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable.`, `Returned to default Omarchy.` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
@@ -536,3 +563,14 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    stay listed and no theme row is `Active`. Re-enabling the per-display
    service (`_tools/install-plugin.sh --enable`) restores the active state on
    the next app start.
+10. `Apply theme` saves the current per-display wallpaper assignments with the
+   palette in `theme.json` (`wallpapers`); the Themes row meta shows
+   `16 colors · Dark · 2 wallpapers`. Re-applying that saved theme after
+   changing assignments restores both the palette and the saved wallpapers:
+   `backgrounds.json` equals the snapshot, the background service refreshes,
+   status is `✓ Theme applied — <name> · wallpapers restored`, and the app's
+   display/dot state follows the restored wallpapers. A legacy saved theme
+   (`theme.json` without a `wallpapers` field) still applies its palette only
+   and leaves current wallpapers untouched; with the per-display service off
+   the restore writes the assignments and reports
+   `✓ Theme applied — <name> · wallpapers saved (per-display service is off)`.
