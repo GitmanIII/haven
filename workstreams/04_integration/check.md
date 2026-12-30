@@ -966,8 +966,10 @@ Gates: `_tools/check.sh` ok; `_tools/test.sh` 84/84; `_tools/build.sh` ok
 _tools/links.py` 0 broken; plugin validate + qmllint clean; `node
 shell-plugin/assignment_logic_test.mjs` 19 assertions.
 
-Screenshots: `shots/themes-wallpapers.png` (`look.sh` with a test saved theme:
-meta `16 colors · Dark · 2 wallpapers`, Active), `shots/themes-wallpapers-restored.png`
+Screenshots: `shots/themes-wallpapers.png` (`look.sh` on the real profile after
+the snapshot migration: Theme 1 + Theme 2 rows show `16 colors · Dark · 2
+wallpapers`, Theme 1 Active, OMARCHY card `Omarchy defaults are active`),
+`shots/themes-wallpapers-restored.png`
 (XWayland test window: `✓ Theme applied — Theme 3 · wallpapers restored`),
 `shots/themes-wallpapers-service-off.png` (service off: `✓ Theme applied —
 Theme 3 · wallpapers saved (per-display service is off)`).
@@ -1010,3 +1012,12 @@ Live verification (this machine; user state restored after):
   restored desktop screenshot shows the stock background on both displays.
   Killed the test instance; installed the new build (`_tools/install.sh`, md5
   matches) and restarted the user's app from `~/.local/bin/haven` (pid 56578).
+- After the restore, the two existing saved themes (`theme-001`, `theme-002`,
+  legacy palette-only) were given the current wallpaper snapshot from
+  `backgrounds.json` (7jojxy on HDMI-A-2, lyvq92 on DP-4) in their `theme.json`
+  `wallpapers` field — the assignments file was written at the moment
+  `theme-002` was saved, so those are their associated wallpapers.
+  `shots/themes-wallpapers.png` shows both rows with `16 colors · Dark · 2
+  wallpapers`. Scratch backup of the pre-migration legacy `theme.json` files is
+  in the round snapshot; deleting `wallpapers` from a `theme.json` reverts that
+  theme to palette-only.
