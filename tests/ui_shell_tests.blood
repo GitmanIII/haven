@@ -1546,3 +1546,129 @@ test "target switch requeries for that monitor; selecting a wallpaper keeps page
     assert s.results.len() == 6u64
     assert s.constraint_text() == "All displays ≥ 1440×2160"
 }
+
+priv fn ret_default_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .ReturnToDefaultOmarchy => {
+            let _ = s.begin_return_default()
+        },
+        _ => {}
+    }
+    move cmds
+}
+
+test "return to default omarchy busy lifecycle, blocking and status" {
+    let s = sample_app()
+    s.theme_palette = palette16()
+    assert s.begin_apply_theme()
+    s.finish_apply_theme(true, "Theme applied — Theme 1")
+    assert !s.theme_busy
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th)
+
+    assert s.begin_return_default()
+    assert s.mode_busy
+    assert s.status_kind is .None
+    assert !s.begin_return_default() // already busy
+    assert !s.begin_apply_theme() // theme apply blocked while returning
+    assert !s.begin_apply_saved_theme(0u64) // saved-theme apply blocked while returning
+    s.finish_return_default(true, "Returned to default Omarchy.")
+    assert !s.mode_busy
+    assert s.status_kind is .Good && s.status_text == "Returned to default Omarchy."
+    assert s.theme_lib_error == ""
+    assert s.active_theme_id == ""
+    assert s.begin_apply_theme() // free again
+    s.finish_apply_theme(true, "Theme applied — Theme 1")
+
+    // A busy theme apply blocks returning; saved themes keep their active id
+    // when a return fails.
+    assert s.begin_apply_saved_theme(0u64)
+    assert !s.begin_return_default()
+    s.finish_apply_saved_theme(true, "Theme applied — Theme 1", "theme-001")
+    assert s.active_theme_id == "theme-001"
+    assert s.begin_return_default()
+    s.finish_return_default(false, "Couldn't restore Omarchy's stock background service.")
+    assert !s.mode_busy
+    assert s.status_kind is .Bad
+    assert s.theme_lib_error == "Couldn't restore Omarchy's stock background service."
+    assert s.active_theme_id == "theme-001" // failed return keeps the active theme
+
+    // Empty success/failure texts fall back to the standard copy.
+    assert s.begin_return_default()
+    s.finish_return_default(true, "")
+    assert s.status_kind is .Good && s.status_text == "Returned to default Omarchy."
+    assert s.active_theme_id == ""
+    assert s.begin_return_default()
+    s.finish_return_default(false, "")
+    assert s.status_kind is .Bad && s.status_text == "Couldn't return to default Omarchy."
+}
+
+test "themes view omarchy card: return to default emits, busy blocks, inactive hides button (headless Scene)" {
+    let s = sample_app()
+    let th = haven.model.SavedTheme {
+        id: "theme-001".clone()
+        name: "Theme 1".clone()
+        light: false
+        colors: palette16()
+    }
+    s.upsert_saved_theme(th)
+    s.service_ok = true
+    s.nav(haven.ui.msg.Nav.Themes)
+
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let inner = ui.key("root").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
+    let card = inner.child("omarchy_card")
+    assert w.rect_of(inner.child("omarchy_label")) is .Some(_)
+    assert w.rect_of(card) is .Some(_)
+    assert w.rect_of(card.child("title")) is .Some(_)
+    assert w.rect_of(card.child("hint")) is .Some(_)
+    let ret = card.child("return_default")
+    assert w.rect_of(ret) is .Some(_)
+
+    // Clicking Return to default Omarchy emits the message (busy starts).
+    w.input_with(mut s, .Activate { id: ret }, full_shell_draw, ret_default_on)
+    assert s.mode_busy
+    assert s.active_theme_id == ""
+
+    // While busy the rows' Delete is disabled: clicking it does nothing.
+    let row0 = inner.index(0u64)
+    w.input_with(mut s, .Activate { id: row0.child("delete") }, full_shell_draw, themes_on)
+    assert s.saved_themes.len() == 1u64
+    assert s.mode_busy
+
+    // Finish successfully: status shows and the service_ok=false card reports
+    // Omarchy defaults are active with no Return button.
+    s.finish_return_default(true, "Returned to default Omarchy.")
+    s.service_ok = false
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.rect_of(inner.child("status")) is .Some(_)
+    assert w.rect_of(card) is .Some(_)
+    assert w.rect_of(card.child("title")) is .Some(_)
+    assert w.rect_of(card.child("hint")) is .Some(_)
+    assert w.rect_of(card.child("return_default")) is .None
+}
+
+test "themes view empty state still shows the omarchy card (headless Scene)" {
+    let s = sample_app()
+    s.service_ok = true
+    s.nav(haven.ui.msg.Nav.Themes)
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let inner = ui.key("root").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
+    assert w.rect_of(inner.child("themes_empty")) is .Some(_)
+    assert w.rect_of(inner.child("omarchy_card")) is .Some(_)
+    assert w.rect_of(inner.child("omarchy_card").child("return_default")) is .Some(_)
+}

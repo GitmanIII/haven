@@ -52,6 +52,10 @@ pub enum Msg {
     ApplySavedTheme(u64),
     DeleteSavedTheme(u64),
 
+    // Return theming/backgrounds to stock Omarchy (disable the clone, re-enable
+    // omarchy.background, clear the Haven palette overlay).
+    ReturnToDefaultOmarchy,
+
     // Actions (u64 = index into App.all_items; display index is 1-based, 0 = all)
     Apply(u64),
     ApplyTo(u64, u64),
@@ -68,4 +72,5 @@ pub enum Msg {
     RunThemeExtract,
     RunThemeApply,
     RunApplySavedTheme,
+    RunReturnToDefaultOmarchy,
 }

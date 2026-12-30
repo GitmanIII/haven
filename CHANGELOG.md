@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Return to default Omarchy from the Themes tab** — the new `OMARCHY` card in
+  the Themes view has a `Return to default Omarchy` button that disables the
+  `haven.wallpaper` clone (restoring stock `omarchy.background`), ensures
+  `omarchy.background` is enabled, and clears Haven's palette overlay with
+  `omarchy theme refresh` — using only Omarchy's plugin/theme commands (no
+  `shell.json`, menu or picker edits). Haven stays installed with its saved
+  themes and downloads; status shows `✓ Returned to default Omarchy.`, the card
+  switches to `Omarchy defaults are active` with the
+  `_tools/install-plugin.sh --enable` re-enable hint and no button, saved
+  themes lose their `Active` badge, and single-display Set reports the
+  readable service message while the service is off. Adds
+  `src/core/mode.blood` (`return_to_default`, path/overlay/plugin-list
+  helpers), `Msg.ReturnToDefaultOmarchy`/`RunReturnToDefaultOmarchy`,
+  `App.mode_busy` + `begin_return_default`/`finish_return_default`; theme and
+  return actions block each other while busy. Tests: +1 core, +3 shell
+  (81 total).
 - **Black desktop after built-in Omarchy wallpaper/theme fixed** — root cause
   was Haven's cloned background plugin `pruneNativeSizes()` dropping the
   assigned wallpaper paths' native sizes after any ordinary stock transition,

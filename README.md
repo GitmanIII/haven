@@ -80,6 +80,16 @@ orientation, and sets a different wallpaper per monitor.
   `Local`, or shown in a Local tab. Switching display targets re-queries for
   that monitor automatically; selecting/applying a wallpaper keeps the loaded
   page and exact scroll position.
+- **Return to default Omarchy.** The Themes tab's `OMARCHY` card has a
+  `Return to default Omarchy` button: it disables `haven.wallpaper` (Omarchy's
+  clone bookkeeping restores stock `omarchy.background`), makes sure
+  `omarchy.background` is enabled, and clears Haven's palette overlay with
+  `omarchy theme refresh` — using only Omarchy's own commands (no `shell.json`,
+  menu, or stock-file edits; Omarchy's own pickers stay untouched). Haven's
+  app, saved themes, downloads and assignments stay put; the card then shows
+  `Omarchy defaults are active` with the re-enable command
+  (`_tools/install-plugin.sh --enable`). Re-applying a saved Haven theme
+  restores the palette overlay.
 - **CLI** sharing the core: `haven monitors`, `haven search`, `haven set`,
   `haven tags`, `haven theme`.
 
@@ -285,6 +295,14 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   Haven background plugin (restoring stock `omarchy.background`), removes the
   plugin/helper/app files, and runs `omarchy theme refresh` if the Haven palette
   overlay is active so theme colors return to the stock `theme.name`.
+  The app itself can return the desktop to stock Omarchy without uninstalling:
+  **Themes → OMARCHY → `Return to default Omarchy`** disables `haven.wallpaper`,
+  re-enables `omarchy.background`, and clears the palette overlay, leaving the
+  app, saved themes and downloads in place (status `✓ Returned to default
+  Omarchy.`; the card then shows `Omarchy defaults are active`). Re-enable
+  per-display wallpapers with `_tools/install-plugin.sh --enable` (and
+  `omarchy restart shell` if the clone does not claim the background target
+  immediately); re-apply a saved theme to restore the overlay.
   `_tools/uninstall.sh --purge` also removes Haven config/state/cache and
   `~/Pictures/Haven` (unless the current background points there). Manual
   rollback remains:

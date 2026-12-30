@@ -30,6 +30,16 @@ In scope for v1:
 - Applying per display through Haven's Quickshell background plugin
   (`haven.wallpaper`, cloned from Omarchy's stock background service) and
   applying to all displays through `omarchy theme bg set`.
+- **Return to default Omarchy** in the Themes view: disables the
+  `haven.wallpaper` clone (Omarchy restores the stock `omarchy.background` it
+  replaced), makes sure `omarchy.background` is enabled, and clears Haven's
+  palette overlay by refreshing the active runtime theme from its own source.
+  It uses only Omarchy's own `omarchy plugin ...` / `omarchy theme refresh`
+  commands — never edits `shell.json`, the menu, or stock files, never hides
+  Omarchy's theme/background pickers — and keeps Haven's app, saved themes,
+  downloads and assignments. When the per-display service is off the card
+  reports Omarchy defaults are active and names the re-enable command
+  (`_tools/install-plugin.sh --enable`).
 - Theme palette (from Aether): choose a pending wallpaper per display,
   extract a 16-color ANSI palette from one display's chosen/current wallpaper or
   a blended palette from all displays (equal-weight OKLab median-cut
@@ -297,6 +307,18 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   `Msg.ApplySavedTheme(index)`; both buttons dim/disable while theme busy.
   Readable theme errors and success status lines (`Deleted theme — <name>`,
   `Theme applied — <name>`) show at the top of the view.
+  Above the saved-theme list (below the status/error lines) is the **OMARCHY**
+  section (caps label `OMARCHY`, key `omarchy_label`) with an `omarchy_card`
+  (surface bg, border, radius 10, padding 12, gap 8): title
+  `Haven per-display wallpapers are active` (13 semibold) and hint
+  `Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes.`
+  (11.5 muted) while `service_ok` is true, plus a raised 34px button
+  `Return to default Omarchy` (key `return_default`; `Returning to default Omarchy…`
+  while `mode_busy`; disabled when `mode_busy || theme_busy`) emitting
+  `Msg.ReturnToDefaultOmarchy`. When `service_ok` is false the card shows title
+  `Omarchy defaults are active`, hint
+  `Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable.`
+  and no button. It renders even with no saved themes.
 - Command box: `#0b0f17` bg, hairline, radius 8, padding 10; line 1:
   `❯ ` accent + `haven set 6lqlqw --display DP-4` (text, 11.5); line 2:
   success `✓ per-display service active` or warning `! per-display service
@@ -426,6 +448,7 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Theme apply success | `✓ Theme applied — <theme name>` / `✓ Theme applied — <theme name> · wallpapers set on <display, …>` |
 | Theme apply partial failure | `✕ Theme applied — <theme name>; wallpaper set failed: <display>: <error>` / `✕ Wallpapers set on <display, …>, but <theme error>` |
 | Themes view | `Themes`, `<n> saved theme(s)`, `No saved themes yet.`, `Apply a theme from the inspector to save it here.`, `16 colors · Dark`, `Apply`, `Active`, `Delete`, `Deleted theme — <name>` |
+| Themes view — Omarchy card | `OMARCHY`, `Haven per-display wallpapers are active`, `Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes.`, `Return to default Omarchy`, `Returning to default Omarchy…`, `Omarchy defaults are active`, `Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable.`, `Returned to default Omarchy.` |
 | Loading | `Searching Wallhaven…` |
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
@@ -502,3 +525,14 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
    --display DP-4 [--name NAME]` saves/applies the palette (CLI has no pending
    picks). Selecting an Omarchy theme or running `omarchy theme refresh` clears
    the overlay back to that theme.
+9. Themes tab shows the OMARCHY card. With the per-display service active it
+   reads `Haven per-display wallpapers are active` and a `Return to default
+   Omarchy` button; clicking it returns the desktop to Omarchy defaults —
+   `haven.wallpaper` disabled, `omarchy.background` enabled, the Haven palette
+   overlay cleared via `omarchy theme refresh` (stock `colors.toml`), background
+   link and theme name unchanged, `shell.json` left with `plugins: []` (no
+   clone/disabled lists) — with status `✓ Returned to default Omarchy.`; the
+   card then shows `Omarchy defaults are active` and no button, saved themes
+   stay listed and no theme row is `Active`. Re-enabling the per-display
+   service (`_tools/install-plugin.sh --enable`) restores the active state on
+   the next app start.

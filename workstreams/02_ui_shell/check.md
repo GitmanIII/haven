@@ -147,3 +147,34 @@ Re-verified in `workstreams/04_integration/check.md`.
   partial/theme-failure/both-failure statuses, busy lifecycle; 69/69 total
   (shell 21). Live verification and plugin/theme tests in
   `workstreams/04_integration/check.md` round 8.
+
+## Round 14 follow-up (2026-12-30, lead)
+
+- `src/ui/msg.blood`: `ReturnToDefaultOmarchy` / `RunReturnToDefaultOmarchy`.
+- `src/ui/state.blood`: `App.mode_busy`; `begin_return_default()` (blocked by
+  `mode_busy || theme_busy`; clears status + `theme_lib_error`);
+  `finish_return_default(ok, text)` (clears busy; ok clears `active_theme_id` +
+  `theme_lib_error` and sets Good status with `Returned to default Omarchy.`
+  fallback; failure sets `theme_lib_error` + Bad status with `Couldn't return
+  to default Omarchy.` fallback). `begin_apply_theme` and
+  `begin_apply_saved_theme` are blocked while `mode_busy`.
+- `src/ui/runtime.blood`: `.ReturnToDefaultOmarchy` schedules
+  `.RunReturnToDefaultOmarchy`; the run calls
+  `haven.core.mode.return_to_default()`, refreshes
+  `service_ok`/`saved_themes`/`active_theme_id`, finishes status, then
+  refreshes the theme palette source and schedules the tick. `.DeleteSavedTheme`
+  is blocked while `mode_busy`.
+- `src/ui/widgets.blood` `themes_view`: `OMARCHY` caps label + `omarchy_card`
+  above the saved list (also shown with no saved themes): active title
+  `Haven per-display wallpapers are active` + hint + raised 34px
+  `return_default` button (`Return to default Omarchy` / busy `Returning to
+  default Omarchy…`, disabled while `mode_busy || theme_busy`) emitting
+  `Msg.ReturnToDefaultOmarchy`; inactive title `Omarchy defaults are active` +
+  re-enable hint and no button. Saved-row Apply/Delete are disabled while
+  `mode_busy`.
+- Tests `haven.tests.shell` +3: busy lifecycle/blocking/status; headless Scene
+  card/click emit/busy-disabled delete/inactive card hides button; empty state
+  still renders the card. 81/81 total.
+- `_tools/build.sh` ok (`bin/haven` installed); screenshots `shots/themes.png`,
+  `shots/themes-omarchy-active.png`, `shots/themes-default.png`; live
+  click-through verification in `workstreams/04_integration/check.md` round 14.

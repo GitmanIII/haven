@@ -109,6 +109,7 @@ pub struct App {
     pub theme_request_key: str = ""
     pub theme_loading: bool = false
     pub theme_busy: bool = false
+    pub mode_busy: bool = false
     pub theme_error: str = ""
     pub theme_name: str = ""
     pub theme_name_box: u64 = 0u64
@@ -1573,7 +1574,7 @@ pub fn App.fail_theme_extract(mut s: App, text: str) {
 }
 
 pub fn App.begin_apply_theme(mut s: App) -> bool {
-    if s.theme_busy || s.theme_loading || s.theme_palette.len() < 16u64 {
+    if s.theme_busy || s.mode_busy || s.theme_loading || s.theme_palette.len() < 16u64 {
         return false
     }
     s.theme_busy = true
@@ -1656,7 +1657,7 @@ pub fn App.remove_saved_theme_at(mut s: App, ix: u64) -> bool {
 }
 
 pub fn App.begin_apply_saved_theme(mut s: App, ix: u64) -> bool {
-    if s.theme_busy || ix >= s.saved_themes.len() {
+    if s.theme_busy || s.mode_busy || ix >= s.saved_themes.len() {
         return false
     }
     s.theme_busy = true
@@ -1675,5 +1676,31 @@ pub fn App.finish_apply_saved_theme(mut s: App, ok: bool, text: str, active_id: 
     } else {
         s.theme_lib_error = text.clone()
         s.set_status(haven.model.StatusKind.Bad, text)
+    }
+}
+
+/// Start returning the desktop to stock Omarchy (Themes view). Blocked while a
+/// theme apply/delete is in flight.
+pub fn App.begin_return_default(mut s: App) -> bool {
+    if s.mode_busy || s.theme_busy {
+        return false
+    }
+    s.mode_busy = true
+    s.theme_lib_error = ""
+    s.clear_status()
+    true
+}
+
+pub fn App.finish_return_default(mut s: App, ok: bool, text: str) {
+    s.mode_busy = false
+    if ok {
+        s.active_theme_id = ""
+        s.theme_lib_error = ""
+        let msg = if text.len() > 0u64 { text } else { "Returned to default Omarchy." }
+        s.set_status(haven.model.StatusKind.Good, msg)
+    } else {
+        let msg = if text.len() > 0u64 { text } else { "Couldn't return to default Omarchy." }
+        s.theme_lib_error = msg.clone()
+        s.set_status(haven.model.StatusKind.Bad, msg)
     }
 }

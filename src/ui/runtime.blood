@@ -287,7 +287,7 @@ pub fn main() -> u8 {
                             }
                         }
                         .DeleteSavedTheme(ix) => {
-                            if !s.theme_busy && ix < s.saved_themes.len() {
+                            if !s.theme_busy && !s.mode_busy && ix < s.saved_themes.len() {
                                 let th = s.saved_themes[ix].clone()
                                 let outcome = try haven.core.theme.delete_saved_theme(th.id.clone())
                                 match outcome {
@@ -310,6 +310,11 @@ pub fn main() -> u8 {
                         .ApplySavedTheme(ix) => {
                             if s.begin_apply_saved_theme(ix) {
                                 cmds.after(std.time.millis(16), .RunApplySavedTheme)
+                            }
+                        }
+                        .ReturnToDefaultOmarchy => {
+                            if s.begin_return_default() {
+                                cmds.after(std.time.millis(16), .RunReturnToDefaultOmarchy)
                             }
                         }
                         .Apply(ix) => {
@@ -629,6 +634,27 @@ pub fn main() -> u8 {
                             } else {
                                 s.finish_apply_saved_theme(false, "Saved theme not found.", "")
                             }
+                        }
+                        .RunReturnToDefaultOmarchy => {
+                            let outcome = try haven.core.mode.return_to_default()
+                            match outcome {
+                                .Ok(_) => {
+                                    s.service_ok = haven.core.apply.service_available()
+                                    s.saved_themes = haven.core.theme.load_saved_themes()
+                                    s.active_theme_id = haven.core.theme.active_saved_theme_id(s.saved_themes)
+                                    s.finish_return_default(true, "Returned to default Omarchy.")
+                                },
+                                .Err(err) => {
+                                    let text = match err {
+                                        haven.model.CoreError.Message { text } => text
+                                    }
+                                    s.service_ok = haven.core.apply.service_available()
+                                    s.finish_return_default(false, text)
+                                },
+                            }
+                            s.fix_theme_source()
+                            s.ensure_theme_palette(mut cmds)
+                            s.schedule_tick(mut cmds)
                         }
                     }
                 } },

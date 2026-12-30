@@ -428,10 +428,95 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                     })
                     v.text_box("status", shown, .Fill, .Hug, st)
                 }
+
+                // Omarchy mode: return the desktop to stock Omarchy (disable the
+                // haven.wallpaper clone, re-enable omarchy.background, clear
+                // Haven's palette overlay), or report that Omarchy's defaults
+                // are already active.
+                let caps_st = v.style(ui.Style {
+                    color: .Some(haven.ui.theme.dim())
+                    font: ui.Font { scale: 0.74, letter_spacing: 0.8 }
+                })
+                v.text("omarchy_label", "OMARCHY", caps_st)
+                let omarchy_card_st = v.style(ui.Style {
+                    bg: .Some(haven.ui.theme.surface())
+                    border_w: 1.0
+                    border: .Some(haven.ui.theme.border())
+                    radius: 10.0
+                    pad: ui.Insets.all(12.0)
+                })
+                v.col("omarchy_card", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: omarchy_card_st }) { mut v =>
+                    let state_title = if s.service_ok {
+                        "Haven per-display wallpapers are active"
+                    } else {
+                        "Omarchy defaults are active"
+                    }
+                    let om_title_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.text())
+                        font: semibold(1.0)
+                    })
+                    v.text("title", state_title, om_title_st)
+                    let state_hint = if s.service_ok {
+                        "Return to Omarchy's stock background and theme colors. Haven stays installed with your saved themes."
+                    } else {
+                        "Haven's per-display wallpaper service is off. Re-enable it from the repo with _tools/install-plugin.sh --enable."
+                    }
+                    let om_hint_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.muted())
+                        font: haven.ui.theme.small_font()
+                    })
+                    v.text_box("hint", state_hint, .Fill, .Hug, om_hint_st)
+                    if s.service_ok {
+                        let return_label = if s.mode_busy { "Returning to default Omarchy…" } else { "Return to default Omarchy" }
+                        let return_enabled = !s.mode_busy && !s.theme_busy
+                        let btn_font = ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+                        if !return_enabled {
+                            let dis_st = v.style(ui.Style {
+                                bg: .Some(haven.ui.theme.raised())
+                                border_w: 1.0
+                                border: .Some(haven.ui.theme.border_strong())
+                                radius: 7.0
+                                opacity: 0.5
+                            })
+                            let dis_lbl = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.text())
+                                font: btn_font
+                            })
+                            v.row("return_default", ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: dis_st }) { mut v =>
+                                v.describe(ui.DISABLED, "")
+                                v.text("label", return_label, dis_lbl)
+                            }
+                        } else {
+                            let ret_id = v.scope_id().child("return_default")
+                            let btn_st = v.style(ui.Style {
+                                bg: .Some(haven.ui.theme.raised())
+                                hover_bg: .Some(haven.ui.theme.accent())
+                                pressed_bg: .Some(haven.ui.theme.accent_hover())
+                                border_w: 1.0
+                                border: .Some(haven.ui.theme.border_strong())
+                                hover_border: .Some(haven.ui.theme.accent())
+                                radius: 7.0
+                                focus_for: ret_id
+                            })
+                            let btn_lbl = v.style(ui.Style {
+                                color: .Some(haven.ui.theme.text())
+                                hover_color: .Some(haven.ui.theme.accent_ink())
+                                font: btn_font
+                            })
+                            v.row("return_default", ui.Box { w: .Hug, h: .Fixed(34.0), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0), style: btn_st }) { mut v =>
+                                v.on_click(.ReturnToDefaultOmarchy)
+                                v.describe_click_label("Return to default Omarchy")
+                                v.text("label", return_label, btn_lbl)
+                            }
+                        }
+                    }
+                }
+
                 if s.saved_themes.len() == 0u64 {
                     haven.ui.cards.empty_state(mut v, "themes_empty", "◈", "No saved themes yet.", "Apply a theme from the inspector to save it here.", "", .None)
                     return
                 }
+                let busy = s.theme_busy || s.mode_busy
                 for i in 0..s.saved_themes.len() {
                     let th = s.saved_themes[i].clone()
                     let active = th.id == s.active_theme_id
@@ -478,19 +563,19 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                                 border_w: 1.0
                                 border: .Some(haven.ui.theme.accent())
                                 radius: 7.0
-                                opacity: if s.theme_busy { 0.6 } else { 1.0 }
+                                opacity: if busy { 0.6 } else { 1.0 }
                             })
                             let badge_lbl = v.style(ui.Style {
                                 color: .Some(haven.ui.theme.accent_ink())
                                 font: done_font
                             })
                             v.row("apply", ui.Box { w: .Fixed(66.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: badge_st }) { mut v =>
-                                if s.theme_busy {
+                                if busy {
                                     v.describe(ui.DISABLED, "")
                                 }
                                 v.text("label", "Active", badge_lbl)
                             }
-                        } else if s.theme_busy {
+                        } else if busy {
                             let dis_st = v.style(ui.Style {
                                 bg: .Some(haven.ui.theme.raised())
                                 border_w: 1.0
@@ -529,7 +614,7 @@ pub fn themes_view(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avai
                                 v.text("label", "Apply", apply_lbl)
                             }
                         }
-                        if s.theme_busy {
+                        if busy {
                             let dis_st = v.style(ui.Style {
                                 bg: .Some(ui.Color.clear())
                                 border_w: 1.0
