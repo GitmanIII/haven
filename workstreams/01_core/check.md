@@ -207,3 +207,51 @@ live apply/restore during integration.
   100 ms up to 4 s (`std.sys.Clock.sleep`).
 - `tests/core_tests.blood` +1 "mode plugin_installed_in requires both plugin
   files"; 86/86 total.
+
+## Round 20 (2026-12-31, lead) — per-display wallpapers survive reboot / animated theme backgrounds
+
+Bug report: after reboot the Haven wallpapers flash briefly and the desktop
+falls back to Omarchy's default. Root cause: Omarchy's OWE plays the active
+theme's animated background (vantablack `0-dot-hands.webp` with sibling
+`intros/0-dot-hands.mp4` + `loops/0-dot-hands.mp4`), suspends the background
+service (`setSuspended true`) and draws the loop full-screen over both
+outputs. Earlier verification only used intro-only themes (no loop), after
+which OWE returns to the shell.
+
+- `shell-plugin/background/shadow-policy.sh` (new): while any per-display
+  assignment exists, copies the animated theme still to
+  `~/.local/state/haven/background/<name>` (no sibling videos), records the
+  origin in `~/.local/state/haven/background-shadow` and points
+  `~/.local/state/omarchy/current/background` at the copy; restores the origin
+  and cleans up when assignments are empty (`have=0`) or the origin stops
+  being animated; drops stale copies when the background switches; keeps the
+  copy when the origin vanished. Prints `shadow|keep|cleared|still|restored|orphan|none`.
+- `shell-plugin/background/Background.qml`: `shadowDir`/`shadowStatePath`/
+  `shadowPolicyScript` properties, `assignmentsLoaded` gate,
+  `hasAssignments()`, `syncBackgroundLink()` (single-flight policy Process),
+  triggers in `transitionBackground()`, `onConfigStateChanged`,
+  `setSuspended(true)`, and a debounced `inotifywait -m` watcher on
+  `~/.local/state/omarchy/current` (`background` entry) that catches
+  `omarchy theme set`'s own `ln -nsf`. `assignmentsFile` sets
+  `assignmentsLoaded`; `restored`/`cleared` trigger `refreshBackground()`.
+- `src/core/mode.blood`: `priv fn restore_background_shadow()` runs the
+  installed `shadow-policy.sh ... 0`; `return_to_default()` calls it after
+  disabling `haven.wallpaper`/enabling `omarchy.background` plus
+  `omarchy-shell -q background refresh`.
+- `_tools/uninstall.sh`: same `shadow-policy.sh ... 0` call after restoring
+  `omarchy.background` and before removing files, plus background refresh.
+- `shell-plugin/shadow_policy_test.sh` (new): 34 assertions across 9 cases
+  (shadow + idempotence, restore, plain still, origin stops animating, switch
+  to a different animated background, missing origin, no assignments, origin
+  content refresh, intro-only background).
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 90/90; `_tools/build.sh` ok
+(`bin/haven` md5 `618cd413d9e2bc307a5bea27d8aeaa7c` ==
+`~/.local/bin/haven`); `python3 -I _tools/links.py` 0 broken;
+`omarchy plugin validate shell-plugin/background` ok; `qmllint` via
+`_tools/install-plugin.sh` ok; `bash shell-plugin/shadow_policy_test.sh` 34
+assertions; `node shell-plugin/assignment_logic_test.mjs` 19 assertions;
+`sh -n _tools/uninstall.sh` ok.
+
+Live verification (this machine, user state kept): details in
+`workstreams/04_integration/check.md` Round 20.

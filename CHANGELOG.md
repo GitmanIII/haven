@@ -1,7 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.0.4 — 2026-12-31
 
+- **Per-display wallpapers survive reboot and animated Omarchy themes** —
+  Omarchy plays a theme's animated background (a still with sibling
+  `intros/`/`loops/` videos) through OWE, and OWE suspends the shell
+  background service while the video plays. Right after login with an animated
+  theme (`vantablack` / `0-dot-hands`) the desktop flashed the Haven wallpapers
+  and then fell back to the theme loop video for good. While any per-display
+  assignment exists, the plugin now runs
+  `shell-plugin/background/shadow-policy.sh` to keep
+  `~/.local/state/omarchy/current/background` pointing at a still copy of the
+  same image under `~/.local/state/haven/background/` (a directory without
+  sibling videos): OWE treats it as a plain still, the boot intro resolves no
+  clip, and `haven.wallpaper` keeps drawing the per-display wallpapers. The
+  original target is recorded in `~/.local/state/haven/background-shadow` and
+  restored when the last assignment is cleared, when `Return to default
+  Omarchy` disables the plugin (`haven.core.mode.return_to_default`), and by
+  `_tools/uninstall.sh`, so stock animated backgrounds play again. The plugin
+  re-runs the policy on startup, on assignment changes, on `setSuspended(true)`
+  and on `background` link changes (debounced `inotifywait` watcher, so
+  `omarchy theme set`'s own link write is caught); the previous copy is removed
+  when the background switches and non-animated backgrounds need no copy
+  (`omarchy theme bg current` keeps reporting the same name). Tests: new
+  `shell-plugin/shadow_policy_test.sh` (34 assertions); 90 Blood tests
+  unchanged.
 - **Favorites removed** — favorites are gone now that saved themes snapshot
   their per-display wallpapers; the feature only cluttered the Wallpapers view.
   Removed: the rail Favorites button (`Nav.Favorites`), the heart buttons on

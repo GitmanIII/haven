@@ -132,7 +132,9 @@ Plugin rules:
   prune retention).
 - **Uninstall / Omarchy updates:** `_tools/uninstall.sh` disables
   `haven.wallpaper` (Omarchy `cloneSourceRestores` re-enables stock
-  `omarchy.background`), removes the clone/helper/app files, and runs
+  `omarchy.background`), runs the installed `shadow-policy.sh` with "no
+  assignments" to put Omarchy's original background link back (an animated
+  theme background plays again), removes the clone/helper/app files, and runs
   `omarchy theme refresh` if the active `current/theme/colors.toml` is
   Haven-generated (`--purge` also removes Haven config/state/cache and
   `~/Pictures/Haven` with background-link safety). `/usr/share/omarchy` is
@@ -147,11 +149,65 @@ Plugin rules:
   palette overlay; saved Haven themes/assignments remain in
   `~/.config/haven/`.
 
+## Animated theme backgrounds (OWE) vs per-display wallpapers (round 20)
+
+Verified 2026-12-31 on this machine (vantablack theme, `current/background` ->
+`~/.local/state/omarchy/current/theme/backgrounds/0-dot-hands.webp`, which has
+`intros/0-dot-hands.mp4` and `loops/0-dot-hands.mp4`):
+
+- OWE (`owed.service`, `/usr/bin/owed`, `/usr/bin/owe-render`, config
+  `/usr/share/doc/owe/config.toml.example`, 0.2.20) watches
+  `~/.local/state/omarchy/current` and reacts to `background` symlink changes.
+  For a still whose directory has a sibling `loops/<stem>.mp4` (and an
+  `intros/<stem>.<ext>` for the login intro), it plays the clip on its own
+  `owe-background` layer-shell surface (layer background, both outputs), calls
+  `omarchy-shell background setSuspended true` (the background service hides
+  its panels) and stays in `engine: renderer`. It only parks its renderer and
+  hands the desktop back (`setSuspended false`, `engine: shell`, `source_kind:
+  still`) when the link resolves to a still with no sibling intro/loop videos
+  ("renderer parked, the shell draws the still").
+- `omarchy-theme-bg-boot-intro` resolves an intro from the link target at boot
+  (`resolve_intro`: `<dir>/intros/<stem>.<ext>`), and `owed.service` runs it
+  with `--resolve-startup` before the shell starts; the shell's
+  `BackgroundIntro.qml` runs it again at startup. With the link on a plain
+  still (no sibling intros/loops) both resolve nothing: no intro, no loop, no
+  suspension.
+- This is why an animated theme (`vantablack`) broke reboot while intro-only
+  themes (`jade-horse`, `matte-black`) had passed earlier: after an intro-only
+  clip OWE returns to the shell; with a loop it keeps the screen.
+- Fix in Haven's plugin (no `/usr/share/omarchy` edits): while any per-display
+  assignment exists, `shell-plugin/background/shadow-policy.sh` copies the
+  linked animated still to `~/.local/state/haven/background/<basename>` (a
+  directory with no `intros/` or `loops/`), records the original target in
+  `~/.local/state/haven/background-shadow`, and points the link at the copy.
+  It restores the original link and removes the copy/state when the last
+  assignment is cleared or with `shadow-policy.sh ... 0` (used by
+  `haven.core.mode.return_to_default` and `_tools/uninstall.sh`). If the origin
+  stops being animated the link is handed back; if the origin disappears the
+  copy stays linked and only the state file is dropped. The plugin re-runs the
+  policy on startup/assignment changes/`setSuspended(true)`/`refresh` and on
+  `background` link changes via a debounced `inotifywait -m` on
+  `~/.local/state/omarchy/current` (catches `omarchy theme set`'s trailing
+  `ln -nsf`). `omarchy-theme-set`'s remembered per-theme background
+  (`theme-backgrounds/<theme>`) can record the copy path if a theme switch
+  happens while shadowed; it falls back to the theme's first background if the
+  copy is gone.
+- Verified live: `omarchy theme bg set <animated still>` with assignments ->
+  link shadowed within ~200 ms, OWE cancelled the intro and returned to shell;
+  emptying `backgrounds.json` -> link restored to the theme still, OWE played
+  the loop (stock); restoring assignments -> shadowed again, OWE parked;
+  external `ln -nsf` -> re-shadowed in ~300 ms; `systemctl --user restart
+  owed` -> `engine: shell` immediately, no intro/loop; `omarchy plugin disable
+  haven.wallpaper` + `shadow-policy.sh ... 0` + `omarchy-shell -q background
+  refresh` -> stock `omarchy.background` with its animated loop.
+
 ## Files Haven owns
 
 - `~/.config/haven/config.json` — optional `{ "api_key": "", "wallpaper_dir": "" }`.
 - `~/.config/haven/backgrounds.json` — per-display assignments (shared with the plugin).
-- `~/.local/state/haven/favorites.json` — `{ "version": 1, "items": [Wallpaper...] }`.
+- `~/.local/state/haven/background/<name>` + `~/.local/state/haven/background-shadow` —
+  still copy of the animated theme background and its original path while
+  per-display assignments exist (`shadow-policy.sh`; removed when assignments clear).
 - `~/.local/state/haven/library.json` — downloaded wallpapers, same shape.
 - `~/.cache/haven/thumbs/<id>.jpg` — thumbnail cache.
 - `~/Pictures/Haven/<id>.<ext>` — downloaded full images (`HAVEN_DIR` env overrides).

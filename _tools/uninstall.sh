@@ -39,6 +39,20 @@ if command -v omarchy >/dev/null 2>&1; then
   if ! omarchy plugin list 2>/dev/null | grep -qE '^omarchy\.background[[:space:]]+enabled'; then
     omarchy plugin enable omarchy.background >/dev/null 2>&1 || true
   fi
+  # While per-display assignments existed the plugin pointed the background
+  # link at a still copy under Haven's state dir (a copy of the animated theme
+  # background without sibling loops/intros, so OWE leaves it to the shell).
+  # Let the plugin's own shadow policy put the original still back.
+  bg_script="$CONFIG_HOME/omarchy/plugins/haven.wallpaper/shadow-policy.sh"
+  if [ -f "$bg_script" ]; then
+    bash "$bg_script" \
+      "$STATE_HOME/omarchy/current/background" \
+      "$STATE_HOME/haven/background" \
+      "$STATE_HOME/haven/background-shadow" 0 >/dev/null 2>&1 || true
+  fi
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy-shell -q background refresh >/dev/null 2>&1 || true
+  fi
   # Rebuild the active Omarchy runtime theme from its stock source when the
   # Haven palette overlay is active.
   current_colors="$STATE_HOME/omarchy/current/theme/colors.toml"

@@ -25,6 +25,19 @@ Item {
   }
   readonly property string assignmentsPath: configHome + "/haven/backgrounds.json"
   property var configState: ({ version: 1, displays: {} })
+  // Omarchy plays an animated theme background (a still with sibling intros/
+  // loops videos) through OWE, which suspends this service and covers every
+  // screen with the theme video. While any per-display assignment exists the
+  // global background link is therefore kept on a still copy of the same
+  // image under Haven's state dir (a directory without sibling videos), and
+  // put back once the last assignment is cleared. shadow-policy.sh performs
+  // that link management; this service triggers it whenever the link, the
+  // assignments or OWE's suspension change.
+  readonly property string shadowDir: stateHome + "/haven/background"
+  readonly property string shadowStatePath: stateHome + "/haven/background-shadow"
+  readonly property string shadowPolicyScript: configHome + "/omarchy/plugins/haven.wallpaper/shadow-policy.sh"
+  property bool assignmentsLoaded: false
+  property bool linkPolicyQueued: false
 
   property string currentBackground: ""
   property string displayedBackground: ""
@@ -129,6 +142,28 @@ Item {
     return out
   }
 
+  function hasAssignments() {
+    var displays = root.configState && root.configState.displays ? root.configState.displays : {}
+    return Object.keys(displays).length > 0
+  }
+
+  // Reconcile Omarchy's global background link with the per-display
+  // assignments: keep an animated theme background from playing while any
+  // assignment exists, restore the link when none does. One policy pass runs
+  // at a time; changes arriving mid-pass collapse into one follow-up run.
+  function syncBackgroundLink() {
+    if (!assignmentsLoaded) return
+    if (linkPolicy.running) {
+      linkPolicyQueued = true
+      return
+    }
+    linkPolicy.command = [
+      "bash", root.shadowPolicyScript, root.currentBackgroundLink,
+      root.shadowDir, root.shadowStatePath, hasAssignments() ? "1" : "0"
+    ]
+    linkPolicy.running = true
+  }
+
   function refreshAssignedSizes(force) {
     var paths = assignedPaths()
     for (var i = 0; i < paths.length; i++) requestNativeSize(paths[i], force === true)
@@ -139,7 +174,10 @@ Item {
     }
   }
 
-  onConfigStateChanged: refreshAssignedSizes(false)
+  onConfigStateChanged: {
+    refreshAssignedSizes(false)
+    syncBackgroundLink()
+  }
 
   function saveAssignments(next) {
     configState = next
@@ -286,6 +324,7 @@ Item {
     path = String(path || "").trim()
     finalPath = String(finalPath || path).trim()
     fromPath = String(fromPath || "").trim()
+    syncBackgroundLink()
     if (!path || (!force && finalPath === currentBackground)) return
     if (path !== preparedBackground) preparedBackground = ""
     preparedBackgroundTimer.stop()
@@ -519,9 +558,68 @@ Item {
     path: root.assignmentsPath
     watchChanges: true
     printErrors: false
-    onLoaded: root.configState = root.parseAssignments(text())
-    onLoadFailed: root.configState = { version: 1, displays: {} }
+    onLoaded: {
+      root.assignmentsLoaded = true
+      root.configState = root.parseAssignments(text())
+    }
+    onLoadFailed: {
+      root.assignmentsLoaded = true
+      root.configState = { version: 1, displays: {} }
+    }
     onFileChanged: reload()
+  }
+
+  // One shadow-policy pass over Omarchy's background link. Prints what it
+  // settled on; a restore hands the link back to Omarchy, so re-read it.
+  Process {
+    id: linkPolicy
+    stdout: StdioCollector { id: linkPolicyOut }
+    onExited: function(exitCode) {
+      var result = String(linkPolicyOut.text || "").trim()
+      if (root.linkPolicyQueued) {
+        root.linkPolicyQueued = false
+        root.syncBackgroundLink()
+      } else if (result === "restored" || result === "cleared") {
+        root.refreshBackground()
+      }
+    }
+  }
+
+  // Omarchy can repoint the background link on its own (theme switch, theme
+  // picker, background switcher), so watch the link's directory and re-run
+  // the policy whenever `background` changes. This service's own link write
+  // lands here too and settles on a no-op pass.
+  Process {
+    id: linkWatcher
+    command: [
+      "inotifywait", "-m", "-q", "-e", "close_write,create,delete,move",
+      "--format", "%f", root.stateHome + "/omarchy/current"
+    ]
+    stdout: SplitParser {
+      onRead: function(line) {
+        if (String(line || "").trim() !== "background") return
+        linkWatchTimer.restart()
+      }
+    }
+    onExited: function(exitCode) {
+      linkWatcherRetry.restart()
+    }
+  }
+
+  Timer {
+    id: linkWatcherRetry
+    interval: 2000
+    repeat: false
+    onTriggered: {
+      if (!linkWatcher.running) linkWatcher.running = true
+    }
+  }
+
+  Timer {
+    id: linkWatchTimer
+    interval: 120
+    repeat: false
+    onTriggered: root.syncBackgroundLink()
   }
 
   ShellIpc {
@@ -544,6 +642,10 @@ Item {
       var next = value === "true"
       var was = root.suspended
       root.suspended = next
+      // OWE only suspends this service to play a global video. If the link is
+      // an animated theme background while assignments exist, get it onto the
+      // still copy so OWE stops and hands the desktop back.
+      if (next) root.syncBackgroundLink()
       if (was && !next) {
         root.refreshAssignments()
         root.reloadDisplayedBackground()
@@ -621,7 +723,10 @@ Item {
     }
   }
 
-  Component.onCompleted: refreshBackground()
+  Component.onCompleted: {
+    refreshBackground()
+    linkWatcher.running = true
+  }
 
   Variants {
     id: backgrounds

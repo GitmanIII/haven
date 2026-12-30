@@ -331,8 +331,20 @@ Reference: `_shared/research/COLOR.md`; do not touch live theme from tests.
   `omarchy-shell shell rescanPlugins` + `omarchy plugin enable
   haven.wallpaper`. **Do not run `--enable` during development** — the lead
   decides when to switch the live desktop service.
+- `shadow-policy.sh` (plugins passes it the link, `~/.local/state/haven/background`,
+  `~/.local/state/haven/background-shadow` and `1|0` for assignments present):
+  while any per-display assignment exists the global background link must
+  point at a still copy of the theme background without sibling `intros/` or
+  `loops/` videos, otherwise Omarchy's OWE plays the animated theme background
+  and suspends this service over every screen (`setSuspended(true)`).
+  `Background.qml` runs it on startup, assignment changes, transitions,
+  `setSuspended(true)` and `background` link changes (debounced
+  `inotifywait -m` on the `current` dir); it restores the original link when
+  assignments are empty. `mode.return_to_default` and `_tools/uninstall.sh`
+  call it with `0` before handing the desktop back to `omarchy.background`.
 - Check: plugin validates + qmllint clean + unit test evidence for the
-  assignment-matching logic (JS snippet mirrors or documented).
+  assignment-matching logic (JS snippet mirrors or documented) and
+  `bash shell-plugin/shadow_policy_test.sh` (shadow policy cases).
 
 ## 03_ui_cards API (worker `ui-cards`, namespace prefix `haven.ui.`)
 

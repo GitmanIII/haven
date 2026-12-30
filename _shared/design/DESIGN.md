@@ -460,7 +460,17 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   untouched (no global fallback). `Set for all displays` clears every
   per-display key and sets the global background through `omarchy theme bg
   set`. `ClearDisplay` clears the display's keys, saves, refreshes the service
-  and reports `✓ Cleared <name>`.
+  and reports `✓ Cleared <name>`. While any assignment exists the plugin keeps
+  Omarchy's global background link on a still copy of the current theme
+  background under `~/.local/state/haven/background/` (no sibling `loops/` or
+  `intros/` videos) via `shell-plugin/background/shadow-policy.sh`: OWE then
+  treats the background as a plain still instead of playing the animated theme
+  background (which would suspend `haven.wallpaper` and cover the per-display
+  wallpapers), including after reboot and `omarchy theme set`; the boot intro
+  resolves no clip for the copy. The original link target is kept in
+  `~/.local/state/haven/background-shadow` and restored when the last
+  assignment is cleared, when `Return to default Omarchy` disables the plugin,
+  and by `_tools/uninstall.sh`, so stock animated themes play again.
 - `Apply theme` applies each display's pending choice first (so the
   per-display service shows both chosen wallpapers before the color palette),
   then saves a Haven theme folder under `~/.config/haven/themes/<id>/`
@@ -557,11 +567,14 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 6. Selecting a card fetches tags; inspector shows preview, palette, command,
    display rows; `Set for DP-4` requires the per-display service, applies only
    to DP-4 without changing the other display, and persists across restarts
-   (without the service it reports `Per-display service isn't installed — can't
-   set DP-4 without changing the other display.` and never overwrites the
-   other monitor); `Clear` on a display already showing this wallpaper removes
-   its assignment. `Set for all displays` clears per-display assignments and
-   sets the global background.
+   and reboots — including with an animated Omarchy theme background (its OWE
+   intro/loop video cannot take over the screens while assignments exist;
+   clearing every assignment puts the original link back so stock animations
+   play again) (without the service it reports `Per-display service isn't
+   installed — can't set DP-4 without changing the other display.` and never
+   overwrites the other monitor); `Clear` on a display already showing this
+   wallpaper removes its assignment. `Set for all displays` clears per-display
+   assignments and sets the global background.
 7. Network failure, zero results, no monitors and missing plugin all render
    sensible states without crashing.
 8. Inspector shows `THEME PALETTE` with a 16-color swatch grid, `COLORS FROM`

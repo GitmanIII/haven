@@ -8,7 +8,7 @@
   </picture>
 </p>
 
-**Version 0.0.3** — [changelog](CHANGELOG.md)
+**Version 0.0.4** — [changelog](CHANGELOG.md)
 
 **Wallhaven wallpapers for every Omarchy display.** Haven is a native desktop app
 (and small CLI) written in [Blood](https://github.com/anomalyco/blood) that
@@ -53,7 +53,13 @@ orientation, and sets a different wallpaper per monitor.
   fallback). Setting one display never overwrites the other: without the
   service, a single-display Set reports `Per-display service isn't installed —
   can't set <display> without changing the other display.` and does not call
-  global `omarchy theme bg set`.
+  global `omarchy theme bg set`. Per-display wallpapers also survive reboot
+  with an animated Omarchy theme background: while any assignment exists the
+  service keeps Omarchy's background link on a still copy of the theme still
+  under `~/.local/state/haven/background/` (no sibling `loops/`/`intros/`
+  videos), so OWE leaves the background to the shell instead of playing the
+  theme's intro/loop video over the displays; clearing the last assignment
+  restores the original link and stock animations.
 - **Theme palette from your displays** — Aether's OKLab median-cut extractor
   in the inspector's `THEME PALETTE` block. Clicking a card while a display is
   the target remembers it as that display's pending choice (no download/apply);
@@ -156,7 +162,8 @@ orientation, and sets a different wallpaper per monitor.
   types, design tokens, messages and view models shared by all modules.
 - **`shell-plugin/background/`** — Quickshell service `haven.wallpaper`
   (stock `omarchy.background` + assignments from
-  `~/.config/haven/backgrounds.json`).
+  `~/.config/haven/backgrounds.json`) and `shadow-policy.sh` (keeps Omarchy's
+  animated theme background from playing while per-display assignments exist).
 - **Wiring:** UI/CLI → `core` → files/processes (`hyprctl`, `curl`,
   `omarchy theme bg set`, `omarchy-shell background …`). No background daemon of
   Haven's own; the Quickshell plugin is the only long-running piece and lives in
@@ -304,6 +311,24 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   themes recover immediately even after a stock action. Stock theme shortcuts
   stay available as an escape hatch; selecting a stock theme clears Haven's
   palette overlay (saved Haven themes remain in `~/.config/haven/themes/`).
+- **Animated theme backgrounds and reboot.** Omarchy plays a theme's animated
+  background — a still with sibling `intros/`/`loops/` videos — through OWE;
+  while a video plays OWE suspends the shell background service, which would
+  hide Haven's per-display wallpapers under the theme video (this happened
+  right after login with `vantablack`/`0-dot-hands`). While any per-display
+  assignment exists, `shell-plugin/background/shadow-policy.sh` therefore
+  points `~/.local/state/omarchy/current/background` at a still copy of the
+  same image under `~/.local/state/haven/background/` (no sibling videos):
+  OWE treats it as a plain still, `omarchy-theme-bg-boot-intro` resolves no
+  clip, and the shell keeps drawing the per-display wallpapers. The original
+  target is recorded in `~/.local/state/haven/background-shadow` and put back
+  when the last assignment is cleared, when `Return to default Omarchy`
+  disables the plugin, or by `_tools/uninstall.sh`, so stock animated
+  backgrounds play again. `omarchy theme bg current` still reports the same
+  background name. The plugin re-runs the policy on startup, on assignment
+  changes, on `setSuspended(true)` and on `background` link changes (a
+  debounced `inotifywait` watcher catches `omarchy theme set`'s own link
+  write); the old copy is dropped when the background switches.
 - **Status on this machine:** `haven.wallpaper` is installed and enabled; the
   stock `omarchy.background` is disabled. It behaves like stock for any screen
   without an assignment. Per-display rendering was verified live; whatever is
@@ -429,6 +454,7 @@ configs from `colors.toml`).
 | `~/.cache/haven/thumbs/<id>.aspect.jpg` | format-true thumbnail cache |
 | `~/Pictures/Haven/<id>.<ext>` | full-resolution wallpaper downloads (`HAVEN_DIR` overrides) |
 | `~/.config/haven/themes/<id>/` | saved Haven themes, one folder each (`theme.json` metadata incl. optional `wallpapers` snapshot + `colors.toml`); listed/applicable/deletable in the Themes tab |
+| `~/.local/state/haven/background/` + `background-shadow` | still copy of the current animated Omarchy theme background and its original path, kept by the per-display plugin while assignments exist (removed when the last assignment clears / on return to stock) |
 | `~/.local/lib/haven/haven-theme-apply` | helper that overlays a saved/current Haven palette on the active Omarchy runtime theme (no Omarchy theme entry) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
@@ -453,8 +479,8 @@ folder structure carries the orchestration.
 | `src/core/*` | monitors, net, paths, wallhaven, store, palette, extract, theme, apply, CLI |
 | `src/ui/{state,widgets,shell,runtime}.blood` | app state, shell layout, Runner loop, image pump |
 | `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display rows + theme palette |
-| `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) |
-| `tests/` | 77 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs` |
+| `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) + `shadow-policy.sh` (animated-theme background link policy) |
+| `tests/` | 90 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs`; `shell-plugin/shadow_policy_test.sh` |
 | `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
 | `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install/uninstall scripts, `links.py` |
 | `shots/` | screenshots taken while verifying |
@@ -463,7 +489,7 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 77 tests: model, core, shell, cards
+_tools/test.sh                                    # 90 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target
@@ -475,6 +501,7 @@ _tools/run.sh theme --display DP-4 --preview      # 16-color extracted palette
 _tools/install-plugin.sh                          # validate + lint + copy plugin (no shell touch)
 python3 -I _tools/links.py                        # every docs link/input resolves
 node shell-plugin/assignment_logic_test.mjs       # plugin key-matching + native-size prune logic
+bash shell-plugin/shadow_policy_test.sh           # animated-background link shadow policy (34 assertions)
 ```
 
 The `HAVEN_TAB` (`themes` opens the saved-themes view), `HAVEN_TARGET` (1-based

@@ -1,6 +1,12 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
+> Release 0.0.4 — 90/90 tests pass, `_tools/check.sh` clean,
+> `python3 -I _tools/links.py` 0 broken. Round 20: per-display wallpapers
+> survive reboot with an animated Omarchy theme background — the plugin keeps
+> Omarchy's background link on a still copy (`shadow-policy.sh`,
+> `~/.local/state/haven/background/`) while assignments exist and restores it
+> when cleared / on return to stock; user reboot confirmed. Installed.
 > Round 19 — 90/90 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Favorites removed: rail
 > Wallpapers/Themes only, no heart buttons, no tab strip, no favorites.json;
@@ -1204,3 +1210,105 @@ shows only Wallpapers + Themes, top bar has title/subtitle + search with no
 tabs, no heart overlays on cards or in the inspector, 7 saved themes intact
 (`16 colors · Dark · 2 wallpapers`). `shots/favorites.png` kept only because
 older check logs reference it. Commit `f8a2f98` pushed to GitHub.
+
+## Round 20 — Per-display wallpapers survive reboot / animated Omarchy themes (2026-12-31, lead)
+
+User report: after reboot Haven's wallpapers flash briefly, then the desktop
+returns to Omarchy's default. Diagnosis (evidence from this boot): theme
+`vantablack`, `current/background` -> `.../current/theme/backgrounds/0-dot-hands.webp`,
+which ships `intros/0-dot-hands.mp4` and `loops/0-dot-hands.mp4`. OWE
+(`owed` 0.2.20) watched the link, played the intro (`23:59:52 intro playing`),
+then `theme loop: loops/0-dot-hands.mp4`, called
+`omarchy-shell background setSuspended true` (`shell background disabled`) and
+rendered the loop on `owe-background` layers over both outputs. Round 13's
+checks only used intro-only themes (jade-horse), where OWE hands the desktop
+back after the clip; a `loops/` video keeps it forever.
+
+Fix (no `/usr/share/omarchy` edits): `shell-plugin/background/shadow-policy.sh`
+keeps the global background link on a still copy of the animated theme still
+under `~/.local/state/haven/background/` while per-display assignments exist
+(directory without sibling intros/loops -> boot intro resolves nothing, OWE
+stays `engine: shell`), restoring the original link and removing the copy when
+the last assignment clears / via `Return to default Omarchy`
+(`mode.blood restore_background_shadow`) / `_tools/uninstall.sh`. Plugin
+re-runs the policy on load, assignment changes, `setSuspended(true)`,
+`transitionBackground` and on `background` link changes (debounced
+`inotifywait` watcher). Docs: DESIGN §7 + acceptance 6, README per-display +
+files + dev, CHANGELOG Unreleased, `_shared/research/OMARCHY.md` round-20
+notes, 01_core check.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 90/90; `_tools/build.sh` ok;
+`bin/haven` md5 `618cd413d9e2bc307a5bea27d8aeaa7c` == `~/.local/bin/haven`;
+`python3 -I _tools/links.py` 0 broken; `omarchy plugin validate
+shell-plugin/background` ok; `qmllint` ok; `bash
+shell-plugin/shadow_policy_test.sh` 34 assertions; `node
+shell-plugin/assignment_logic_test.mjs` 19 assertions; `sh -n` uninstall ok.
+
+Live verification (user state kept; before-state snapshot under
+`~/.hermes/cache/scratch/haven-shadow-snap-001309/` and
+`/tmp/haven-diag/backgrounds.now.json`):
+- Manual shadow link (`~/.local/state/haven/background/0-dot-hands.webp`)
+  + state file: OWE logged `background symlink now points at ...`,
+  `engine: shell`, `renderer parked, the shell draws the still`; granted
+  panels returned; `grim -o` + vision on both outputs showed the assigned
+  wallpapers (HDMI-A-2 purple sunset `e8p8jw`, DP-4 dark city `o5eldl`);
+  `omarchy-theme-bg-boot-intro --resolve-only`/`--resolve-startup` printed
+  nothing; `omarchy theme bg current` still `Dot Hands`.
+- Installed plugin (`_tools/install-plugin.sh --enable`) + app
+  (`_tools/install.sh`); `omarchy restart shell`; plugin log clean; watcher
+  `inotifywait -m ... /home/emil/.local/state/omarchy/current` running.
+- `omarchy theme bg set .../0-dot-hands.webp` (animated, intro+loop) with the
+  shell plugin live: link was shadowed ~200 ms later, OWE logged `intro ended:
+  background changed`, stopped the intro, `engine: shell`; `hyprctl layers`
+  only `omarchy-background`; screenshots showed the Haven wallpapers still on
+  both displays.
+- Emptied `backgrounds.json` -> plugin restored link to the theme still,
+  deleted copy + state; OWE played the loop (`source_kind: video`,
+  `engine: renderer`; `owe status` confirmed) — stock animation back. Restored
+  `backgrounds.json` -> shadowed again, OWE `still shell`.
+- External `ln -nsf <theme still> <link>` (mimics `omarchy theme set`'s own
+  final link write): watcher re-shadowed in ~300 ms; OWE back to
+  `still shell`.
+- `systemctl --user restart owed` (boot proxy: runs
+  `omarchy-theme-bg-boot-intro --resolve-startup`): started in `engine: shell`
+  immediately, no intro, no loop; only `omarchy-background` layers.
+- `omarchy plugin disable haven.wallpaper` + `shadow-policy.sh ... 0` +
+  `omarchy-shell -q background refresh`: printed `restored`, link back at
+  `.../theme/backgrounds/0-dot-hands.webp`, state/copy removed,
+  `omarchy.background enabled`, OWE `video renderer` (stock loop).
+  Then `_tools/install-plugin.sh --enable` restored `haven.wallpaper`:
+  link re-shadowed, OWE `still shell`, `background assignments` intact.
+- Uninstall shadow restore tested in a sandbox HOME (state dir + fake
+  `omarchy`/`omarchy-shell` stubs): `_tools/uninstall.sh` exited 0, restored
+  the link from the shadow copy to the theme still and removed the copy/state.
+- Running app refreshed: the user's open Haven window (pid 5927) was still the
+  old binary (`449bd389…`, `/proc/5927/exe` deleted); killed and relaunched
+  `~/.local/bin/haven` (pid 43031, new md5 `618cd413…`, window on ws 1).
+- Docs complete: MODEL.md plugin section documents `shadow-policy.sh` + its
+  check; DESIGN §7 + acceptance 6; README; CHANGELOG; OMARCHY.md; 01_core
+  check. No new `shots/` image because the app UI is unchanged (desktop pixel
+  evidence is in `/tmp/haven-diag/`).
+- Reboot confirmed by the user on 2026-12-31 (uptime 1 min): link still
+  `~/.local/state/haven/background/0-dot-hands.webp`, origin in
+  `background-shadow`, `omarchy theme bg current` = `Dot Hands`, `owe status`
+  `still shell intro false`, this boot's owed journal only `Started owe
+  wallpaper engine daemon` + `engine: shell` (no intro/loop),
+  `haven.wallpaper enabled` / `omarchy.background disabled`. Desktop shows the
+  Haven wallpapers.
+
+---
+
+## Release 0.0.4 (2026-12-31)
+
+- `package.blood` version `0.0.3` → `0.0.4`; README header/changelog updated.
+- Includes Unreleased work since 0.0.3: favorites removed (single Wallpapers
+  feed), responsive startup (non-blocking network + boot frame), themed logo
+  (Omarchy icon-set templates + in-app brand tile), Return to default Omarchy
+  (OMARCHY card, re-enable on apply), saved themes snapshots of per-display
+  wallpapers, and round 20 (per-display wallpapers survive reboot with
+  animated Omarchy theme backgrounds via `shadow-policy.sh`).
+- Gate after version/docs edits: `_tools/check.sh` ok, `_tools/test.sh` 90/90,
+  `_tools/build.sh` ok, `links.py` 0 broken, plugin validate + qmllint clean,
+  `bash shell-plugin/shadow_policy_test.sh` 34 assertions,
+  `node shell-plugin/assignment_logic_test.mjs` 19 assertions, `sh -n`
+  install/uninstall ok; installed `~/.local/bin/haven` md5 matches `bin/haven`.

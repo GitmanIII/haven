@@ -56,6 +56,28 @@ priv fn out_ok(out: std.sys.Output) -> bool {
     out.status is std.sys.Exit.Code { code: 0 }
 }
 
+/// Undo the background-link shadow the haven.wallpaper plugin keeps while
+/// per-display assignments exist (the global link points at a still copy
+/// under ~/.local/state/haven/background so OWE does not play an animated
+/// theme background and hide the per-display wallpapers). Runs the plugin's
+/// own shadow-policy.sh with "no assignments", which puts the recorded
+/// original target back on the link and removes the copy. Safe to call when
+/// no shadow is present; a missing script means no shadow could exist.
+priv fn restore_background_shadow() needs { std.sys.Env, std.sys.Process } {
+    let home = haven.core.paths.home()
+    let cmd = std.sys.command("bash")
+    cmd.args.push(std.path.join(home.clone(), ".config/omarchy/plugins/haven.wallpaper/shadow-policy.sh"))
+    cmd.args.push(std.path.join(home.clone(), ".local/state/omarchy/current/background"))
+    cmd.args.push(std.path.join(home.clone(), ".local/state/haven/background"))
+    cmd.args.push(std.path.join(home.clone(), ".local/state/haven/background-shadow"))
+    cmd.args.push("0")
+    cmd.timeout_ns = 5_000_000_000u64
+    let r = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => return
+    }
+    let _ = r
+}
+
 /// Return the desktop to stock Omarchy: disable Haven's per-display wallpaper
 /// service (the clone restores omarchy.background), make sure Omarchy's stock
 /// background service is enabled, and rebuild the active runtime theme from
@@ -76,6 +98,10 @@ pub fn return_to_default() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Proc
         }
         fail haven.model.err("Couldn't restore Omarchy's stock background service.")
     }
+    // Hand the global background link back to the theme's own still (stock
+    // animated backgrounds play again) now that the clone no longer runs.
+    restore_background_shadow()
+    let _ = run_out("omarchy-shell", ["-q", "background", "refresh"], 5u64)
 
     let home = haven.core.paths.home()
     let colors = std.sys.Fs.read_text(current_colors_path_in(home)) catch {
