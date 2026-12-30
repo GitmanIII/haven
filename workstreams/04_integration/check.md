@@ -1331,3 +1331,6 @@ Live verification (user state kept; before-state snapshot under
 - Post-publish: the screenshot-refresh commits and `shots/app-grid-themed.png`
   were pushed after the first release publish; the `v0.0.4` tag was updated to
   include them and the release notes embed the app-grid shot (main raw URL).
+- Release notes also embed `shots/themes.png` (OMARCHY card with `Return to
+  default Omarchy`, saved themes list); README themes caption names the OMARCHY
+  card/button.

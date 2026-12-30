@@ -123,7 +123,7 @@ orientation, and sets a different wallpaper per monitor.
 |---|---|
 | ![Wallpapers overview](shots/browse.png) | ![DP-4 portrait target](shots/target-dp4.png) |
 
-![Themes — saved Haven themes with swatches, Apply/Active and Delete](shots/themes.png)
+![Themes — OMARCHY card with Return to default Omarchy, plus saved Haven themes with swatches, Apply/Active and Delete](shots/themes.png)
 
 ![App grid (bar/dock menu) — Haven icon drawn in the active theme's colors](shots/app-grid-themed.png)
 
