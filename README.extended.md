@@ -258,6 +258,17 @@ On this machine `~/.local/bin/haven`, the icon and the menu entry are installed
 (launch **Haven** from the app launcher, or run `haven`); `~/.local/bin` may or
 may not be on `PATH` in a given shell.
 
+Build troubleshooting:
+
+- **`_tools/blood: wgpu-native v29 missing ...`** — run `_tools/setup-wgpu.sh`
+  once in the checkout.
+- **`blood: command not found` or a Blood version error** — install Blood 0.0.25
+  and make sure `~/.blood/bin` is on `PATH` (`blood --version` prints `0.0.25`).
+- **`unshare: unshare failed: Operation not permitted`** — your kernel blocks
+  unprivileged user namespaces (Omarchy/Arch allows them by default; check
+  `sysctl user.max_user_namespaces` is non-zero). `_tools/blood` uses one to
+  show Blood where `wgpu-native` lives without `sudo`.
+
 ### CLI
 
 ```text
@@ -397,8 +408,9 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
   immediately); applying a theme with picks or saved wallpapers re-enables the
   service by itself. Re-apply a saved theme to restore the overlay.
   `_tools/uninstall.sh --purge` also removes Haven config/state/cache and
-  `~/Pictures/Haven` (unless the current background points there). Manual
-  rollback remains:
+  `~/Pictures/Haven` (unless the current background points there). Installed
+  with mise? Also remove that copy with
+  `mise uninstall github:GitmanIII/haven`. Manual rollback remains:
 
   ```sh
   omarchy plugin disable haven.wallpaper && omarchy plugin enable omarchy.background

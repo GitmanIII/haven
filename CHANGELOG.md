@@ -12,10 +12,12 @@
   wgpu-native v29 (`_tools/setup-wgpu.sh`; not shipped by Omarchy) and the
   build tools are marked *build-time* — release tarball/mise bundle them, so
   they only need Omarchy.
-- **Install docs restructured into two paths** — "Option 1 — use a release"
-  (only Omarchy needed; mise or tarball) and "Option 2 — build from source"
-  (requirements table + copy-paste steps), replacing the confusing
-  Requirements-then-Quick-start block.
+- **Install docs restructured** — the front README now covers only the release
+  path (only Omarchy needed; `mise use -g github:GitmanIII/haven` or the tarball)
+  and points build-from-source (requirements + copy-paste steps + build
+  troubleshooting) to `README.extended.md#run-it`. Updating/Uninstalling include
+  mise commands (`mise upgrade github:GitmanIII/haven`, `mise uninstall
+  github:GitmanIII/haven`) alongside the checkout/tarball `_tools/uninstall.sh`.
 - **Easy requirements + packaging paths** — README now opens Install with a
   linked Requirements table (Omarchy, Blood 0.0.25, wgpu-native v29, build
   tools) and a copy-paste Quick start; extended notes link the same resources.

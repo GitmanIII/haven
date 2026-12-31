@@ -158,6 +158,8 @@ regenerate `.SRCINFO`, commit, push.
 ```sh
 mise use -g github:GitmanIII/haven          # installs the release tarball
 mise exec -- haven monitors                 # check
+mise upgrade github:GitmanIII/haven         # update later
+mise uninstall github:GitmanIII/haven       # remove the mise copy
 ```
 
 mise's `github` backend picks a release asset for OS/arch (the name

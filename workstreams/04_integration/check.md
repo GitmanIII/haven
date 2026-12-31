@@ -1528,3 +1528,21 @@ Live UI check (XWayland test instance, user's window untouched):
   `8ee78f01aaf16ce16124e96f7e1a0309f47cfc129747145fbc2eda7bb9fddeae`
   (PKGBUILDs refreshed); gates `_tools/check.sh` ok, 95/95 tests, links 50
   inputs 0 broken; tag `v0.0.4` moved to this commit.
+
+## Round 28 — Front README keeps only the release path; build-from-source + mise uninstall (2026-12-31, lead)
+
+- Front `README.md` Install: only the release path — Omarchy needed, `mise use -g
+  github:GitmanIII/haven` or release tarball + `_tools/install.sh --plugin
+  --enable`; one line points to `README.extended.md#run-it` for building from
+  source. Build-from-source requirements table + copy-paste steps + build
+  troubleshooting (wgpu-native missing / blood not on PATH / unshare) all live
+  in `README.extended.md` Run it now.
+- Updating/Uninstalling include mise: `mise upgrade github:GitmanIII/haven`,
+  `mise uninstall github:GitmanIII/haven` alongside `_tools/uninstall.sh
+  [--purge]`; extended rollback section + packaging/README mise block note the
+  same. Front troubleshooting keeps only release-relevant items (plugin,
+  palette helper, NSFW key — now mentions the Purity popover field).
+- Rebuilt/uploaded tarball sha256
+  `96cff95afe42542a19a5bb10bce885d7de583d79fc9152121ce17679d7ee93d2` (remote
+  verified; PKGBUILDs refreshed); `_tools/check.sh` ok, 95/95 tests,
+  `links.py` 24 files / 51 inputs 0 broken; tag `v0.0.4` moved.
