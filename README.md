@@ -57,18 +57,23 @@ cleanly (`--purge` also drops Haven's data).
 
 ## Install
 
-Haven runs on [Omarchy](https://omarchy.org) (Arch Linux, Hyprland + Quickshell,
-x86_64). You need a terminal and an internet connection; nothing below uses
-`sudo` except installing the build tools.
+Haven is built for [Omarchy](https://omarchy.org) (Arch Linux, Hyprland +
+Quickshell, x86_64) — **we recommend Omarchy**; it already includes Hyprland,
+Quickshell and `jq`. A terminal and an internet connection are all you need;
+nothing below uses `sudo` except installing the build tools.
 
-### Requirements
+### Requirements (building from source)
+
+Using a prebuilt [release tarball](https://github.com/GitmanIII/haven/releases)
+or `mise use -g github:GitmanIII/haven`? Then only Omarchy is needed — the rows
+marked *build-time* are already bundled.
 
 | What | Why | How to get it |
 |---|---|---|
-| [Omarchy](https://omarchy.org) | the desktop Haven runs on (Hyprland + Quickshell) | [omarchy.org](https://omarchy.org) |
-| [Blood](https://github.com/anomalyco/blood) **0.0.25** | the language Haven is written in (early pre-alpha — the exact version matters) | the installer below, or `mise use -g blood@0.0.25` ([mise](https://mise.jdx.dev)) |
-| [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) **v29** | GPU renderer that Blood's UI links against | `_tools/setup-wgpu.sh` (automatic, no `sudo`) |
-| `git` `clang` 19+ `curl` `imagemagick` `unzip` | build tools + palette extraction (`magick`) | `sudo pacman -S --needed git clang curl imagemagick unzip` |
+| [Omarchy](https://omarchy.org) | the desktop Haven runs on — includes Hyprland, Quickshell, `jq` | [omarchy.org](https://omarchy.org) |
+| [Blood](https://github.com/anomalyco/blood) **0.0.25** | *build-time* — the language Haven is written in (early pre-alpha; the exact version matters) | the installer below, or `mise use -g blood@0.0.25` ([mise](https://mise.jdx.dev)) |
+| [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) **v29** | *build-time* — GPU renderer Blood's UI links against (not shipped by Omarchy; release tarballs bundle it) | `_tools/setup-wgpu.sh` (automatic, no `sudo`) |
+| `git` `clang` 19+ `curl` `imagemagick` `unzip` | *build-time* — build tools + palette extraction (`magick`) | `sudo pacman -S --needed git clang curl imagemagick unzip` |
 
 ### Quick start
 

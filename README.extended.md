@@ -210,11 +210,16 @@ The design (tokens, layout, copy, monitor rules, acceptance) is
 
 ## Run it
 
-Requirements: this [Omarchy](https://omarchy.org) machine (Hyprland +
-Quickshell, x86_64), Clang 19+ (23 here), `curl`, `imagemagick` (`magick`),
-`unzip`, and [Blood](https://github.com/anomalyco/blood) 0.0.25 in
-`~/.blood/bin`. Blood is early pre-alpha and changes between releases, so
-install the exact version (the same steps as the short README):
+Requirements (building from source): this [Omarchy](https://omarchy.org)
+machine (Hyprland + Quickshell, x86_64 — what Haven is built for and what we
+recommend; Omarchy brings Hyprland, Quickshell and `jq`, but not
+wgpu-native), Clang 19+ (23 here), `curl`, `imagemagick` (`magick`), `unzip`,
+[wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29 (fetched
+below by `_tools/setup-wgpu.sh`), and [Blood](https://github.com/anomalyco/blood)
+0.0.25 in `~/.blood/bin`. The prebuilt release tarball bundles the build-time
+pieces (wgpu-native, no compiler needed). Blood is early pre-alpha and changes
+between releases, so install the exact version (the same steps as the short
+README):
 
 ```sh
 sudo pacman -S --needed git clang curl imagemagick unzip

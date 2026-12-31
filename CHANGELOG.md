@@ -7,6 +7,11 @@
   `haven-0.0.4-linux-x86_64.tar.gz` and `SHA256SUMS`; `mise use -g
   github:GitmanIII/haven` installs from it, and the draft Omarchy-repo/AUR
   recipes have the checksum filled in.
+- **Requirements clarified** — README says Haven is built for and recommends
+  Omarchy (which includes Hyprland, Quickshell and `jq`); Blood 0.0.25,
+  wgpu-native v29 (`_tools/setup-wgpu.sh`; not shipped by Omarchy) and the
+  build tools are marked *build-time* — release tarball/mise bundle them, so
+  they only need Omarchy.
 - **Easy requirements + packaging paths** — README now opens Install with a
   linked Requirements table (Omarchy, Blood 0.0.25, wgpu-native v29, build
   tools) and a copy-paste Quick start; extended notes link the same resources.

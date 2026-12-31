@@ -1497,3 +1497,18 @@ Live UI check (XWayland test instance, user's window untouched):
   release notes get a Release assets section (mise/direct download).
 - Gates: `_tools/check.sh` ok; `_tools/test.sh` 95/95; `_tools/links.py` 0
   broken; `git status` clean.
+
+## Round 26 — Requirements wording: Omarchy recommended, wgpu-native is build-time only (2026-12-31, lead)
+
+- Verified on this machine: Omarchy ships Hyprland + Quickshell + `jq`, but
+  **not** wgpu-native (`pacman -Ql omarchy | grep wgpu` empty; the only copy is
+  `~/.local/wgpu-native` from `_tools/setup-wgpu.sh`).
+- README front Requirements table now says: built for/recommends
+  [Omarchy](https://omarchy.org) (includes Hyprland, Quickshell, `jq`);
+  *build-time* rows (Blood 0.0.25, wgpu-native v29 fetched by
+  `_tools/setup-wgpu.sh`, git/clang/curl/imagemagick/unzip) are only needed to
+  build from source — release tarball / mise bundle them, so only Omarchy is
+  needed there. Extended README Run it carries the same facts.
+- Rebuilt/uploaded `v0.0.4` assets after the README change: tarball sha256
+  `34ddf4eb904e0ba31c044028a0712bc690114bde8c4b4f2ee262ba6a9ba2d434`
+  (PKGBUILDs refreshed by the script); `_tools/links.py` 0 broken, check ok.
