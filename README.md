@@ -74,9 +74,11 @@ From a checkout or unpacked tarball, run `_tools/uninstall.sh` (add `--purge` to
 - `Haven palette helper isn't installed…` — re-run `_tools/install.sh` (or the installer line above).
 - NSFW asks for a key — paste Wallhaven's free API key into the Purity popover's `API KEY` field (saved to `~/.config/haven/config.json`) or set `WALLHAVEN_API_KEY`. SFW and Sketchy never need one.
 
-## More
+## Credits
+
+Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in [Aether](https://github.com/GitmanIII/aether/releases/tag/v0.4.2) (the brief's reference screenshot); per-display service approach follows its Quickshell plugin, cloned from Omarchy's own `omarchy.background`, and the palette extractor is ported from the Aether fork's OKLab median-cut implementation.
 
 - [Extended README (for nerds)](README.extended.md) — architecture, CLI, plugin internals, theme pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes.
 - [Packaging notes](packaging/README.md) — shipping Haven via the Omarchy repo, AUR and mise.
 
-  Haven is [MIT](LICENSE)-licensed.
+**Haven is [MIT](LICENSE)-licensed.**
