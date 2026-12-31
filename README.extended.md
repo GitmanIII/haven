@@ -290,7 +290,7 @@ per-display assignments read from `~/.config/haven/backgrounds.json`:
 
 ```json
 { "version": 1, "displays": {
-    "LG Electronics:LG ULTRAGEAR:010NTQDHH228": { "id": "d8mgjj", "path": "/home/emil/Pictures/Haven/d8mgjj.jpg" },
+    "MONITOR BRAND:MONITOR BRAND:SERIAL": { "id": "d8mgjj", "path": "/home/emil/Pictures/Haven/d8mgjj.jpg" },
     "DP-4": { "id": "d8mgjj", "path": "/home/emil/Pictures/Haven/d8mgjj.jpg" }
 } }
 ```
