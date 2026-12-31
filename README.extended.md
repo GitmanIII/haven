@@ -210,8 +210,9 @@ The design (tokens, layout, copy, monitor rules, acceptance) is
 
 ## Run it
 
-Requirements: this Omarchy machine (Hyprland + Quickshell, x86_64), Clang 19+
-(23 here), `curl`, `imagemagick` (`magick`), `unzip`, and Blood 0.0.25 in
+Requirements: this [Omarchy](https://omarchy.org) machine (Hyprland +
+Quickshell, x86_64), Clang 19+ (23 here), `curl`, `imagemagick` (`magick`),
+`unzip`, and [Blood](https://github.com/anomalyco/blood) 0.0.25 in
 `~/.blood/bin`. Blood is early pre-alpha and changes between releases, so
 install the exact version (the same steps as the short README):
 
@@ -226,8 +227,8 @@ With mise: `mise use -g blood@0.0.25` installs the same compiler from the
 `blood` shorthand in mise's registry. `blood update` upgrades the default
 toolchain; `blood toolchain default 0.0.25` switches back.
 
-wgpu-native v29 (the renderer `ui` links against) is a one-time per-user
-install; `ui`'s Linux build looks for it in `/usr/local/{include,lib}`, and
+[wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29 (the renderer
+`ui` links against) is a one-time per-user install; `ui`'s Linux build looks for it in `/usr/local/{include,lib}`, and
 `_tools/blood` runs Blood in a private mount namespace that maps
 `~/.local/wgpu-native` there, so no sudo is needed:
 

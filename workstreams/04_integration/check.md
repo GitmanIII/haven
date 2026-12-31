@@ -1453,3 +1453,28 @@ Live UI check (XWayland test instance, user's window untouched):
   (pid 99579, md5 `cc1449b2…`); user confirmed "it works :)".
 - Gates: `_tools/check.sh` ok; `_tools/test.sh` 95/95; `_tools/links.py`
   0 broken; docs updated (DESIGN §7, CHANGELOG Unreleased, README/extended).
+
+## Round 24 — Easy requirements + packaging paths (2026-12-31, lead)
+
+- README front page Install now opens with a linked **Requirements** table
+  (Omarchy → omarchy.org; Blood 0.0.25 → github.com/anomalyco/blood + installer
+  / mise; wgpu-native v29 → gfx-rs/wgpu-native releases, fetched by
+  `_tools/setup-wgpu.sh`; `git clang curl imagemagick unzip` pacman line) and a
+  3-step copy-paste Quick start; extended README links the same resources.
+  Every external link checked with curl (all 200).
+- Packaging exploration committed (`c6c1beb`): `_tools/package-release.sh`
+  builds `dist/haven-0.0.4-linux-x86_64.tar.gz` (5,000,908 bytes, sha256
+  `98e13e57b8e3292d94ac02b2ba6b0e6c73a23a77664257511e30e322370c67bd`) +
+  `SHA256SUMS`, rewrites pkgver/sha256sums in both PKGBUILDs; drafts in
+  `packaging/omarchy-pkgs/` (recommended: Omarchy's own repo → `sudo pacman -S
+  haven`) and `packaging/aur/PKGBUILD` (optional `haven-bin`), mise path
+  `mise use -g github:GitmanIII/haven`, full notes in `packaging/README.md`.
+- Verified this round: `sh -n` on install/plugin/uninstall/setup-wgpu/
+  package-release, `bash -n` on both PKGBUILDs, `_tools/package-release.sh` ran
+  and produced the tarball above (contents: bin/haven, bundled
+  libwgpu_native.so, assets, shell-plugin, _tools, docs), `_tools/check.sh` ok,
+  `_tools/test.sh` 95/95, `_tools/links.py` 24 files / 48 inputs 0 broken,
+  `git status` clean, `origin/main` = c6c1beb + this commit.
+- Open items before submitting a package: add a `LICENSE` (drafts assume MIT),
+  upload the tarball + SHA256SUMS to a release, then PR to omacom/omarchy-pkgs
+  (and AUR if wanted).

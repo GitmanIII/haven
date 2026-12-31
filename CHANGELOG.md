@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Easy requirements + packaging paths** — README now opens Install with a
+  linked Requirements table (Omarchy, Blood 0.0.25, wgpu-native v29, build
+  tools) and a copy-paste Quick start; extended notes link the same resources.
+  `_tools/package-release.sh` builds a self-contained release tarball (bundled
+  wgpu-native, `$ORIGIN` rpath) plus `SHA256SUMS` and refreshes the draft
+  PKGBUILDs; `packaging/README.md` lays out the install channels: Omarchy's
+  package repo (`sudo pacman -S haven`; recommended), mise
+  (`github:GitmanIII/haven`), direct download, and an optional AUR `haven-bin`
+  (drafts in `packaging/aur/` and `packaging/omarchy-pkgs/`).
 - **Wallhaven search (`q`) now shows its results** — the live text filter was
   re-applying the typed query to the server's results, but search items arrive
   without tags and Wallhaven matches more than literal text, so every result

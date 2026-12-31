@@ -57,59 +57,47 @@ cleanly (`--purge` also drops Haven's data).
 
 ## Install
 
-Haven runs on **Omarchy** (Arch Linux, Hyprland + Quickshell, x86_64). You need
-a terminal and an internet connection; nothing below uses `sudo` except
-installing the build tools.
+Haven runs on [Omarchy](https://omarchy.org) (Arch Linux, Hyprland + Quickshell,
+x86_64). You need a terminal and an internet connection; nothing below uses
+`sudo` except installing the build tools.
 
-### 1. Install the tools
+### Requirements
 
-Omarchy already brings in Hyprland, Quickshell and `jq`. Add the build tools:
+| What | Why | How to get it |
+|---|---|---|
+| [Omarchy](https://omarchy.org) | the desktop Haven runs on (Hyprland + Quickshell) | [omarchy.org](https://omarchy.org) |
+| [Blood](https://github.com/anomalyco/blood) **0.0.25** | the language Haven is written in (early pre-alpha — the exact version matters) | the installer below, or `mise use -g blood@0.0.25` ([mise](https://mise.jdx.dev)) |
+| [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) **v29** | GPU renderer that Blood's UI links against | `_tools/setup-wgpu.sh` (automatic, no `sudo`) |
+| `git` `clang` 19+ `curl` `imagemagick` `unzip` | build tools + palette extraction (`magick`) | `sudo pacman -S --needed git clang curl imagemagick unzip` |
+
+### Quick start
+
+Copy-paste these three steps:
 
 ```sh
+# 1. Build tools (skip if you already have them)
 sudo pacman -S --needed git clang curl imagemagick unzip
-```
 
-(`clang` 19 or newer is needed for Blood's UI package; `imagemagick` provides
-`magick`, used for theme palette extraction.)
-
-### 2. Install Blood 0.0.25
-
-Haven is written in [Blood](https://github.com/anomalyco/blood). Blood is early
-pre-alpha and changes between releases, so install the version Haven is built
-and tested with:
-
-```sh
+# 2. Blood 0.0.25 — https://github.com/anomalyco/blood
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
-export PATH="$HOME/.blood/bin:$PATH"
-```
+export PATH="$HOME/.blood/bin:$PATH"   # add to ~/.bashrc to keep it
 
-To keep Blood on your `PATH` in new terminals, add that `export` line to
-`~/.bashrc` (or your shell's startup file), then check:
-
-```sh
-blood --version        # blood 0.0.25 (...)
-```
-
-Already use [mise](https://mise.jdx.dev)? `mise use -g blood@0.0.25` installs
-the same compiler. To upgrade Blood later, run `blood update`; if a newer
-version ever refuses to build Haven, install 0.0.25 again with the command
-above (or `blood toolchain default 0.0.25` if it is still installed). Haven's
-`package.blood` pins `toolchain: "0.0.25"`, so Blood switches to (or offers to
-download) 0.0.25 even when your default is newer.
-
-### 3. Get Haven and install it
-
-```sh
+# 3. Haven
 git clone https://github.com/GitmanIII/haven.git
 cd haven
 _tools/setup-wgpu.sh                  # once per machine: wgpu-native v29 -> ~/.local/wgpu-native
 _tools/install.sh --plugin --enable   # builds bin/haven, installs the app + per-display service
 ```
 
-That's it. `_tools/setup-wgpu.sh` downloads the GPU renderer Blood's UI package
-links against into your home directory (no `sudo` needed). `_tools/install.sh`
-builds `bin/haven` if it is missing, then installs the binary, icon, application
-menu entry and theme helper into `~/.local`.
+`blood --version` should print `0.0.25`. `_tools/setup-wgpu.sh` downloads the GPU
+renderer Blood's UI package links against into your home directory (no `sudo`
+needed). `_tools/install.sh` builds `bin/haven` if it is missing, then installs
+the binary, icon, application menu entry and theme helper into `~/.local`.
+
+Using [mise](https://mise.jdx.dev)? `mise use -g blood@0.0.25` installs the
+compiler another way; Blood also switches to 0.0.25 on its own if your default
+is newer (Haven's `package.blood` pins `toolchain: "0.0.25"`). More details:
+[README.extended.md](README.extended.md#run-it).
 
 `--plugin` installs Haven's Quickshell background service (`haven.wallpaper`)
 and `--enable` makes it the live background service — that is what lets you set
