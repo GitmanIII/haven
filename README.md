@@ -16,7 +16,7 @@ Just run this in your terminal:
 
 ```sh
 mise use -g github:GitmanIII/haven
-"$(mise where github:GitmanIII/haven)/_tools/install.sh --plugin --enable"
+"$(mise where github:GitmanIII/haven)/_tools/install.sh" --plugin --enable
 ```
 
 The second line installs the app icon, menu entry, palette helper and per-display background plugin (mise itself installs only the app and CLI). Then launch **Haven** from the app grid, or run `haven`.
@@ -46,7 +46,7 @@ Building from source? See [README.extended.md](README.extended.md#run-it).
 
 ```sh
 mise upgrade github:GitmanIII/haven
-"$(mise where github:GitmanIII/haven)/_tools/install.sh --plugin --enable"
+"$(mise where github:GitmanIII/haven)/_tools/install.sh" --plugin --enable
 ```
 
 Using a checkout? `git pull`, then `_tools/build.sh` and `_tools/install.sh --plugin --enable`.
