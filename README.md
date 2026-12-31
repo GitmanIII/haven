@@ -1,5 +1,13 @@
 # Haven
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/haven-wordmark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/haven-wordmark-light.svg">
+    <img src="assets/haven-wordmark.svg" width="360" alt="Haven">
+  </picture>
+</p>
+
 **Wallhaven wallpapers for every Omarchy display** — a native app and small CLI that browse Wallhaven, mirror every Hyprland display's resolution and orientation, and set a different wallpaper per monitor, with your theme palette and app icon following your picks.
 
 ![Haven — Wallpapers view](shots/browse.png)
@@ -68,4 +76,7 @@ From a checkout or unpacked tarball, run `_tools/uninstall.sh` (add `--purge` to
 
 ## More
 
-Everything for the nerds — architecture, CLI, plugin internals, theme pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes — is in [README.extended.md](README.extended.md). Packaging notes (Omarchy repo, AUR, mise) are in [packaging/README.md](packaging/README.md). Haven is [MIT](LICENSE)-licensed.
+- [Extended README (for nerds)](README.extended.md) — architecture, CLI, plugin internals, theme pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes.
+- [Packaging notes](packaging/README.md) — shipping Haven via the Omarchy repo, AUR and mise.
+
+## Haven is [MIT](LICENSE)-licensed.

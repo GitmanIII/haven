@@ -1,5 +1,13 @@
 # Haven
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/haven-wordmark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/haven-wordmark-light.svg">
+    <img src="assets/haven-wordmark.svg" width="360" alt="Haven">
+  </picture>
+</p>
+
 **Version 0.0.4** — [changelog](CHANGELOG.md)
 
 > **Extended README (for nerds)** — architecture, CLI reference, per-display
