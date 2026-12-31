@@ -26,7 +26,7 @@ _shared/design + research + contracts       (factory: the lead's design and veri
         ├── workstreams/02_ui_shell    app state, shell layout, Runner loop       output: src/ui/{state,widgets,shell,runtime}.blood
         └── workstreams/03_ui_cards    masonry cards/grid, inspector              output: src/ui/{cards,inspector}.blood
         │
-        └── workstreams/04_integration  wire main.blood, verify, package, document  output: bin/haven, shots/, README.md
+        └── workstreams/04_integration  wire main.blood, verify, package, document  output: bin/haven, shots/, README.md + README.extended.md
 ```
 
 The three build workstreams run in parallel against the frozen contracts
@@ -62,8 +62,9 @@ exact inputs, owned files, check command and expected outputs; status is on disk
 5. Plugin validates (`omarchy plugin validate shell-plugin/background`),
    installs via `_tools/install-plugin.sh` and (with the user's go-ahead) is
    enabled live as `haven.wallpaper`; rollback documented.
-6. `README.md` explains architecture, CLI, build/run, install-plugin, theme
-   palette, files Haven owns, checks, dev hooks and limits; follow-up rounds
+6. `README.md` is the short front page; `README.extended.md` explains
+   architecture, CLI, build/run, install-plugin, theme palette, files Haven
+   owns, checks, dev hooks and limits; follow-up rounds
    are logged in `workstreams/04_integration/check.md`.
 
 ## Immediate next step

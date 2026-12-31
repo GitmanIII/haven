@@ -9,12 +9,12 @@ against the current one meanwhile.
 
 | Path | Owner | Purpose |
 |---|---|---|
-| `AGENTS.md`, `CONTEXT.md`, `_shared/**`, `_tools/**`, `workstreams/**`, `main.blood`, `package.blood`, `package.lock`, `assets/**`, `README.md` | Lead | routing, design, contracts, tools, entry wiring |
+| `AGENTS.md`, `CONTEXT.md`, `_shared/**`, `_tools/**`, `workstreams/**`, `main.blood`, `package.blood`, `package.lock`, `assets/**`, `README.md`, `README.extended.md` | Lead | routing, design, contracts, tools, entry wiring |
 | `src/model.blood`, `src/ui/theme.blood`, `src/ui/msg.blood`, `src/ui/vm.blood` | Lead (frozen) | shared types, tokens, messages, view models |
 | `src/core/*`, `tests/core_tests.blood`, `tests/fixtures/**`, `shell-plugin/**`, `_tools/install-plugin.sh` | 01_core (`core`) | monitors, Wallhaven, store, palette, apply, CLI, Quickshell plugin |
 | `src/ui/state.blood`, `src/ui/widgets.blood`, `src/ui/shell.blood`, `src/ui/runtime.blood`, `tests/ui_shell_tests.blood` | 02_ui_shell (`ui-shell`) | app state, shell layout, update logic, Runner loop, image pump |
 | `src/ui/cards.blood`, `src/ui/inspector.blood`, `tests/ui_cards_tests.blood` | 03_ui_cards (`ui-cards`) | format-true masonry cards + grid states, inspector with per-display Set/Clear rows |
-| `workstreams/04_integration/**`, `README.md`, final wiring & install | 04_integration (lead) | assemble, verify, package, docs |
+| `workstreams/04_integration/**`, `README.md`, `README.extended.md`, final wiring & install | 04_integration (lead) | assemble, verify, package, docs |
 
 Rules:
 - All Blood commands go through `_tools/blood`, `_tools/check.sh`,

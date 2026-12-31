@@ -1339,3 +1339,10 @@ Live verification (user state kept; before-state snapshot under
   Haven never edits `/usr/share/omarchy`; one click returns stock backgrounds,
   animated themes and colors while kept themes/wallpapers remain, one click
   re-enables Haven; uninstall.sh / --purge for a clean exit.
+- README split: `README.md` is now the short GitHub front page (hero, try-it/
+  return-anytime promise, why-you'll-like-it bullets, screenshot table incl.
+  Themes/OMARCHY card + app grid, install, link); the detailed docs moved to
+  `README.extended.md` ("for nerds": architecture, CLI, plugin internals,
+  theme pipeline, checks, rollback, update notes) with a pointer back.
+  CONTEXT.md line 6 + MODEL.md ownership tables name both files; links.py 45
+  inputs 0 broken.
