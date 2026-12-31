@@ -9,7 +9,7 @@
 # (and is what makes per-display assignments live).
 set -eu
 
-ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+ROOT=$(CDPATH= cd -- "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/.." && pwd)
 SRC="$ROOT/shell-plugin/background"
 PLUGINS_DIR="${HOME}/.config/omarchy/plugins"
 DEST="${PLUGINS_DIR}/haven.wallpaper"
@@ -86,7 +86,7 @@ STAGE=""
 echo "Installed plugin to $DEST"
 
 if [ "$ENABLE" -eq 0 ]; then
-  echo "Running shell was not touched. Enable later with: _tools/install-plugin.sh --enable"
+  echo "Running shell was not touched. Enable later with: $0 --enable"
   echo "(or: omarchy-shell shell rescanPlugins && omarchy plugin enable haven.wallpaper)"
   exit 0
 fi

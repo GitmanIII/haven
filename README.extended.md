@@ -210,15 +210,29 @@ The design (tokens, layout, copy, monitor rules, acceptance) is
 
 ## Run it
 
-Requirements: this Omarchy machine (Hyprland + Quickshell), Blood 0.0.25 in
-`~/.blood/bin` (already installed), Clang 16+ (23 here), `curl`, `omarchy`,
-`omarchy-shell`, and wgpu-native v29 (one-time install below). `ui`'s Linux
-build looks for wgpu-native in `/usr/local/{include,lib}`; `_tools/blood` runs
-Blood in a private mount namespace that maps `~/.local/wgpu-native` there, so no
-sudo is needed.
+Requirements: this Omarchy machine (Hyprland + Quickshell, x86_64), Clang 19+
+(23 here), `curl`, `imagemagick` (`magick`), `unzip`, and Blood 0.0.25 in
+`~/.blood/bin`. Blood is early pre-alpha and changes between releases, so
+install the exact version (the same steps as the short README):
 
 ```sh
-_tools/setup-wgpu.sh      # once: downloads wgpu-native v29 to ~/.local/wgpu-native
+sudo pacman -S --needed git clang curl imagemagick unzip
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+export PATH="$HOME/.blood/bin:$PATH"     # add to ~/.bashrc to keep it
+blood --version                          # blood 0.0.25
+```
+
+With mise: `mise use -g blood@0.0.25` installs the same compiler from the
+`blood` shorthand in mise's registry. `blood update` upgrades the default
+toolchain; `blood toolchain default 0.0.25` switches back.
+
+wgpu-native v29 (the renderer `ui` links against) is a one-time per-user
+install; `ui`'s Linux build looks for it in `/usr/local/{include,lib}`, and
+`_tools/blood` runs Blood in a private mount namespace that maps
+`~/.local/wgpu-native` there, so no sudo is needed:
+
+```sh
+_tools/setup-wgpu.sh      # once: downloads wgpu-native v29.0.1.1 to ~/.local/wgpu-native
 _tools/build.sh           # Blood build -> bin/haven
 _tools/run.sh             # desktop app (no arguments)
 _tools/run.sh monitors    # CLI: displays + current assignments
@@ -492,6 +506,27 @@ total as `110`), so the popover greys NSFW out and Haven skips the request
 thumbnails/downloads come from `th.wallhaven.cc` / `w.wallhaven.cc`. Net
 access uses `curl`.
 
+## Packaging
+
+`_tools/package-release.sh` builds `dist/haven-<ver>-linux-x86_64.tar.gz`
+(self-contained: `bin/haven` + bundled `lib/haven/libwgpu_native.so`, assets,
+shell plugin, install/uninstall scripts) plus `dist/SHA256SUMS`. Attach both to
+a GitHub release (`gh release upload v<ver> dist/*`); the same tarball feeds
+every channel below:
+
+- **Omarchy package repo** (`omacom/omarchy-pkgs`, `pkgs.omarchy.org`,
+  `sudo pacman -S haven`) — the best fit for an Omarchy-only app: CI builds
+  x86_64 and aarch64, updates follow `upstream.watch`, and the recipe lives
+  upstream, not here. Draft recipe: `packaging/omarchy-pkgs/`.
+- **AUR** (`haven-bin`) — optional for Arch users; depends on Omarchy's repo
+  for `omarchy` itself. Draft PKGBUILD: `packaging/aur/`.
+- **mise** — `mise use -g github:GitmanIII/haven` installs from the release
+  assets with no registry entry needed (mise's registry is curated for widely
+  used tools; a `github:` identifier works today).
+
+Exact steps, prerequisites (including the LICENSE file the repo still needs)
+and the trade-offs are in [packaging/README.md](packaging/README.md).
+
 ## Development
 
 This workspace is an ICM (Interpretable Context Methodology) workspace: the
@@ -512,7 +547,8 @@ folder structure carries the orchestration.
 | `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) + `shadow-policy.sh` (animated-theme background link policy) |
 | `tests/` | 93 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs`; `shell-plugin/shadow_policy_test.sh` |
 | `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
-| `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install/uninstall scripts, `links.py` |
+| `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install/uninstall scripts, `package-release.sh`, `links.py` |
+| `packaging/` | release/package notes and draft recipes: `packaging/README.md`, `packaging/omarchy-pkgs/`, `packaging/aur/` |
 | `shots/` | screenshots taken while verifying |
 
 Checks (all run from the workspace root):
@@ -529,6 +565,7 @@ LOOK_ENV='HAVEN_THEME_SOURCE=2' _tools/look.sh shots/theme-dp4.png 5  # single-d
 LOOK_ENV='HAVEN_TAB=themes' _tools/look.sh shots/themes.png 5    # saved Themes tab
 _tools/run.sh theme --display DP-4 --preview      # 16-color extracted palette
 _tools/install-plugin.sh                          # validate + lint + copy plugin (no shell touch)
+_tools/package-release.sh                         # release tarball + SHA256SUMS in dist/ (see packaging/README.md)
 python3 -I _tools/links.py                        # every docs link/input resolves
 node shell-plugin/assignment_logic_test.mjs       # plugin key-matching + native-size prune logic
 bash shell-plugin/shadow_policy_test.sh           # animated-background link shadow policy (34 assertions)

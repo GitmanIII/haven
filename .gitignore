@@ -1,5 +1,6 @@
 # Build output (rebuild with _tools/build.sh)
 /bin/
+/dist/
 
 # Local editor / OS noise
 .DS_Store

@@ -38,6 +38,10 @@ mkdir -p "$BIN_DIR" "$APPS_DIR"
 install -m 755 "$ROOT/bin/haven" "$BIN_DIR/haven"
 mkdir -p "${HOME}/.local/lib/haven"
 install -m 755 "$ROOT/assets/haven-theme-apply.sh" "${HOME}/.local/lib/haven/haven-theme-apply"
+# Release tarballs bundle wgpu-native next to the binary's rpath ($ORIGIN/../lib/haven).
+if [ -f "$ROOT/lib/haven/libwgpu_native.so" ]; then
+  install -m 755 "$ROOT/lib/haven/libwgpu_native.so" "${HOME}/.local/lib/haven/libwgpu_native.so"
+fi
 sed "s|^Exec=haven$|Exec=${BIN_DIR}/haven|" "$ROOT/assets/haven.desktop" > "$APPS_DIR/haven.desktop"
 chmod 644 "$APPS_DIR/haven.desktop"
 

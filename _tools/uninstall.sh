@@ -69,6 +69,7 @@ fi
 rm -rf "$CONFIG_HOME/omarchy/plugins/haven.wallpaper"
 rm -f "$HOME/.local/bin/haven" \
       "$HOME/.local/lib/haven/haven-theme-apply" \
+      "$HOME/.local/lib/haven/libwgpu_native.so" \
       "$HOME/.local/share/applications/haven.desktop" \
       "$HOME/.local/share/icons/hicolor/scalable/apps/haven.svg"
 # Remove Haven's icon-set overlays and redraw the icons so the drawn Haven

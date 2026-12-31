@@ -1,0 +1,70 @@
+# Maintainer: GitmanIII <130868677+GitmanIII@users.noreply.github.com>
+#
+# Draft recipe for the Omarchy package repository (omacom/omarchy-pkgs).
+# It lives here only as a copy: the real recipe belongs in
+# pkgbuilds/haven/ of omacom/omarchy-pkgs with .omarchy/package.json beside it.
+#
+# Prerequisite: a LICENSE file at the repo root (this recipe declares MIT).
+
+pkgname=haven
+pkgver=0.0.4
+pkgrel=1
+pkgdesc='Wallhaven wallpapers for every Omarchy display'
+arch=('x86_64')
+url='https://github.com/GitmanIII/haven'
+license=('MIT')
+depends=(
+  'curl'
+  'fontconfig'
+  'freetype2'
+  'harfbuzz'
+  'hyprland'
+  'imagemagick'
+  'libxcb'
+  'libxkbcommon'
+  'omarchy'
+  'wayland'
+)
+optdepends=(
+  'inotify-tools: animated-theme background watcher'
+  'jq: plugin installer helper'
+)
+options=('!strip' '!debug')
+source=("haven-${pkgver}-linux-x86_64.tar.gz::${url}/releases/download/v${pkgver}/haven-${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('98e13e57b8e3292d94ac02b2ba6b0e6c73a23a77664257511e30e322370c67bd')
+
+package() {
+  local src="$srcdir/haven-${pkgver}-linux-x86_64"
+
+  install -Dm755 "$src/bin/haven" "$pkgdir/usr/lib/haven/haven"
+  install -Dm755 "$src/lib/haven/libwgpu_native.so" "$pkgdir/usr/lib/haven/libwgpu_native.so"
+  install -Dm755 "$src/assets/haven-theme-apply.sh" "$pkgdir/usr/lib/haven/haven-theme-apply"
+
+  # The binary looks for the palette helper under ~/.local/lib/haven; the
+  # wrapper points HAVEN_THEME_HELPER at the packaged copy instead.
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/haven" <<'WRAP'
+#!/bin/sh
+export HAVEN_THEME_HELPER="${HAVEN_THEME_HELPER:-/usr/lib/haven/haven-theme-apply}"
+exec /usr/lib/haven/haven "$@"
+WRAP
+  chmod 755 "$pkgdir/usr/bin/haven"
+
+  install -Dm644 "$src/assets/haven.desktop" "$pkgdir/usr/share/applications/haven.desktop"
+  install -Dm644 "$src/assets/haven.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/haven.svg"
+
+  # Quickshell per-display background service. It is opt-in per user (copied
+  # into ~/.config/omarchy/plugins/haven.wallpaper) via haven-install-plugin.
+  install -d "$pkgdir/usr/share/haven/_tools" "$pkgdir/usr/share/haven/shell-plugin"
+  install -m 755 "$src/_tools/install-plugin.sh" "$pkgdir/usr/share/haven/_tools/install-plugin.sh"
+  cp -R "$src/shell-plugin/background" "$pkgdir/usr/share/haven/shell-plugin/background"
+  ln -s /usr/share/haven/_tools/install-plugin.sh "$pkgdir/usr/bin/haven-install-plugin"
+
+  install -Dm644 "$src/share/licenses/wgpu-native/LICENSE.MIT" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.wgpu-native.MIT"
+  install -Dm644 "$src/share/licenses/wgpu-native/LICENSE.APACHE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE.wgpu-native.APACHE"
+  if [ -f "$src/LICENSE" ]; then
+    install -Dm644 "$src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}

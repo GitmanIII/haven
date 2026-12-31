@@ -7,7 +7,7 @@ if [ -f "$dest/include/webgpu/webgpu.h" ] && [ -f "$dest/lib/libwgpu_native.so" 
   echo "wgpu-native already present at $dest"
   exit 0
 fi
-tmp=$(mktemp -d /tmp/opencode/wgpu-native.XXXXXX)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/wgpu-native.XXXXXX")
 curl -fsSL -o "$tmp/wgpu.zip" "https://github.com/gfx-rs/wgpu-native/releases/download/$ver/wgpu-linux-x86_64-release.zip"
 unzip -q "$tmp/wgpu.zip" -d "$tmp/x"
 mkdir -p "$dest"
