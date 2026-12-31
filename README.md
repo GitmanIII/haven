@@ -79,4 +79,4 @@ From a checkout or unpacked tarball, run `_tools/uninstall.sh` (add `--purge` to
 - [Extended README (for nerds)](README.extended.md) — architecture, CLI, plugin internals, theme pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes.
 - [Packaging notes](packaging/README.md) — shipping Haven via the Omarchy repo, AUR and mise.
 
-## Haven is [MIT](LICENSE)-licensed.
+  Haven is [MIT](LICENSE)-licensed.
