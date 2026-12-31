@@ -724,12 +724,20 @@ pub fn App.apply_search_error(mut s: App, text: str, append: bool) {
 
 pub fn App.classify_error(text: str) -> (str, str) {
     if text.contains("API key") {
-        return ("Wallhaven needs an API key for Sketchy or NSFW.", "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.")
+        return ("Wallhaven needs an API key for NSFW.", "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json, or pick Sketchy.")
     }
     if text.starts_with("Wallhaven didn't answer") {
         return ("Wallhaven didn't answer.", "Check your connection and try again.")
     }
     (text.clone(), "")
+}
+
+/// True when the selected purity is NSFW but no Wallhaven API key is set.
+/// Wallhaven silently downgrades `purity=111` without a key (same SFW+Sketchy
+/// results as 110), so the UI asks for the key instead of showing mislabeled
+/// results.
+pub fn App.nsfw_needs_key(s: App) -> bool {
+    s.purity is .Nsfw && s.api_key.len() == 0u64
 }
 
 fn update_wall_copy(mut items: Vec<haven.model.Wallpaper>, d: haven.model.Wallpaper) {

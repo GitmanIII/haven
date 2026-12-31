@@ -33,8 +33,11 @@ also drops Haven's data).
 ## What it does
 
 - **Browses Wallhaven** with query, 12 color swatches, sort (Latest, Relevance,
-  Top, Views, Favorites, Random), purity (SFW / Sketchy / NSFW), categories
-  (All / General / Anime / People), and "Load more" pagination. Clicking a
+  Top, Views, Favorites, Random), purity (SFW / Sketchy / NSFW — NSFW needs a
+  Wallhaven API key; SFW and Sketchy work keyless), categories
+  (All / General / Anime / People), and "Load more" pagination. Typing filters
+  the loaded results live; Enter sends the text to Wallhaven as `q` (full
+  Wallhaven search syntax: tags, `@user`, `id:…`, `type:png`, `like:<id>`). Clicking a
   display target automatically re-queries for that monitor's effective
   resolution/orientation (or restores that target's remembered loaded pages);
   selecting a wallpaper card or setting a wallpaper keeps the loaded page and
@@ -475,9 +478,12 @@ configs from `colors.toml`).
 | `~/.local/lib/haven/haven-theme-apply` | helper that overlays a saved/current Haven palette on the active Omarchy runtime theme (no Omarchy theme entry) |
 
 Wallhaven: SFW and Sketchy work without a key; NSFW needs one
-(`WALLHAVEN_API_KEY` or `api_key` in `config.json`). API limit is 45 requests
-per minute; thumbnails/downloads come from `th.wallhaven.cc` /
-`w.wallhaven.cc`. Net access uses `curl`.
+(`WALLHAVEN_API_KEY` or `api_key` in `config.json`). Without a key Wallhaven
+silently downgrades `purity=111` to SFW+Sketchy (same total as `110`), so
+Haven skips the request and shows `Wallhaven needs an API key for NSFW.`
+instead of mislabeled results. API limit is 45 requests per minute;
+thumbnails/downloads come from `th.wallhaven.cc` / `w.wallhaven.cc`. Net
+access uses `curl`.
 
 ## Development
 
@@ -497,7 +503,7 @@ folder structure carries the orchestration.
 | `src/ui/{state,widgets,shell,runtime}.blood` | app state, shell layout, Runner loop, image pump |
 | `src/ui/{cards,inspector}.blood` | format-true masonry cards/states, inspector with display rows + theme palette |
 | `shell-plugin/background/` | Quickshell per-display service (`haven.wallpaper`) + `shadow-policy.sh` (animated-theme background link policy) |
-| `tests/` | 90 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs`; `shell-plugin/shadow_policy_test.sh` |
+| `tests/` | 91 Blood tests + fixtures; `shell-plugin/assignment_logic_test.mjs`; `shell-plugin/shadow_policy_test.sh` |
 | `workstreams/04_integration/check.md` | verification log: initial build + three live-bug rounds + theme palette round |
 | `_tools/` | `blood` wgpu wrapper, build/check/test/run/look, install/uninstall scripts, `links.py` |
 | `shots/` | screenshots taken while verifying |
@@ -506,7 +512,7 @@ Checks (all run from the workspace root):
 
 ```sh
 _tools/check.sh                                   # typecheck + ownership
-_tools/test.sh                                    # 90 tests: model, core, shell, cards
+_tools/test.sh                                    # 91 tests: model, core, shell, cards
 _tools/build.sh                                   # bin/haven
 _tools/look.sh shots/browse.png 5                 # screenshot (floating 1440x900 window)
 LOOK_ENV='HAVEN_TARGET=2' _tools/look.sh shots/target-dp4.png 5   # portrait target

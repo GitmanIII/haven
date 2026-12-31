@@ -497,22 +497,31 @@ pub fn main() -> u8 {
                             if !append {
                                 s.seed = ""
                             }
-                            let q = s.query_of(page)
-                            let url = haven.core.wallhaven.search_url(q, s.monitors, s.api_key.clone())
-                            // Supersede any in-flight search job.
-                            if s.search_job.len() > 0u64 {
-                                net_job_cleanup(s.search_job.clone())
-                                s.search_job = ""
-                            }
-                            let token = start_net_job(mut s, "search", url, 20u64)
-                            if token.len() == 0u64 {
-                                s.apply_search_error("Wallhaven didn't answer. Check your connection and try again.", append)
+                            if s.nsfw_needs_key() {
+                                // Wallhaven silently returns SFW+Sketchy for
+                                // purity=111 without a key; show that instead
+                                // of running a query that lies about NSFW.
+                                s.apply_search_error("Wallhaven needs an API key for NSFW.", append)
                                 s.schedule_tick(mut cmds)
                                 s.schedule_detail(mut cmds)
                             } else {
-                                s.search_job = token
-                                s.search_job_append = append
-                                s.schedule_tick(mut cmds)
+                                let q = s.query_of(page)
+                                let url = haven.core.wallhaven.search_url(q, s.monitors, s.api_key.clone())
+                                // Supersede any in-flight search job.
+                                if s.search_job.len() > 0u64 {
+                                    net_job_cleanup(s.search_job.clone())
+                                    s.search_job = ""
+                                }
+                                let token = start_net_job(mut s, "search", url, 20u64)
+                                if token.len() == 0u64 {
+                                    s.apply_search_error("Wallhaven didn't answer. Check your connection and try again.", append)
+                                    s.schedule_tick(mut cmds)
+                                    s.schedule_detail(mut cmds)
+                                } else {
+                                    s.search_job = token
+                                    s.search_job_append = append
+                                    s.schedule_tick(mut cmds)
+                                }
                             }
                         }
                         .RunDetail => {

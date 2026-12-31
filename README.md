@@ -35,9 +35,11 @@ cleanly (`--purge` also drops Haven's data).
   palette from your chosen wallpapers, applies it as an overlay on the active
   Omarchy theme, saves the theme together with its per-display wallpapers, and
   re-renders Haven's icon in the theme's colors — app grid, dock and rail tile.
-- **Built for picking.** Format-true masonry cards, live text filter (Enter
-  for a fresh search), per-display remembered pages, tags, palette previews,
-  and a CLI sharing the same core.
+- **Built for picking.** Format-true masonry cards, live filter as you type and
+  Enter for a real Wallhaven search (tags, `@user`, `id:…`), per-display
+  remembered pages, tags, palette previews, and a CLI sharing the same core.
+  SFW and Sketchy work out of the box; NSFW needs a free Wallhaven API key
+  (`WALLHAVEN_API_KEY` or `api_key` in `~/.config/haven/config.json`).
 - **Survives real life.** Per-display wallpapers survive reboot, theme
   switches, and animated Omarchy theme backgrounds; Omarchy's own theme and
   background pickers keep working. Return to default in one click whenever

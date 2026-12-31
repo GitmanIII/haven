@@ -288,3 +288,26 @@ blocks the UI loop:
   +1 `brand palette follows the active saved theme`; 86 → 88/88. `look.sh`
   screenshot `shots/brand-follows-theme.png` shows the H tile in the active
   Theme 5/7 pink gradient.
+
+## Round 21 (2026-12-31, lead) — NSFW purity asks for a Wallhaven API key
+
+Bug: selecting Purity `NSFW` with no API key showed SFW/Sketchy cards under an
+NSFW chip. Wallhaven's API silently downgrades `purity=111` to SFW+Sketchy
+without a key (live totals 2026-12-31: purity=100 → 50,812, purity=110 →
+60,914, purity=111 no key → 60,914, identical to 110).
+
+- `src/ui/state.blood`: `App.nsfw_needs_key()` (`purity is .Nsfw &&
+  api_key.len() == 0`) and `classify_error` copy updated to
+  `Wallhaven needs an API key for NSFW.` / `Set WALLHAVEN_API_KEY or api_key in
+  ~/.config/haven/config.json, or pick Sketchy.` (Sketchy works keyless).
+- `src/ui/runtime.blood` `.RunSearch`: when `s.nsfw_needs_key()` skips the
+  request and calls `apply_search_error("Wallhaven needs an API key for
+  NSFW.", append)` (then `schedule_tick`/`schedule_detail`), so the results
+  view shows the error empty state with `Retry` instead of a mislabeled feed.
+  Enter in the search box already sends `q` to the real Wallhaven API.
+- Tests: `tests/ui_shell_tests.blood` +1 "NSFW purity without a Wallhaven API
+  key asks for the key" (empty/Sketchy/SFW → false, NSFW+empty → true,
+  NSFW+key → false); classify_error assertions updated; 91/91.
+- Gate: `_tools/check.sh` ok, `_tools/test.sh` 91/91, `_tools/build.sh` ok,
+  `bin/haven` md5 `2a840d08fdee865fd7abd996b9275fa5` == `~/.local/bin/haven`;
+  live UI check in `workstreams/04_integration/check.md` Round 21.

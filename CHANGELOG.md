@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **NSFW purity asks for a Wallhaven API key instead of lying** — Wallhaven's
+  API silently downgrades `purity=111` to SFW+Sketchy without a key (same
+  60,914 results as `110`), so selecting `NSFW` with no key showed SFW cards
+  under an NSFW chip. Haven now skips the request and shows `Wallhaven needs an
+  API key for NSFW.` / `Set WALLHAVEN_API_KEY or api_key in
+  ~/.config/haven/config.json, or pick Sketchy.` (`App.nsfw_needs_key` +
+  runtime `RunSearch` guard); Sketchy stays keyless. Docs also spell out that
+  Enter in the search box runs a real Wallhaven `q` search (tags, `@user`,
+  `id:…`, `type:png`, `like:<id>`), while typing filters loaded results live.
+
 ## 0.0.4 — 2026-12-31
 
 - **Per-display wallpapers survive reboot and animated Omarchy themes** —

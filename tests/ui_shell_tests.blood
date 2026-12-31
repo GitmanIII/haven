@@ -392,9 +392,9 @@ test "error classification and grid math" {
     let (t, h) = haven.ui.state.App.classify_error("Wallhaven didn't answer. Check your connection and try again.")
     assert t == "Wallhaven didn't answer."
     assert h == "Check your connection and try again."
-    let (t2, h2) = haven.ui.state.App.classify_error("Wallhaven needs an API key for Sketchy or NSFW. Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.")
-    assert t2 == "Wallhaven needs an API key for Sketchy or NSFW."
-    assert h2 == "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json."
+    let (t2, h2) = haven.ui.state.App.classify_error("Wallhaven needs an API key for NSFW.")
+    assert t2 == "Wallhaven needs an API key for NSFW."
+    assert h2 == "Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json, or pick Sketchy."
 
     assert haven.ui.state.grid_cols(998.0, 286.0) == 3u64
     assert haven.ui.state.grid_cols(998.0, 210.0) == 4u64
@@ -402,6 +402,21 @@ test "error classification and grid math" {
     assert haven.ui.state.grid_cols(100.0, 286.0) == 1u64
     let cw = haven.ui.state.card_width_for(998.0, 3u64)
     assert cw > 320.0 && cw < 324.0
+}
+
+test "NSFW purity without a Wallhaven API key asks for the key" {
+    let s = haven.ui.state.App {}
+    assert !s.nsfw_needs_key()
+    s.purity = haven.model.Purity.Sketchy
+    assert !s.nsfw_needs_key()
+    s.purity = haven.model.Purity.Nsfw
+    assert s.nsfw_needs_key()
+    s.api_key = "wk123"
+    assert !s.nsfw_needs_key()
+    s.api_key = ""
+    assert s.nsfw_needs_key()
+    s.purity = haven.model.Purity.Sfw
+    assert !s.nsfw_needs_key()
 }
 
 // ---------------------------------------------------------------------------

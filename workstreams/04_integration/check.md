@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Release 0.0.4 — 90/90 tests pass, `_tools/check.sh` clean,
+> Release 0.0.4 + Round 21 — 91/91 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Round 20: per-display wallpapers
 > survive reboot with an animated Omarchy theme background — the plugin keeps
 > Omarchy's background link on a still copy (`shadow-policy.sh`,
@@ -1346,3 +1346,55 @@ Live verification (user state kept; before-state snapshot under
   theme pipeline, checks, rollback, update notes) with a pointer back.
   CONTEXT.md line 6 + MODEL.md ownership tables name both files; links.py 45
   inputs 0 broken.
+
+## Round 21 — Truthful NSFW purity + real search facts (2026-12-31, lead)
+
+User report: "one thing that isn't true NSFW support" — selecting NSFW showed
+SFW cards; also asked whether there is a real Wallhaven API integration and
+whether real search is possible.
+
+Facts verified live against the Wallhaven API v1 (2026-12-31):
+- Integration is real: `src/core/wallhaven.blood` builds `search_url` /
+  `detail_url` (`https://wallhaven.cc/api/v1/search` + `/w/<id>`, curl via
+  `haven.core.net`); `search_url` carries categories, purity,
+  sorting/order/topRange, `q`, colors, atleast/ratios/resolutions, page, seed
+  and `apikey`; real server-side search is the API's `q` parameter (tags,
+  `@user`, `id:…`, `type:png`, `like:<id>`), wired to Enter in the search box
+  (typing filters loaded results live). Verified: `q=cyberpunk` purity=100 →
+  total 1,862; CLI `_tools/run.sh search cyberpunk --display all --limit 3`
+  returned `6lgl8q`, `vpvg7m`, `ogv93m`.
+- NSFW needs a key: purity=100 no key → total 50,812 (all `sfw`);
+  purity=110 no key → total 60,914 (`sfw`+`sketchy`, works keyless);
+  purity=111 no key → total 60,914 (identical to 110 — silent downgrade, no
+  error from the API). No API key configured here (no `WALLHAVEN_API_KEY`,
+  no `~/.config/haven/config.json`).
+
+Fix:
+- `haven.ui.state.App.nsfw_needs_key()` + `classify_error` copy (see
+  02_ui_shell check Round 21); `runtime.blood` `.RunSearch` skips the request
+  and shows `Wallhaven needs an API key for NSFW.` / `Set WALLHAVEN_API_KEY or
+  api_key in ~/.config/haven/config.json, or pick Sketchy.` with `Retry`.
+- Docs: DESIGN copy deck row + §7 note (real `q` search on Enter; NSFW
+  key rule); `README.extended.md` purity/search/API-key wording + 91 tests;
+  front `README.md` "Built for picking" mentions Enter runs a real Wallhaven
+  search and NSFW needs a free API key; `CHANGELOG.md` new `## Unreleased`
+  entry. `_shared/research/WALLHAVEN.md` already documented the silent
+  downgrade.
+
+Gates: `_tools/check.sh` ok; `_tools/test.sh` 91/91; `_tools/build.sh` ok;
+installed `~/.local/bin/haven` md5 `2a840d08fdee865fd7abd996b9275fa5` ==
+`bin/haven`; `python3 -I _tools/links.py` 0 broken.
+
+Live UI check (XWayland test instance, user's window untouched):
+- `env -u WAYLAND_DISPLAY DISPLAY=:0 HAVEN_TARGET=1 bin/haven`, floated and
+  centred; clicked the Purity chip via `/tmp/xclick` at X root (1884, 785).
+- Click 1: chip `Purity Sketchy`, subtitle `24 shown · 56,382 on Wallhaven`
+  (real Sketchy-keyless results); screenshot `/tmp/haven-diag/nsfw2.png`.
+- Click 2: chip `Purity NSFW`, subtitle `0 shown · 0 on Wallhaven`, results
+  area shows `!` error state: `Wallhaven needs an API key for NSFW.` + hint
+  `Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json, or pick
+  Sketchy.` + `Retry`, inspector `Select a wallpaper to preview it here.`;
+  screenshot `/tmp/haven-diag/nsfw3.png`. Test instance killed; user's native
+  app restarted onto the new binary (pid 50481, md5 `2a840d0…`, window ws 11).
+- Note: real NSFW results need the user to set `WALLHAVEN_API_KEY` or
+  `api_key` in `~/.config/haven/config.json`; not set on this machine.

@@ -421,6 +421,14 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
   categories changes, `.Refresh`. Client-side text filtering is live on
   `QueryEdited` (the visible subset always reflects the query text; submit
   runs a fresh Wallhaven search).
+  Enter sends the text to Wallhaven as `q` (the API's full search syntax:
+  tags, `@user`, `id:…`, `type:png`, `like:<id>`). `NSFW` purity needs a
+  Wallhaven API key (`WALLHAVEN_API_KEY` or `api_key` in
+  `~/.config/haven/config.json`); without one the API silently downgrades
+  `purity=111` to SFW+Sketchy (identical total to `110`), so with NSFW
+  selected and no key the app skips the request and shows
+  `Wallhaven needs an API key for NSFW.` / `Set WALLHAVEN_API_KEY or api_key in
+  ~/.config/haven/config.json, or pick Sketchy.` (Sketchy works keyless).
 - Each target (`All displays`, monitor 1, monitor 2, …) remembers its loaded
   search results and `meta` for the current query signature (query text, color,
   categories, purity, sort, resolution mode, target). Switching target restores
@@ -529,7 +537,7 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Load more | `Load more` |
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
 | Search error | `Wallhaven didn't answer.` / `Check your connection and try again.` + `Retry` |
-| Purity error | `Wallhaven needs an API key for Sketchy or NSFW. Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json.` |
+| Purity error | `Wallhaven needs an API key for NSFW.` / `Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json, or pick Sketchy.` |
 | Inspector empty | `Select a wallpaper to preview it here.` |
 | Action button | `Set for <display>` / `Set for all displays` / `Setting <display>…` |
 | Secondary | `Download only` / `Downloading…` / `Downloaded ✓` |
