@@ -76,7 +76,7 @@ From a checkout or unpacked tarball, run `_tools/uninstall.sh` (add `--purge` to
 
 ## Credits
 
-Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in [Aether](https://github.com/GitmanIII/aether/releases/tag/v0.4.2) (the brief's reference screenshot); per-display service approach follows its Quickshell plugin, cloned from Omarchy's own `omarchy.background`, and the palette extractor is ported from the Aether fork's OKLab median-cut implementation.
+Built with [Blood](https://github.com/anomalyco/blood). Wallpaper data from [Wallhaven](https://wallhaven.cc). Layout inspired by the Wallpapers view in [Aether](https://github.com/omacom/aether) (the brief's reference screenshot); per-display service approach follows its Quickshell plugin, cloned from Omarchy's own `omarchy.background`, and the palette extractor is ported from the Aether fork's OKLab median-cut implementation.
 
 - [Extended README (for nerds)](README.extended.md) — architecture, CLI, plugin internals, theme pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes.
 - [Packaging notes](packaging/README.md) — shipping Haven via the Omarchy repo, AUR and mise.
