@@ -36,7 +36,8 @@ cleanly (`--purge` also drops Haven's data).
   Omarchy theme, saves the theme together with its per-display wallpapers, and
   re-renders Haven's icon in the theme's colors — app grid, dock and rail tile.
 - **Built for picking.** Format-true masonry cards, live filter as you type and
-  Enter for a real Wallhaven search (tags, `@user`, `id:…`), per-display
+  Enter for a real Wallhaven search (tags, `@user`, `id:…`; results shown as
+  returned), per-display
   remembered pages, tags, palette previews, and a CLI sharing the same core.
   SFW and Sketchy work out of the box; NSFW needs a free Wallhaven API key —
   paste it straight into the Purity menu (saved to

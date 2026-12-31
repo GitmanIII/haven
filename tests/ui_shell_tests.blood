@@ -1911,3 +1911,33 @@ test "Purity popover: chip opens it, NSFW greyed without key, hover hint, pick w
     w.input_with(mut s, .Activate { id: layer.child("purity_backdrop") }, full_shell_draw, purity_on)
     assert !s.purity_open
 }
+
+test "submitted server search is not re-filtered locally" {
+    let s = haven.ui.state.App {}
+    s.results.push(wall("abc123", 3840i64, 2160i64, [], []))
+    s.rebuild_lists()
+    assert s.visible.len() == 1u64
+    // Typing filters the loaded results live (no tags match "cyberpunk").
+    s.query = "cyberpunk"
+    s.rebuild_lists()
+    assert s.visible.len() == 0u64
+    // Once Wallhaven answered that query, show its results as-is: search
+    // items arrive without tags, so a literal local match would hide them all.
+    s.query_submitted = "cyberpunk"
+    s.rebuild_lists()
+    assert s.visible.len() == 1u64
+    s.selected = .None
+    s.rebuild_preserve()
+    assert s.selected_id() == "abc123"
+    // Editing the field again resumes the local filter until the next submit.
+    s.query = "cyberpunk neon"
+    s.rebuild_lists()
+    assert s.visible.len() == 0u64
+    s.query_submitted = "cyberpunk neon"
+    s.rebuild_lists()
+    assert s.visible.len() == 1u64
+    s.query = ""
+    s.query_submitted = ""
+    s.rebuild_lists()
+    assert s.visible.len() == 1u64
+}

@@ -546,6 +546,10 @@ pub fn main() -> u8 {
                             } else {
                                 let q = s.query_of(page)
                                 let url = haven.core.wallhaven.search_url(q, s.monitors, s.api_key.clone())
+                                // The server answers this query text now; the
+                                // local filter stops shadowing its results until
+                                // the field diverges from it again.
+                                s.query_submitted = s.query.trim().clone()
                                 // Supersede any in-flight search job.
                                 if s.search_job.len() > 0u64 {
                                     net_job_cleanup(s.search_job.clone())

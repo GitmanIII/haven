@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Wallhaven search (`q`) now shows its results** — the live text filter was
+  re-applying the typed query to the server's results, but search items arrive
+  without tags and Wallhaven matches more than literal text, so every result
+  was hidden (`0 shown · 1,296 on Wallhaven`). `App.query_submitted` records
+  the query Wallhaven just answered: while the field matches it, results are
+  shown as returned; editing the field resumes the local filter until Enter.
+  Same model as Aether's Wallhaven source (server search on submit, no local
+  filter of those results). Also fixed `detail_url` to use `?apikey=` instead
+  of `&apikey=`.
 - **NSFW purity asks for a Wallhaven API key instead of lying** — Wallhaven's
   API silently downgrades `purity=111` to SFW+Sketchy without a key (same
   60,914 results as `110`), so selecting `NSFW` with no key showed SFW cards

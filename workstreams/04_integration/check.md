@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Release 0.0.4 + Round 22 — 93/93 tests pass, `_tools/check.sh` clean,
+> Release 0.0.4 + Round 23 — 95/95 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Round 20: per-display wallpapers
 > survive reboot with an animated Omarchy theme background — the plugin keeps
 > Omarchy's background link on a still copy (`shadow-policy.sh`,
@@ -1429,3 +1429,27 @@ Live UI check (XWayland test instance, user's window untouched):
   (pid 91300, md5 `e8356127…`); no `WALLHAVEN_API_KEY` set on the machine.
 - Gates after docs: `_tools/check.sh` ok, `_tools/test.sh` 93/93,
   `python3 -I _tools/links.py` 0 broken.
+
+## Round 23 — Wallhaven search live check (2026-12-31, lead)
+
+- Reproduced the bug before the fix: in a sandboxed XWayland instance
+  (`HOME=/tmp/haven-pop-home2 ...`) typed `cyberpunk` in the search field and
+  pressed Enter (`/tmp/xkey`, `/tmp/xpress Return`); subtitle showed
+  `0 shown · 1,296 on Wallhaven` with `No wallpapers match these filters.` —
+  the API had answered 1,296 hits but the local filter hid all 24 loaded
+  cards (items arrive without tags).
+- Root cause + fix in 02_ui_shell check Round 23 (`query_submitted` gates the
+  local filter; `detail_url` `?apikey=` fix). Aether's `WallpapersScreen.svelte`
+  submits on Enter and renders the server results without local filtering —
+  adopted that model.
+- After rebuild/install (`bin/haven` md5 `cc1449b21a4e58c6047ec5d43c151cce`):
+  same sandbox flow → subtitle `24 shown · 1,296 on Wallhaven`, 4×6 grid of
+  cyberpunk results (`6lgl8q` selected, tags include `Cyberpunk 2077`,
+  `cyberpunk`, `neon`), `Load more` visible, field `cyberpunk` with caret;
+  screenshot `/tmp/haven-diag/s21.png`.
+- CLI sanity: `_tools/run.sh search cyberpunk --display HDMI-A-2 --limit 3`
+  → `6lgl8q`, `vpvg7m`, `6l7887`.
+- Test instance killed; user's native instance restarted on the new binary
+  (pid 99579, md5 `cc1449b2…`); user confirmed "it works :)".
+- Gates: `_tools/check.sh` ok; `_tools/test.sh` 95/95; `_tools/links.py`
+  0 broken; docs updated (DESIGN §7, CHANGELOG Unreleased, README/extended).

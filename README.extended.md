@@ -41,7 +41,9 @@ also drops Haven's data).
   `~/.config/haven/config.json`; SFW and Sketchy work keyless
   (`WALLHAVEN_API_KEY` still wins over config at startup). Typing filters the
   loaded results live; Enter sends the text to Wallhaven as `q` (full
-  Wallhaven search syntax: tags, `@user`, `id:…`, `type:png`, `like:<id>`). Clicking a
+  Wallhaven search syntax: tags, `@user`, `id:…`, `type:png`, `like:<id>`).
+  Once Wallhaven answers, its results are shown as returned (no local
+  re-filter) until the field changes again. Clicking a
   display target automatically re-queries for that monitor's effective
   resolution/orientation (or restores that target's remembered loaded pages);
   selecting a wallpaper card or setting a wallpaper keeps the loaded page and

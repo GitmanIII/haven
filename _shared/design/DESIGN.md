@@ -428,8 +428,12 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 - Search runs on: startup `.Tick`, `.QuerySubmit` (Enter), `.Target` (queries
   or restores the new monitor), `.ResMode` / color / sort / purity /
   categories changes, `.Refresh`. Client-side text filtering is live on
-  `QueryEdited` (the visible subset always reflects the query text; submit
-  runs a fresh Wallhaven search).
+  `QueryEdited` while the field text differs from `App.query_submitted`;
+  once Enter has sent `q`, `query_submitted` equals the field and
+  `rebuild_lists` shows Wallhaven's results as returned (no local re-filter —
+  search items arrive without tags, so a literal match would hide every
+  match; same model as Aether's Wallhaven source). Editing the field again
+  resumes the local filter until the next submit.
   Enter sends the text to Wallhaven as `q` (the API's full search syntax:
   tags, `@user`, `id:…`, `type:png`, `like:<id>`). `NSFW` purity needs a
   Wallhaven API key (`WALLHAVEN_API_KEY` or `api_key` in

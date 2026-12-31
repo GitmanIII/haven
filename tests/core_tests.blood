@@ -275,6 +275,18 @@ test "query filters sorting q and page" {
 
 }
 
+test "wallhaven URLs attach the API key with a query separator" {
+    let q = query()
+    let mons = [mon("DP-4", 1440, 2560, "9x16")]
+    let surl = haven.core.wallhaven.search_url(q, mons, "k1")
+    assert surl.starts_with("https://wallhaven.cc/api/v1/search?")
+    assert surl.ends_with("&apikey=k1")
+    let no_key = haven.core.wallhaven.search_url(q, mons, "")
+    assert !no_key.contains("apikey=")
+    assert haven.core.wallhaven.detail_url("abc123", "") == "https://wallhaven.cc/api/v1/w/abc123"
+    assert haven.core.wallhaven.detail_url("abc123", "k1") == "https://wallhaven.cc/api/v1/w/abc123?apikey=k1"
+}
+
 test "query purity and categories codes" {
     let mons = [mon("DP-4", 1440, 2560, "9x16")]
     let q = query()

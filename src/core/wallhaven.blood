@@ -457,7 +457,7 @@ pub fn search_url(q: haven.model.SearchQuery, monitors: [haven.model.Monitor], a
 pub fn detail_url(id: str, api_key: str) -> str {
     let url: str = "${API_BASE}/w/${id}"
     if api_key.len() > 0 {
-        url.push("&apikey=")
+        url.push("?apikey=")
         url.push(api_key)
     }
     url

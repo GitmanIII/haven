@@ -349,3 +349,31 @@ in-panel API key field instead of env/config instructions.
   installed `~/.local/bin/haven` md5 `e8356127b40e3adec51b91852000aca1` ==
   `bin/haven`; docs updated (DESIGN §4 + copy deck, README/extended,
   CHANGELOG Unreleased); live check in 04_integration Round 22.
+
+## Round 23 (2026-12-31, lead) — Search (`q`) results were hidden by the local filter
+
+Bug report: "Search doesen't work." Reproduced live: typing `cyberpunk` +
+Enter returned `0 shown · 1,296 on Wallhaven` — the API answered (1,296 hits)
+but `App.rebuild_lists` re-filtered those results with `matches_text`, and
+search items arrive without tags (and Wallhaven's `q` matches more than
+literal id/resolution/category/purity/tags), so every hit was hidden.
+Aether's Wallhaven source (frontend `WallpapersScreen.svelte`) submits the
+query on Enter and renders the server's results without any client filter.
+
+- `src/ui/state.blood`: new `App.query_submitted` (default `""`);
+  `rebuild_lists` applies the local text needle only while
+  `s.query.trim() != s.query_submitted`; `restore_target_search` sets
+  `query_submitted` to the restored query.
+- `src/ui/runtime.blood` `.RunSearch`: sets `s.query_submitted =
+  s.query.trim()` when the job starts, so submitted results show as returned;
+  editing the field (`QueryEdited` -> `set_query`) leaves `query_submitted`
+  unchanged, so local filtering resumes live until the next Enter.
+- `src/core/wallhaven.blood`: `detail_url` now appends `?apikey=` (was
+  `&apikey=`, malformed once a key is set).
+- Tests: +2 — core `wallhaven URLs attach the API key with a query separator`
+  and shell `submitted server search is not re-filtered locally` (typing
+  filters; matching `query_submitted` shows all; further typing filters
+  again); 95/95.
+- Gate: `_tools/check.sh` ok; `_tools/test.sh` 95/95; `_tools/build.sh` ok;
+  `bin/haven` md5 `cc1449b21a4e58c6047ec5d43c151cce` == `~/.local/bin/haven`;
+  live check in 04_integration Round 23.

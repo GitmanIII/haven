@@ -56,6 +56,10 @@ pub struct App {
     pub cats: u8 = 7u8
     pub card_size: haven.ui.msg.CardSize = haven.ui.msg.CardSize.Medium
     pub query: str = ""
+    /// Query text that produced the current server results; while the field
+    /// matches it, `rebuild_lists` shows results as Wallhaven returned them
+    /// instead of re-filtering them against local tags.
+    pub query_submitted: str = ""
     pub query_box: u64 = 0u64
     pub seed: str = ""
 
@@ -399,11 +403,16 @@ pub fn App.populate_palettes(mut s: App) {
 }
 
 /// Build `all_items` from the search results, then `visible` with the live
-/// text filter. Selection is left untouched.
+/// text filter. Selection is left untouched. The local filter only applies
+/// while the query differs from the one Wallhaven just answered: once Enter
+/// has sent `q`, the server's results are shown as-is (Wallhaven matches tags,
+/// descriptions and usernames; search items arrive without tags, so a literal
+/// local match would hide everything).
 pub fn App.rebuild_lists(mut s: App) {
     s.all_items = s.results.clone()
     s.visible = []
-    let needle = std.text.lower(s.query.trim())
+    let typed = s.query.trim()
+    let needle = if typed == s.query_submitted { "" } else { std.text.lower(typed) }
     let i: u64 = 0u64
     while i < s.all_items.len() {
         if needle.len() == 0 || matches_text(s.all_items[i], needle) {
@@ -662,6 +671,7 @@ pub fn App.restore_target_search(mut s: App) -> bool {
     s.results = entry.results.clone()
     s.meta = entry.meta
     s.seed = entry.seed.clone()
+    s.query_submitted = s.query.trim().clone()
     s.loading = false
     s.loading_more = false
     s.pending_append = false
