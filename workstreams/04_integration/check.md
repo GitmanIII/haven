@@ -1512,3 +1512,19 @@ Live UI check (XWayland test instance, user's window untouched):
 - Rebuilt/uploaded `v0.0.4` assets after the README change: tarball sha256
   `34ddf4eb904e0ba31c044028a0712bc690114bde8c4b4f2ee262ba6a9ba2d434`
   (PKGBUILDs refreshed by the script); `_tools/links.py` 0 broken, check ok.
+
+## Round 27 — README Install restructured into two clear options (2026-12-31, lead)
+
+- Front README Install now reads: "There are two ways to install it."
+  **Option 1 — use a release (easiest, nothing to compile)**: only Omarchy is
+  needed; `mise use -g github:GitmanIII/haven` or the release tarball +
+  `_tools/install.sh --plugin --enable`. **Option 2 — build from source**:
+  requirements table (Omarchy; Blood 0.0.25; wgpu-native v29 fetched by
+  `_tools/setup-wgpu.sh`, "Omarchy doesn't include it"; git/clang/curl/
+  imagemagick/unzip) followed by the copy-paste commands. Removed the
+  "rows marked build-time" phrasing. Extended README Run it lead-in reworded
+  the same way.
+- Rebuilt/uploaded `v0.0.4` tarball after the doc change: sha256
+  `8ee78f01aaf16ce16124e96f7e1a0309f47cfc129747145fbc2eda7bb9fddeae`
+  (PKGBUILDs refreshed); gates `_tools/check.sh` ok, 95/95 tests, links 50
+  inputs 0 broken; tag `v0.0.4` moved to this commit.

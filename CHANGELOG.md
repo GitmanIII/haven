@@ -12,6 +12,10 @@
   wgpu-native v29 (`_tools/setup-wgpu.sh`; not shipped by Omarchy) and the
   build tools are marked *build-time* — release tarball/mise bundle them, so
   they only need Omarchy.
+- **Install docs restructured into two paths** — "Option 1 — use a release"
+  (only Omarchy needed; mise or tarball) and "Option 2 — build from source"
+  (requirements table + copy-paste steps), replacing the confusing
+  Requirements-then-Quick-start block.
 - **Easy requirements + packaging paths** — README now opens Install with a
   linked Requirements table (Omarchy, Blood 0.0.25, wgpu-native v29, build
   tools) and a copy-paste Quick start; extended notes link the same resources.

@@ -59,25 +59,33 @@ cleanly (`--purge` also drops Haven's data).
 
 Haven is built for [Omarchy](https://omarchy.org) (Arch Linux, Hyprland +
 Quickshell, x86_64) — **we recommend Omarchy**; it already includes Hyprland,
-Quickshell and `jq`. A terminal and an internet connection are all you need;
-nothing below uses `sudo` except installing the build tools.
+Quickshell and `jq`. There are two ways to install it.
 
-### Requirements (building from source)
+### Option 1 — use a release (easiest, nothing to compile)
 
-Using a prebuilt [release tarball](https://github.com/GitmanIII/haven/releases)
-or `mise use -g github:GitmanIII/haven`? Then only Omarchy is needed — the rows
-marked *build-time* are already bundled.
+Only Omarchy is needed: the release tarball includes the app, CLI, installer
+and GPU renderer.
 
-| What | Why | How to get it |
+```sh
+mise use -g github:GitmanIII/haven
+```
+
+Or download `haven-<version>-linux-x86_64.tar.gz` from
+[Releases](https://github.com/GitmanIII/haven/releases), unpack it and run
+`_tools/install.sh --plugin --enable`.
+
+### Option 2 — build from source
+
+You need Omarchy plus the requirements below:
+
+| Requirement | What it is | How to get it |
 |---|---|---|
 | [Omarchy](https://omarchy.org) | the desktop Haven runs on — includes Hyprland, Quickshell, `jq` | [omarchy.org](https://omarchy.org) |
-| [Blood](https://github.com/anomalyco/blood) **0.0.25** | *build-time* — the language Haven is written in (early pre-alpha; the exact version matters) | the installer below, or `mise use -g blood@0.0.25` ([mise](https://mise.jdx.dev)) |
-| [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) **v29** | *build-time* — GPU renderer Blood's UI links against (not shipped by Omarchy; release tarballs bundle it) | `_tools/setup-wgpu.sh` (automatic, no `sudo`) |
-| `git` `clang` 19+ `curl` `imagemagick` `unzip` | *build-time* — build tools + palette extraction (`magick`) | `sudo pacman -S --needed git clang curl imagemagick unzip` |
+| [Blood](https://github.com/anomalyco/blood) **0.0.25** | the language Haven is written in (early pre-alpha; the exact version matters) | command below, or `mise use -g blood@0.0.25` ([mise](https://mise.jdx.dev)) |
+| [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) **v29** | GPU renderer Blood's UI links against (Omarchy doesn't include it) | `_tools/setup-wgpu.sh` — downloads it automatically, no `sudo` |
+| `git` `clang` 19+ `curl` `imagemagick` `unzip` | build tools, plus `magick` for palette extraction | `sudo pacman -S --needed git clang curl imagemagick unzip` |
 
-### Quick start
-
-Copy-paste these three steps:
+Copy-paste these steps:
 
 ```sh
 # 1. Build tools (skip if you already have them)
@@ -90,18 +98,18 @@ export PATH="$HOME/.blood/bin:$PATH"   # add to ~/.bashrc to keep it
 # 3. Haven
 git clone https://github.com/GitmanIII/haven.git
 cd haven
-_tools/setup-wgpu.sh                  # once per machine: wgpu-native v29 -> ~/.local/wgpu-native
+_tools/setup-wgpu.sh                  # once per machine: downloads wgpu-native v29
 _tools/install.sh --plugin --enable   # builds bin/haven, installs the app + per-display service
 ```
 
-`blood --version` should print `0.0.25`. `_tools/setup-wgpu.sh` downloads the GPU
-renderer Blood's UI package links against into your home directory (no `sudo`
-needed). `_tools/install.sh` builds `bin/haven` if it is missing, then installs
-the binary, icon, application menu entry and theme helper into `~/.local`.
+`blood --version` should print `0.0.25`. `_tools/setup-wgpu.sh` puts the GPU
+renderer Blood's UI links against in `~/.local/wgpu-native` (no `sudo`).
+`_tools/install.sh` builds `bin/haven` if needed, then installs the binary,
+icon, application menu entry and theme helper into `~/.local`.
 
-Using [mise](https://mise.jdx.dev)? `mise use -g blood@0.0.25` installs the
-compiler another way; Blood also switches to 0.0.25 on its own if your default
-is newer (Haven's `package.blood` pins `toolchain: "0.0.25"`). More details:
+Prefer [mise](https://mise.jdx.dev) for the compiler? `mise use -g blood@0.0.25`
+works too, and Blood falls back to 0.0.25 on its own if your default is newer
+(Haven's `package.blood` pins `toolchain: "0.0.25"`). More details:
 [README.extended.md](README.extended.md#run-it).
 
 `--plugin` installs Haven's Quickshell background service (`haven.wallpaper`)

@@ -35,7 +35,7 @@ optdepends=(
 )
 options=('!strip' '!debug')
 source=("haven-${pkgver}-linux-x86_64.tar.gz::${url}/releases/download/v${pkgver}/haven-${pkgver}-linux-x86_64.tar.gz")
-sha256sums=('34ddf4eb904e0ba31c044028a0712bc690114bde8c4b4f2ee262ba6a9ba2d434')
+sha256sums=('8ee78f01aaf16ce16124e96f7e1a0309f47cfc129747145fbc2eda7bb9fddeae')
 
 package() {
   local src="$srcdir/haven-${pkgver}-linux-x86_64"
