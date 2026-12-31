@@ -1478,3 +1478,22 @@ Live UI check (XWayland test instance, user's window untouched):
 - Open items before submitting a package: add a `LICENSE` (drafts assume MIT),
   upload the tarball + SHA256SUMS to a release, then PR to omacom/omarchy-pkgs
   (and AUR if wanted).
+
+## Round 25 — MIT LICENSE + release assets (2026-12-31, lead)
+
+- Added `LICENSE` (MIT, Copyright (c) 2026 GitmanIII) at the repo root;
+  packaging/README step 1 + checklist updated (LICENSE ticked, tarball upload
+  ticked), README/extended note MIT, CHANGELOG Unreleased entry.
+- Rebuilt with `_tools/package-release.sh` → `dist/haven-0.0.4-linux-x86_64.tar.gz`
+  (5,002,936 bytes, sha256
+  `9bcb2675632ee3ce49021262a1264f89875acde58226e78bf830067f59b92d03`; tar now
+  contains `LICENSE`, READMEs, CHANGELOG, bin/haven, bundled libwgpu_native.so,
+  assets, shell-plugin, _tools, wgpu licenses) + `SHA256SUMS`; script rewrote
+  `pkgver=0.0.4` / `sha256sums=('9bcb2675…')` in both PKGBUILDs.
+- Uploaded both assets to GitHub release `v0.0.4`:
+  `haven-0.0.4-linux-x86_64.tar.gz` (5,002,936 bytes) and `SHA256SUMS`; remote
+  download sha256 re-checked = `9bcb2675…` matching `SHA256SUMS`.
+- `v0.0.4` tag moved to this commit so tagged files include LICENSE + packaging;
+  release notes get a Release assets section (mise/direct download).
+- Gates: `_tools/check.sh` ok; `_tools/test.sh` 95/95; `_tools/links.py` 0
+  broken; `git status` clean.

@@ -157,4 +157,5 @@ _tools/uninstall.sh --purge    # ...and also deletes Haven's config, themes and 
 Everything for the nerds — architecture, CLI, plugin internals, theme palette
 pipeline, build/test/screenshot workflow, rollback and Omarchy-update notes —
 is in [README.extended.md](README.extended.md). Packaging notes (Omarchy repo,
-AUR, mise) are in [packaging/README.md](packaging/README.md).
+AUR, mise) are in [packaging/README.md](packaging/README.md). Haven is
+[MIT](LICENSE)-licensed.

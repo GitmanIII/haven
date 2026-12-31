@@ -525,8 +525,8 @@ every channel below:
   assets with no registry entry needed (mise's registry is curated for widely
   used tools; a `github:` identifier works today).
 
-Exact steps, prerequisites (including the LICENSE file the repo still needs)
-and the trade-offs are in [packaging/README.md](packaging/README.md).
+Exact steps, prerequisites and the trade-offs are in
+[packaging/README.md](packaging/README.md). Haven is [MIT](LICENSE)-licensed.
 
 ## Development
 

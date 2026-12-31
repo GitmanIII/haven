@@ -5,9 +5,8 @@ How to ship Haven through package managers. Researched and tested on Omarchy
 
 ## TL;DR — recommended order
 
-1. **Add a LICENSE file.** The repo has none today. AUR and Omarchy's package
-   repo both declare a license, and the draft recipes here assume **MIT**.
-   Nothing below should be submitted until `LICENSE` exists at the repo root.
+1. **LICENSE is in place.** Haven is **MIT**-licensed (`LICENSE` at the repo
+   root); both draft recipes declare the same.
 2. **Cut a release with binary assets.** `_tools/package-release.sh` builds
    `dist/haven-<ver>-linux-x86_64.tar.gz` (self-contained binary, bundled
    wgpu-native, assets, shell plugin, installer) + `dist/SHA256SUMS`, and
@@ -49,7 +48,7 @@ The tarball has one top-level `haven-<ver>-linux-x86_64/` directory:
 | `assets/` | icon, icon-set templates, desktop entry, `haven-theme-apply.sh` |
 | `shell-plugin/background/` | Quickshell service `haven.wallpaper` |
 | `_tools/` | `install.sh`, `install-plugin.sh`, `uninstall.sh` |
-| `README.md`, `README.extended.md`, `CHANGELOG.md`, `LICENSE` (once added) | docs |
+| `README.md`, `README.extended.md`, `CHANGELOG.md`, `LICENSE` | docs |
 
 The `$ORIGIN`-relative rpath is what makes one build work everywhere:
 `bin/haven` + `lib/haven/` (tarball, mise), `~/.local/bin/haven` +
@@ -194,10 +193,9 @@ unpacked directory).
 
 ## Prerequisites checklist
 
-- [ ] `LICENSE` at the repo root; both draft PKGBUILDs declare `MIT` — confirm
-      or change them together.
-- [ ] `_tools/package-release.sh` run on the release commit; tarball and
-      `SHA256SUMS` uploaded to the GitHub release.
+- [x] `LICENSE` at the repo root (MIT); both draft PKGBUILDs declare `MIT`.
+- [x] `_tools/package-release.sh` run on the release commit; tarball and
+      `SHA256SUMS` uploaded to the GitHub release (`v0.0.4`).
 - [ ] Omarchy PR: `pkgbuilds/haven/{PKGBUILD,.omarchy/package.json}` +
       `release/owners.json` via `bin/release-owners haven`.
 - [ ] AUR (only if wanted): aur.archlinux.org account + SSH key; push
