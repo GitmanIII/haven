@@ -38,8 +38,9 @@ cleanly (`--purge` also drops Haven's data).
 - **Built for picking.** Format-true masonry cards, live filter as you type and
   Enter for a real Wallhaven search (tags, `@user`, `id:…`), per-display
   remembered pages, tags, palette previews, and a CLI sharing the same core.
-  SFW and Sketchy work out of the box; NSFW needs a free Wallhaven API key
-  (`WALLHAVEN_API_KEY` or `api_key` in `~/.config/haven/config.json`).
+  SFW and Sketchy work out of the box; NSFW needs a free Wallhaven API key —
+  paste it straight into the Purity menu (saved to
+  `~/.config/haven/config.json`).
 - **Survives real life.** Per-display wallpapers survive reboot, theme
   switches, and animated Omarchy theme backgrounds; Omarchy's own theme and
   background pickers keep working. Return to default in one click whenever

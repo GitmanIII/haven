@@ -11,6 +11,13 @@
   runtime `RunSearch` guard); Sketchy stays keyless. Docs also spell out that
   Enter in the search box runs a real Wallhaven `q` search (tags, `@user`,
   `id:…`, `type:png`, `like:<id>`), while typing filters loaded results live.
+- **Purity popover with a built-in API key field** — clicking the Purity chip
+  opens a panel with SFW / Sketchy / NSFW and an `API KEY` input (saved live to
+  `~/.config/haven/config.json`, no env var needed). NSFW is greyed until a
+  key is stored and shows `NSFW requires an API key` on hover; picking an
+  option closes the panel and re-runs the search; clicking outside or Escape
+  closes it. The window root is now a stack hosting this overlay; ids under
+  `root` gained a `layout` segment.
 
 ## 0.0.4 — 2026-12-31
 

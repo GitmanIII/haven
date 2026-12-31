@@ -31,6 +31,12 @@ pub enum Msg {
     CyclePurity,
     CycleCats,
 
+    // Purity popover + Wallhaven API key
+    PurityMenuToggle,
+    PurityClose,
+    PickPurity(haven.model.Purity),
+    ApiKeyEdited,
+
     // Search
     QueryEdited,
     QuerySubmit,

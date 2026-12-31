@@ -16,26 +16,31 @@ pub fn draw(_w: ui.app.Main, s: haven.ui.state.App, mut v: ui.View<haven.ui.msg.
         }
         return
     }
-    v.row("root", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: root_st }) { mut v =>
-        haven.ui.widgets.rail(mut v, s)
-        let content_w = std.num.max<f32>(1.0, vp_w - haven.ui.widgets.RAIL_TOTAL)
-        v.col("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            haven.ui.widgets.top_bar(mut v, s)
-            if s.themes_open {
-                haven.ui.widgets.themes_view(mut v, s, content_w)
-            } else {
-                v.row("split", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                    let center_w = std.num.max<f32>(1.0, content_w - haven.ui.widgets.INSPECTOR_TOTAL)
-                    v.col("center", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                        if s.monitors.len() > 0 {
-                            haven.ui.widgets.display_strip(mut v, s)
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: root_st }) { mut v =>
+        v.row("layout", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            haven.ui.widgets.rail(mut v, s)
+            let content_w = std.num.max<f32>(1.0, vp_w - haven.ui.widgets.RAIL_TOTAL)
+            v.col("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                haven.ui.widgets.top_bar(mut v, s)
+                if s.themes_open {
+                    haven.ui.widgets.themes_view(mut v, s, content_w)
+                } else {
+                    v.row("split", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                        let center_w = std.num.max<f32>(1.0, content_w - haven.ui.widgets.INSPECTOR_TOTAL)
+                        v.col("center", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                            if s.monitors.len() > 0 {
+                                haven.ui.widgets.display_strip(mut v, s)
+                            }
+                            haven.ui.widgets.filter_bar(mut v, s, center_w)
+                            haven.ui.widgets.results_view(mut v, s, center_w)
                         }
-                        haven.ui.widgets.filter_bar(mut v, s, center_w)
-                        haven.ui.widgets.results_view(mut v, s, center_w)
+                        haven.ui.widgets.inspector_panel(mut v, s)
                     }
-                    haven.ui.widgets.inspector_panel(mut v, s)
                 }
             }
+        }
+        if s.purity_open {
+            haven.ui.widgets.purity_overlay(mut v, s)
         }
     }
 }

@@ -51,6 +51,8 @@ pub struct App {
     pub color_ix: u32 = 12u32
     pub sorting: haven.model.SortKey = haven.model.SortKey.Latest
     pub purity: haven.model.Purity = haven.model.Purity.Sfw
+    pub purity_open: bool = false
+    pub api_key_box: u64 = 0u64
     pub cats: u8 = 7u8
     pub card_size: haven.ui.msg.CardSize = haven.ui.msg.CardSize.Medium
     pub query: str = ""
@@ -738,6 +740,18 @@ pub fn App.classify_error(text: str) -> (str, str) {
 /// results.
 pub fn App.nsfw_needs_key(s: App) -> bool {
     s.purity is .Nsfw && s.api_key.len() == 0u64
+}
+
+/// Whether the Purity popover may select `p`: NSFW needs an API key, SFW and
+/// Sketchy are always available.
+pub fn App.purity_enabled(s: App, p: haven.model.Purity) -> bool {
+    if p is .Nsfw { return s.api_key.len() > 0u64 }
+    true
+}
+
+/// Trim whitespace around a pasted Wallhaven API key.
+pub fn clean_api_key(raw: str) -> str {
+    raw.trim().clone()
 }
 
 fn update_wall_copy(mut items: Vec<haven.model.Wallpaper>, d: haven.model.Wallpaper) {

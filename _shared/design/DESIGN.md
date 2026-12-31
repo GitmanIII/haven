@@ -202,7 +202,16 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
     Any.
   - `Sort  Latest` chip (cycles Latest → Relevance → Top → Views → Favorites →
     Random). Default Latest; non-default value gets accent border.
-  - `Purity  SFW` chip (cycles SFW → Sketchy → NSFW; non-SFW accent border).
+  - `Purity SFW` chip opens a popover anchored under the chip (overlay above the
+  window, scrim + click-outside/Escape dismiss): `SFW` / `Sketchy` / `NSFW`
+  options plus `API KEY` label, input (`wallhaven API key…`) and note
+  `Saved to ~/.config/haven/config.json`. NSFW is dimmed (opacity 0.45) and
+  unselectable until an API key is stored; hovering the dimmed option shows an
+  amber hint `NSFW requires an API key` under the options. The field edits
+  `App.api_key` live and persists config.json on every change
+  (`store.save_config`); `WALLHAVEN_API_KEY` still wins over config at startup.
+  Picking an option closes the popover and re-runs the search; the chip keeps
+  an accent border while non-SFW or while the popover is open.
   - `Categories  All` chip (cycles All → General → Anime → People; non-All
     accent border).
   - Right aligned: `Palette preview` (11 dim) + segmented `S M L` (default M).
@@ -538,6 +547,8 @@ Default window **1440 × 900**, minimum usable **1100 × 700**, title "Haven".
 | Empty results | `No wallpapers match these filters.` / `Try Any resolution or another target display.` |
 | Search error | `Wallhaven didn't answer.` / `Check your connection and try again.` + `Retry` |
 | Purity error | `Wallhaven needs an API key for NSFW.` / `Set WALLHAVEN_API_KEY or api_key in ~/.config/haven/config.json, or pick Sketchy.` |
+| Purity hover hint | `NSFW requires an API key` |
+| Purity key field | label `API KEY`, placeholder `wallhaven API key…`, note `Saved to ~/.config/haven/config.json` |
 | Inspector empty | `Select a wallpaper to preview it here.` |
 | Action button | `Set for <display>` / `Set for all displays` / `Setting <display>…` |
 | Secondary | `Download only` / `Downloading…` / `Downloaded ✓` |

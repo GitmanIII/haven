@@ -45,6 +45,11 @@ pub fn api_key(cfg: haven.model.Config) -> str needs { std.sys.Env } {
     }
 }
 
+/// Persist ~/.config/haven/config.json (api_key + wallpaper_dir).
+pub fn save_config(cfg: haven.model.Config) -> bool needs { std.sys.Fs, std.sys.Env } {
+    write_text_atomic(haven.core.paths.config_file(), std.json.encode(cfg))
+}
+
 fn load_library_file(path: str) -> Vec<haven.model.Wallpaper> needs { std.sys.Fs } {
     let text = read_text_quiet(path)
     if text.len() == 0 {

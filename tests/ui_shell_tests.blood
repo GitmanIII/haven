@@ -419,6 +419,17 @@ test "NSFW purity without a Wallhaven API key asks for the key" {
     assert !s.nsfw_needs_key()
 }
 
+test "purity options: NSFW is selectable only with an API key" {
+    let s = haven.ui.state.App {}
+    assert s.purity_enabled(haven.model.Purity.Sfw)
+    assert s.purity_enabled(haven.model.Purity.Sketchy)
+    assert !s.purity_enabled(haven.model.Purity.Nsfw)
+    s.api_key = "wk123"
+    assert s.purity_enabled(haven.model.Purity.Nsfw)
+    assert haven.ui.state.clean_api_key("  wk123 \n") == "wk123"
+    assert haven.ui.state.clean_api_key("   ") == ""
+}
+
 // ---------------------------------------------------------------------------
 // Headless Scene probe: typing in the search box updates state; Enter submits.
 // ---------------------------------------------------------------------------
@@ -1279,6 +1290,29 @@ priv fn themes_on(
     move cmds
 }
 
+priv fn purity_on(
+    mut s: haven.ui.state.App,
+    move m: haven.ui.msg.Msg,
+    move cmds: ui.Cmds<haven.ui.msg.Msg>,
+) -> ui.Cmds<haven.ui.msg.Msg> {
+    match m {
+        .PurityMenuToggle => {
+            s.purity_open = !s.purity_open
+        }
+        .PurityClose => {
+            s.purity_open = false
+        }
+        .PickPurity(p) => {
+            if s.purity_enabled(p) && s.purity != p {
+                s.purity = p
+                s.purity_open = false
+            }
+        }
+        _ => {}
+    }
+    move cmds
+}
+
 priv fn target_on(
     mut s: haven.ui.state.App,
     move m: haven.ui.msg.Msg,
@@ -1335,7 +1369,7 @@ test "Wallpapers view has no tab strip and keeps the results grid (headless Scen
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
-    let root = ui.key("root").child("main")
+    let root = ui.key("root").child("layout").child("main")
     assert w.rect_of(root.child("top_bar").child("tabs")) is .None
     assert w.rect_of(root.child("split").child("center").child("display_strip").child("res_seg")) is .None
     let inner = root.child("split").child("center").child("results_scroll").child("results_inner")
@@ -1368,9 +1402,9 @@ test "themes view: rows, top bar, apply/delete clicks and no inspector (headless
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
     let root = ui.key("root")
-    let main = root.child("main")
+    let main = root.child("layout").child("main")
     let top = main.child("top_bar")
-    assert w.rect_of(root.child("rail_wrap").child("rail").child("nav_themes")) is .Some(_)
+    assert w.rect_of(root.child("layout").child("rail_wrap").child("rail").child("nav_themes")) is .Some(_)
     assert w.rect_of(top.child("titles").child("title")) is .Some(_)
     assert w.rect_of(top.child("tabs")) is .None
     assert w.rect_of(top.child("search")) is .None
@@ -1444,7 +1478,7 @@ test "themes view empty state (headless Scene)" {
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
-    let main = ui.key("root").child("main")
+    let main = ui.key("root").child("layout").child("main")
     let inner = main.child("themes_view").child("themes_scroll").child("themes_inner")
     let empty = inner.child("themes_empty")
     assert w.rect_of(empty) is .Some(_)
@@ -1490,7 +1524,7 @@ test "target switch requeries for that monitor; selecting a wallpaper keeps page
     assert s.visible.len() == before_visible
 
     // Clicking a display target re-queries/restores for that monitor.
-    let strip = ui.key("root").child("main").child("split").child("center").child("display_strip")
+    let strip = ui.key("root").child("layout").child("main").child("split").child("center").child("display_strip")
     assert w.rect_of(strip.child("chip_all")) is .Some(_)
     assert w.rect_of(strip.child("chip_m1")) is .Some(_)
     w.input_with(mut s, .Activate { id: strip.child("chip_m1") }, full_shell_draw, target_on)
@@ -1645,7 +1679,7 @@ test "themes view omarchy card: return to default emits, busy blocks, inactive h
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
-    let inner = ui.key("root").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
+    let inner = ui.key("root").child("layout").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
     let card = inner.child("omarchy_card")
     assert w.rect_of(inner.child("omarchy_label")) is .Some(_)
     assert w.rect_of(card) is .Some(_)
@@ -1691,7 +1725,7 @@ test "themes view empty state still shows the omarchy card (headless Scene)" {
     let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
-    let inner = ui.key("root").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
+    let inner = ui.key("root").child("layout").child("main").child("themes_view").child("themes_scroll").child("themes_inner")
     assert w.rect_of(inner.child("themes_empty")) is .Some(_)
     assert w.rect_of(inner.child("omarchy_card")) is .Some(_)
     assert w.rect_of(inner.child("omarchy_card").child("return_default")) is .Some(_)
@@ -1818,4 +1852,62 @@ test "brand palette follows the active saved theme" {
     assert s.brand_palette().len() == 0u64
     s.active_theme_id = ""
     assert s.brand_palette().len() == 0u64
+}
+
+test "Purity popover: chip opens it, NSFW greyed without key, hover hint, pick with key (headless Scene)" {
+    let s = sample_app()
+    s.api_key = ""
+    s.purity_open = false
+    let w = ui.Scene.open<haven.ui.msg.Msg>(1024u64, 1440.0, 900.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let center = ui.key("root").child("layout").child("main").child("split").child("center")
+    let chip = center.child("filter_bar").child("chip_purity")
+    assert w.rect_of(chip) is .Some(_)
+    assert w.rect_of(ui.key("root").child("purity_layer")) is .None
+
+    // Clicking the Purity chip opens the popover (PurityMenuToggle).
+    w.input_with(mut s, .Activate { id: chip }, full_shell_draw, purity_on)
+    assert s.purity_open
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    let layer = ui.key("root").child("purity_layer")
+    assert w.rect_of(layer) is .Some(_)
+    let panel = layer.child("purity_frame").child("purity_middle").child("purity_panel")
+    assert w.rect_of(panel.child("purity_opts").child("opt_sfw")) is .Some(_)
+    assert w.rect_of(panel.child("purity_opts").child("opt_sketchy")) is .Some(_)
+    let nsfw = panel.child("purity_opts").child("opt_nsfw")
+    assert w.rect_of(nsfw) is .Some(_)
+    assert w.rect_of(panel.child("key_row")) is .Some(_)
+    assert w.rect_of(panel.child("purity_hint").child("hint")) is .None
+
+    // Greyed NSFW without a key: clicking it does not pick NSFW or close the popover.
+    w.input_with(mut s, .Activate { id: nsfw }, full_shell_draw, purity_on)
+    assert s.purity is .Sfw
+    assert s.purity_open
+
+    // Hovering the greyed NSFW option shows the "NSFW requires an API key" hint.
+    let nr = match w.rect_of(nsfw) {
+        .Some(r) => r,
+        .None => { assert false; ui.Rect.zero() },
+    }
+    w.input_with(mut s, .Move { x: nr.x + nr.w * 0.5, y: nr.y + nr.h * 0.5 }, full_shell_draw, purity_on)
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    assert w.rect_of(panel.child("purity_hint").child("hint")) is .Some(_)
+
+    // With an API key stored, clicking NSFW picks it and closes the popover.
+    s.api_key = "wk123"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    w.input_with(mut s, .Activate { id: nsfw }, full_shell_draw, purity_on)
+    assert s.purity is .Nsfw
+    assert !s.purity_open
+
+    // Reopening and clicking the backdrop closes the popover.
+    s.purity_open = true
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, full_shell_draw)
+    w.input_with(mut s, .Activate { id: layer.child("purity_backdrop") }, full_shell_draw, purity_on)
+    assert !s.purity_open
 }

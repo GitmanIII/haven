@@ -9,7 +9,7 @@ pub const INSPECTOR_TOTAL: f32 = 337.0
 /// Stable node id of the scrollable results area (used between turns to read
 /// the live scroll offset for the thumbnail working set).
 pub fn results_scroll_id() -> ui.Id {
-    ui.key("root").child("main").child("split").child("center").child("results_scroll")
+    ui.key("root").child("layout").child("main").child("split").child("center").child("results_scroll")
 }
 
 priv fn semibold(scale: f32) -> ui.Font {
@@ -336,7 +336,7 @@ pub fn filter_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avail
         let res_on = !(s.res_mode is .Any) && s.monitors.len() > 0
         filter_chip(mut v, "chip_res", "Resolution", res_value, res_on, compact, .ResMode(haven.model.res_mode_next(s.res_mode)))
         filter_chip(mut v, "chip_sort", "Sort", haven.model.sort_label(s.sorting), !(s.sorting is .Latest), compact, .CycleSort)
-        filter_chip(mut v, "chip_purity", "Purity", haven.model.purity_label(s.purity), !(s.purity is .Sfw), compact, .CyclePurity)
+        filter_chip(mut v, "chip_purity", "Purity", haven.model.purity_label(s.purity), !(s.purity is .Sfw) || s.purity_open, compact, .PurityMenuToggle)
         filter_chip(mut v, "chip_cats", "Categories", haven.model.cats_label(s.cats), s.cats != 7u8, compact, .CycleCats)
         v.space()
         if !compact {
@@ -355,6 +355,154 @@ pub fn filter_bar(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App, avail
             seg_button(mut v, "sz_s", "S", s.card_size is .Small, .CardSize(haven.ui.msg.CardSize.Small))
             seg_button(mut v, "sz_m", "M", s.card_size is .Medium, .CardSize(haven.ui.msg.CardSize.Medium))
             seg_button(mut v, "sz_l", "L", s.card_size is .Large, .CardSize(haven.ui.msg.CardSize.Large))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Purity popover + Wallhaven API key
+// ---------------------------------------------------------------------------
+
+priv fn purity_option(mut v: ui.View<haven.ui.msg.Msg>, key: str, label: str, active: bool, enabled: bool, move m: haven.ui.msg.Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { haven.ui.theme.selected() } else { haven.ui.theme.raised() })
+        hover_bg: .Some(if active { haven.ui.theme.selected() } else if enabled { haven.ui.theme.surface() } else { haven.ui.theme.raised() })
+        pressed_bg: .Some(haven.ui.theme.selected())
+        border_w: 1.0
+        border: .Some(if active { haven.ui.theme.accent() } else { haven.ui.theme.border() })
+        hover_border: .Some(if active { haven.ui.theme.accent() } else if enabled { haven.ui.theme.border_strong() } else { haven.ui.theme.border() })
+        radius: 7.0
+        pad: ui.Insets.xy(10.0, 5.0)
+        opacity: if enabled { 1.0 } else { 0.45 }
+    })
+    let txt = v.style(ui.Style {
+        color: .Some(if active { haven.ui.theme.text() } else if enabled { haven.ui.theme.muted() } else { haven.ui.theme.dim() })
+        font: haven.ui.theme.small_font()
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.on_click(move m)
+        if enabled {
+            v.describe_click_label(label.clone())
+        } else {
+            v.describe_click_label("${label} requires an API key")
+        }
+        v.text("t", label, txt)
+    }
+}
+
+/// Purity dropdown (SFW / Sketchy / NSFW + Wallhaven API key field) rendered
+/// above the whole window when the Purity chip is open. NSFW stays greyed
+/// until an API key is stored and shows `NSFW requires an API key` while
+/// hovered; the key field edits `App.api_key` live and persists config.json
+/// (see runtime `.ApiKeyEdited`).
+pub fn purity_overlay(mut v: ui.View<haven.ui.msg.Msg>, s: haven.ui.state.App) {
+    let layer_st = v.style(ui.Style { overlay: true, blocks_input: true })
+    v.stack("purity_layer", ui.Box { w: .Fill, h: .Fill, style: layer_st }) { mut v =>
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .PurityClose)
+        let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0b0f18u32, 0.25)) })
+        v.rect("purity_backdrop", ui.Box { w: .Fill, h: .Fill, style: scrim_st })
+        v.on_click(.PurityClose)
+        v.decorative()
+
+        // Anchor the panel under the Purity chip in the filter bar: rail +
+        // filter-bar pad + swatches + gap + resolution chip + gap + sort chip
+        // + gap. Clamped inside the window so it never runs off the right edge.
+        let vp_w = v.width()
+        let avail_w = std.num.max<f32>(1.0, vp_w - RAIL_TOTAL - INSPECTOR_TOTAL)
+        let compact = avail_w < 980.0
+        let gap = if compact { 6.0 } else { 10.0 }
+        let res_value = s.constraint_text()
+        let sort_value = haven.model.sort_label(s.sorting)
+        let res_w = 18.0 + (if compact { 0.0 } else { v.measure_text("Resolution", haven.ui.theme.tiny_font()) + 5.0 }) + v.measure_text(res_value, haven.ui.theme.small_font())
+        let sort_w = 18.0 + (if compact { 0.0 } else { v.measure_text("Sort", haven.ui.theme.tiny_font()) + 5.0 }) + v.measure_text(sort_value, haven.ui.theme.small_font())
+        let panel_w = 300.0
+        let x = RAIL_TOTAL + 16.0 + 260.0 + gap + res_w + gap + sort_w + gap
+        let max_x = std.num.max<f32>(8.0, vp_w - panel_w - 12.0)
+        if x > max_x { x = max_x }
+        if x < 8.0 { x = 8.0 }
+        let top = if s.monitors.len() > 0u64 { 60.0 + 48.0 + 52.0 + 4.0 } else { 60.0 + 52.0 + 4.0 }
+
+        let frame_st = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+        v.col("purity_frame", ui.Box { w: .Fill, h: .Fill, style: frame_st }) { mut v =>
+            v.spacer("ptop", .Fixed(1.0), .Fixed(top - 8.0))
+            v.row("purity_middle", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                v.spacer("pleft", .Fixed(x - 8.0), .Fixed(1.0))
+                let panel_st = v.style(ui.Style {
+                    overlay: true
+                    blocks_input: true
+                    bg: .Some(haven.ui.theme.panel())
+                    border_w: 1.0
+                    border: .Some(haven.ui.theme.border_strong())
+                    radius: 10.0
+                    pad: ui.Insets.all(12.0)
+                    shadow_blur: 16.0
+                    shadow_dy: 6.0
+                    shadow_alpha: 0.28
+                })
+                v.col("purity_panel", ui.Box { w: .Fixed(panel_w), h: .Hug, gap: 8.0, style: panel_st }) { mut v =>
+                    v.describe(ui.EXPANDED, "Purity and Wallhaven API key")
+                    let nsfw_ok = s.api_key.len() > 0u64
+                    let nsfw_id = v.scope_id().child("purity_opts").child("opt_nsfw")
+                    v.row("purity_opts", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                        purity_option(mut v, "opt_sfw", "SFW", s.purity is .Sfw, true, .PickPurity(haven.model.Purity.Sfw))
+                        purity_option(mut v, "opt_sketchy", "Sketchy", s.purity is .Sketchy, true, .PickPurity(haven.model.Purity.Sketchy))
+                        purity_option(mut v, "opt_nsfw", "NSFW", s.purity is .Nsfw, nsfw_ok, .PickPurity(haven.model.Purity.Nsfw))
+                    }
+                    let show_hint = !nsfw_ok && v.is_hovered(nsfw_id)
+                    let hint_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.warning())
+                        font: ui.Font { scale: 11.0 / 13.0 }
+                    })
+                    v.row("purity_hint", ui.Box { w: .Fill, h: .Fixed(16.0), align: .Center }) { mut v =>
+                        if show_hint {
+                            v.text("hint", "NSFW requires an API key", hint_st)
+                        }
+                    }
+                    let div_st = v.style(ui.Style { bg: .Some(haven.ui.theme.border()) })
+                    v.rect("purity_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+                    let lab_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.dim())
+                        font: ui.Font { scale: 0.72, letter_spacing: 0.7 }
+                    })
+                    v.text("key_label", "API KEY", lab_st)
+                    let wrap_st = v.style(ui.Style {
+                        bg: .Some(haven.ui.theme.input())
+                        border_w: 1.0
+                        border: .Some(haven.ui.theme.border())
+                        hover_border: .Some(haven.ui.theme.border_strong())
+                        radius: 7.0
+                        pad: ui.Insets.xy(10.0, 0.0)
+                    })
+                    let field_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.text())
+                        font: ui.Font { scale: 11.5 / 13.0 }
+                        pad: ui.Insets.zero()
+                    })
+                    v.row("key_row", ui.Box { w: .Fill, h: .Fixed(30.0), align: .Center, style: wrap_st }) { mut v =>
+                        let kb = s.api_key_box
+                        let spec = ui.FieldSpec {
+                            w: .Fill
+                            h: .Fixed(30.0)
+                            font: .Some(ui.Font { scale: 11.5 / 13.0 })
+                            style: field_st
+                        }
+                        v.field("key", "wallhaven API key…", s.api_key.clone(), spec, |move text| {
+                            if kb != 0u64 {
+                                std.hot.with_box_mut<str, ()>(kb, |mut cell| {
+                                    let _ = std.mem.replace(mut cell, move text)
+                                })
+                            }
+                            .ApiKeyEdited
+                        })
+                        v.on_key(ui.KeyIn.Enter, ui.Mods {}, .PurityClose)
+                    }
+                    let note_st = v.style(ui.Style {
+                        color: .Some(haven.ui.theme.dim())
+                        font: ui.Font { scale: 10.5 / 13.0 }
+                    })
+                    v.text("key_note", "Saved to ~/.config/haven/config.json", note_st)
+                }
+            }
         }
     }
 }

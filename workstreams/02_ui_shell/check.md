@@ -311,3 +311,41 @@ without a key (live totals 2026-12-31: purity=100 → 50,812, purity=110 →
 - Gate: `_tools/check.sh` ok, `_tools/test.sh` 91/91, `_tools/build.sh` ok,
   `bin/haven` md5 `2a840d08fdee865fd7abd996b9275fa5` == `~/.local/bin/haven`;
   live UI check in `workstreams/04_integration/check.md` Round 21.
+
+## Round 22 (2026-12-31, lead) — Purity popover with API key field (Aether-style)
+
+User wanted Aether's Purity dropdown: NSFW greyed out with a hover hint, plus an
+in-panel API key field instead of env/config instructions.
+
+- `src/ui/msg.blood`: `PurityMenuToggle`, `PurityClose`,
+  `PickPurity(haven.model.Purity)`, `ApiKeyEdited`.
+- `src/ui/state.blood`: `App.purity_enabled(p)` (NSFW needs `api_key`),
+  `clean_api_key(raw)` trim, `purity_open` + `api_key_box` fields.
+- `src/core/store.blood`: `save_config(cfg)` → `~/.config/haven/config.json`.
+- `src/ui/runtime.blood`: allocates `api_key_box`; `.PurityMenuToggle` toggles
+  `purity_open`; `.PurityClose` closes; `.PickPurity(p)` accepts only enabled
+  picks, sets purity, closes, re-runs search; `.ApiKeyEdited` trims the field
+  text, updates `s.api_key`/`s.config.api_key`, persists config on every
+  change, and falls back to Sketchy + re-search if the key is cleared while
+  NSFW is active; `.Nav` closes the popover. `.CyclePurity` kept for tests.
+- `src/ui/shell.blood`: root is now `v.stack("root")` with the UI in
+  `v.row("layout")` and `widgets.purity_overlay` as a sibling overlay (ids under
+  root gained a `layout` segment; `results_scroll_id` and test key paths
+  updated).
+- `src/ui/widgets.blood`: filter_bar Purity chip sends `.PurityMenuToggle` and
+  gets an accent border while non-SFW or open; `purity_overlay` renders an
+  overlay layer + dim backdrop (click to close, Escape closes) with a 300px
+  panel anchored under the Purity chip (computed from filter-bar metrics,
+  clamped inside the window): SFW/Sketchy/NSFW option buttons, hover hint row
+  (`NSFW requires an API key` in warning amber when the disabled NSFW is
+  hovered via `v.is_hovered`), divider, `API KEY` label, `v.field` bound to
+  `api_key_box` with placeholder `wallhaven API key…` and Enter closes, note
+  `Saved to ~/.config/haven/config.json`.
+- Tests: +2 (`purity options: NSFW is selectable only with an API key`, and
+  headless Scene `Purity popover: chip opens it, NSFW greyed without key, hover
+  hint, pick with key`) — assert panel nodes, disabled NSFW click is a no-op,
+  hover shows the hint, keyed NSFW pick closes, backdrop closes. 93/93.
+- Gate: `_tools/check.sh` ok; `_tools/test.sh` 93/93; `_tools/build.sh` ok;
+  installed `~/.local/bin/haven` md5 `e8356127b40e3adec51b91852000aca1` ==
+  `bin/haven`; docs updated (DESIGN §4 + copy deck, README/extended,
+  CHANGELOG Unreleased); live check in 04_integration Round 22.

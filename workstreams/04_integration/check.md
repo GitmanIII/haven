@@ -1,7 +1,7 @@
 pass
 
 > **Current snapshot (latest first, rounds are appended below as a log):**
-> Release 0.0.4 + Round 21 — 91/91 tests pass, `_tools/check.sh` clean,
+> Release 0.0.4 + Round 22 — 93/93 tests pass, `_tools/check.sh` clean,
 > `python3 -I _tools/links.py` 0 broken. Round 20: per-display wallpapers
 > survive reboot with an animated Omarchy theme background — the plugin keeps
 > Omarchy's background link on a still copy (`shadow-policy.sh`,
@@ -1398,3 +1398,34 @@ Live UI check (XWayland test instance, user's window untouched):
   app restarted onto the new binary (pid 50481, md5 `2a840d0…`, window ws 11).
 - Note: real NSFW results need the user to set `WALLHAVEN_API_KEY` or
   `api_key` in `~/.config/haven/config.json`; not set on this machine.
+
+## Round 22 — Purity popover + API key field live check (2026-12-31, lead)
+
+- Built/installed: `_tools/build.sh` ok, `_tools/install.sh` ok, `bin/haven` md5
+  `e8356127b40e3adec51b91852000aca1` == `~/.local/bin/haven`.
+- Live UI check in a sandboxed XWayland instance so the user's real config was
+  never touched: `env -u WAYLAND_DISPLAY DISPLAY=:0 HOME=/tmp/haven-pop-home
+  XDG_CONFIG_HOME=/tmp/haven-pop-home/.config XDG_CACHE_HOME=... HAVEN_TARGET=1
+  bin/haven` (real `~/.config/haven/` has no config.json before/after).
+  Window floated/centred (`xwin-geom` origin 3840,843 · 1440×900); clicked via
+  `/tmp/xclick`, moved `/tmp/xmove`, typed `/tmp/xkey`.
+- Click on the `Purity SFW` chip at image (711,131) → popover opens directly
+  under the chip, left edge aligned to the chip, covering the grid cards (no
+  layout shift): options `SFW` (selected, accent), `Sketchy`, `NSFW` greyed
+  (text pixel max `(69,78,95)`), divider, `API KEY`, field placeholder
+  `wallhaven API key…`, note `Saved to ~/.config/haven/config.json`
+  (`/tmp/haven-diag/pop2.png`, crop `pop2_crop.png`).
+- Hover over the greyed NSFW option → amber hint `NSFW requires an API key`
+  appears between options and divider; leaves on exit (`/tmp/haven-diag/pop3b.png`).
+- Click the field at image (795,276), type `wktest123` → field shows
+  `wktest123`, NSFW text brightens to `(148,160,184)` (enabled), and sandbox
+  `config.json` = `{"api_key":"wktest123","wallpaper_dir":""}`
+  (`/tmp/haven-diag/pop4.png`).
+- Click NSFW at image (813,189) → popover closes, chip reads `Purity NSFW`,
+  search runs with `apikey=wktest123`; Wallhaven answers 401 Unauthorized →
+  error state `Wallhaven didn't answer.` (`/tmp/haven-diag/pop5.png`) — the
+  expected failure for a fake key.
+- Test instance killed; user's native instance restarted on the new binary
+  (pid 91300, md5 `e8356127…`); no `WALLHAVEN_API_KEY` set on the machine.
+- Gates after docs: `_tools/check.sh` ok, `_tools/test.sh` 93/93,
+  `python3 -I _tools/links.py` 0 broken.
